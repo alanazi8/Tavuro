@@ -1,0 +1,3062 @@
+"""Main window: Live TV / Movies / Series tabs, categories | list or poster grid | preview + details,
+with a fullscreen player mode and an info banner drawn on the video."""
+import json
+import math
+import time
+from datetime import datetime
+
+from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QRectF, QSettings, QSize, Qt, QThread, QTimer, Signal
+from PySide6.QtGui import (
+    QColor, QCursor, QFont, QFontMetrics, QGuiApplication, QIcon, QKeySequence, QPainter, QPen, QPixmap, QShortcut,
+    QStandardItem, QStandardItemModel,
+)
+from PySide6.QtWidgets import (
+    QAbstractItemView, QButtonGroup, QComboBox, QCompleter, QDialog, QDialogButtonBox, QFileDialog, QFormLayout,
+    QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListView, QListWidget, QListWidgetItem, QMainWindow, QMenu,
+    QApplication, QMessageBox, QProxyStyle, QPushButton, QSplitter, QSplitterHandle, QStackedWidget, QStyle,
+    QStyledItemDelegate, QStyleFactory, QVBoxLayout, QWidget,
+)
+
+from . import APP_NAME, APP_VERSION, banner, db, sources
+from .banner import AUDIO, EXIT, MUTE, NEXT, PAUSE, SUBS, VOLUME, Banner, badges_for, duration_text
+from .common import ROW_ROLE, THEME, RowModel, day_bounds, day_name, day_offset, field, hhmm, when_text
+from .imdb import ImdbWorker
+from .logos import LogoCache
+from .player import VideoView, track_label, track_name
+from .search import SearchPage
+from .settings import SUB_KEYS, SettingsDialog, SubtitleDialog, load_prefs, save_prefs
+from .vod import EpisodeDelegate, InfoFetcher, PosterDelegate, Transport, VodDetail, needs_info
+
+AUTO_REFRESH_AGE = 12 * 3600
+NOW_REFRESH_MS = 60_000
+RESUME_SAVE_TICKS = 20  # position ticks (500 ms each) between resume saves
+LIVE, EPISODE, CATCHUP = "live", "episode", db.CATCHUP
+GUIDE_KINDS = (db.EPG, CATCHUP)  # Search rows of programmes rather than channels
+CATCHUP_LAG = 120      # seconds behind live the archive is trusted to reach
+CATCHUP_NEAR_LIVE = 120  # this close to the present, go live instead of opening the archive again
+CATCHUP_MIN_PLAYED = 5  # seconds a stream has to play before reopening it counts as progress
+SEEK_DELAY_MS = 400    # catch-up: wait for key repeats and drags to settle before reopening the stream
+TABS =[(LIVE, "Live TV"), (db.MOVIE, "Movies"), (db.SERIES, "Series")]
+SEARCH_HINT = "Search Live TV, movies, series and the TV guide  (Ctrl+F)"
+ITEM_SORTS = {LIVE: db.CHANNEL_SORTS, db.MOVIE: db.VOD_SORTS, db.SERIES: db.VOD_SORTS}
+ITEM_NOUNS = {LIVE: "channels", db.MOVIE: "movies", db.SERIES: "series"}
+# Short names for the sort buttons ("Channels: A–Z", "Categories: Custom"); the menus use the full labels.
+ITEM_SHORT = {"number": "Number", "default": "Provider order", "name": "A–Z", "name_desc": "Z–A",
+              "prefix": "Prefix A–Z", "prefix_desc": "Prefix Z–A", "added": "Recently added",
+              "rating": "Highest rated", "imdb": "IMDb rating", "year": "Newest", "year_asc": "Oldest"}
+GROUP_SHORT = {"default": "Provider order", "name": "A–Z", "name_desc": "Z–A", "prefix": "Prefix A–Z",
+               "prefix_desc": "Prefix Z–A", "count": "Most items", "custom": "Custom"}
+SEARCH_HISTORY_MAX = 15
+SEARCH_MIN_CHARS = 2  # one letter matches nearly everything and takes a moment on a big library
+PINNED = (db.CONTINUE, db.FAVORITES, db.ALL)  # always at the top of the categories, never moved or hidden
+# Category list entries: Continue watching / Favorites / All, then the viewer's folders (each followed by its
+# categories while open), then the other categories.
+KIND_ROLE = Qt.UserRole + 1
+FOLDER_KINDS = ("folder", "folder_open")
+KIND_RANK = {"pinned": 0, "folder": 1, "folder_open": 1, "child": 1, "group": 2}
+IMDB_START_DELAY_MS = 20_000
+# Default window and panel sizes (categories | list | player); the splitter scales them to the window.
+DEFAULT_WINDOW = QSize(2211, 1153)
+DEFAULT_SPLITS = {LIVE: [449, 578, 1186], "vod": [349, 993, 871]}
+
+QT_KEYS = {
+    Qt.Key_Up: "UP", Qt.Key_Down: "DOWN", Qt.Key_Left: "LEFT", Qt.Key_Right: "RIGHT",
+    Qt.Key_PageUp: "PGUP", Qt.Key_PageDown: "PGDWN", Qt.Key_Return: "ENTER", Qt.Key_Enter: "ENTER",
+    Qt.Key_Escape: "ESC", Qt.Key_Backspace: "BS", Qt.Key_Space: "SPACE", Qt.Key_F: "f",
+    Qt.Key_F11: "f", Qt.Key_M: "m", Qt.Key_L: "l", Qt.Key_I: "i", Qt.Key_A: "a", Qt.Key_S: "s", Qt.Key_Plus: "+",
+    Qt.Key_Equal: "+", Qt.Key_Minus: "-", Qt.Key_F1: "F1", Qt.Key_Home: "HOME",
+    **{getattr(Qt, f"Key_{d}"): str(d) for d in range(10)},
+}
+NAV_KEYS = ("UP", "DOWN", "LEFT", "RIGHT", "PGUP", "PGDWN", "HOME", "ENTER", "ESC", "BS")
+LEAVE_KEYS = ("ESC", "BS", "f", "MBTN_LEFT_DBL")
+BUTTONS = (PAUSE, NEXT, MUTE, AUDIO, SUBS, EXIT)
+
+HELP_TEXT = """<b>Browsing</b><br>
+Ctrl+1 / 2 / 3: Live TV, Movies, Series · ↑ ↓ ← → move · Ctrl+D favorite<br>
+Ctrl+F: search Live TV, movies, series and the TV guide at once (Esc goes back) · ↑ ↓ between the result rows<br>
+Enter / double-click: play a channel (again for fullscreen), play a movie, open a series<br>
+In Continue watching, Enter on a series plays its next episode<br>
+Next to search: the Categories button orders the category list, the Channels / Movies / Series button orders the list<br>
+Click the search box for recent searches (✕ or Delete removes one)<br>
+Right-click a category to hide it, move it or put it in a folder; drag categories for a custom order<br>
+Folders sit at the top: click the arrow to open or close one, select it to see all its categories together<br>
+The tab in the middle of the list's right edge hides or shows the categories<br>
+Esc / Backspace in a series: back to the posters · F5 refresh playlists and guide · Ctrl+, settings<br><br>
+<b>Live TV</b><br>
+F / F11 / double-click video: fullscreen · Esc / Backspace / double-click / Exit fullscreen button: leave it<br>
+↑ ↓ or PgUp PgDn (fullscreen): previous / next channel · ← → (fullscreen): volume<br>
+Digits: jump to channel number · L: last channel · I / Enter: info banner<br><br>
+<b>Movies and episodes</b> (fullscreen)<br>
+← → seek 10 s · ↑ ↓ seek 1 min · click or drag the bar to seek · Home: start over<br>
+Enter: banner, again to pause · PgUp PgDn or the ▶| button: previous / next episode (on into the next season)<br><br>
+<b>Everywhere</b><br>
+Space, the round ❚❚ button or a click on the fullscreen picture: pause · + − or mouse wheel: volume · right-click the video: menu<br>
+Volume slider: the middle is 100%, the right half boosts up to 200% · click the speaker to mute<br>
+In fullscreen: M mute · A next audio track · S next subtitle track (or off)<br>
+Subtitles menu › Subtitle settings…: size, position and an optional background box"""
+
+
+def key_name(event):
+    if event.modifiers() & Qt.ControlModifier:
+        return "Ctrl+d" if event.key() == Qt.Key_D else None
+    if event.modifiers() & Qt.AltModifier:
+        return None
+    return QT_KEYS.get(event.key())
+
+
+# Channel list
+
+class ChannelDelegate(QStyledItemDelegate):
+    def __init__(self, view, model, logos):
+        super().__init__(view)
+        self.view, self.model, self.logos = view, model, logos
+
+    @staticmethod
+    def compact():
+        return THEME.density == "compact"
+
+    def sizeHint(self, option, index):
+        return QSize(0, THEME.px(48 if self.compact() else 64))
+
+    def paint(self, p, option, index):
+        row = index.data(ROW_ROLE)
+        if row is None:
+            return
+        t = THEME
+        k, compact = t.scale, self.compact()
+        name_font, small_font = t.font(10, QFont.DemiBold), t.font(9)
+        p.save()
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setRenderHint(QPainter.SmoothPixmapTransform)
+        r = option.rect.adjusted(6, 2, -6, -2)
+        selected = bool(option.state & QStyle.State_Selected)
+        p.setPen(Qt.NoPen)
+        if selected:
+            p.setBrush(t.accent if self.view.hasFocus() else t.selected)
+            p.drawRoundedRect(r, 8, 8)
+        elif option.state & QStyle.State_MouseOver:
+            p.setBrush(t.hover)
+            p.drawRoundedRect(r, 8, 8)
+
+        on_accent = selected and self.view.hasFocus()
+        dim = QColor(255, 255, 255, 190) if on_accent else t.dim
+        x = r.left() + 10
+
+        p.setFont(small_font)
+        p.setPen(dim)
+        p.drawText(QRect(x, r.top(), int(40 * k), r.height()), Qt.AlignVCenter | Qt.AlignLeft, str(row["num"]))
+        x += int(44 * k)
+
+        box = QRect(0, 0, 48, 30) if compact else QRect(0, 0, 64, 40)
+        box.moveCenter(QPoint(x + box.width() // 2, r.center().y()))
+        pixmap = self.logos.get(row["logo"])
+        if pixmap is not None:
+            size = pixmap.size().scaled(box.size(), Qt.KeepAspectRatio) if compact else pixmap.size()
+            p.drawPixmap(QRect(box.x() + (box.width() - size.width()) // 2,
+                               box.y() + (box.height() - size.height()) // 2, size.width(), size.height()), pixmap)
+        else:
+            p.setBrush(QColor(128, 128, 128, 60 if on_accent else 40))
+            p.drawRoundedRect(box, 6, 6)
+            p.setPen(dim)
+            p.setFont(t.font(8 if compact else 9, QFont.Bold))
+            initials = "".join(w[0] for w in row["name"].split()[:2]).upper() or "?"
+            p.drawText(box, Qt.AlignCenter, initials)
+        x += box.width() + 12
+
+        width = r.right() - x - 10
+        name = row["name"]
+        if row["id"] == self.model.playing_id:
+            name = "▶  " + name
+        if row["name"] in self.model.favorites:
+            name += "  ★"
+        p.setFont(name_font)
+        p.setPen(QColor("#ffffff") if on_accent else t.text)
+        name_h, now_h = QFontMetrics(name_font).height(), QFontMetrics(small_font).height()
+        top = r.top() + (int(3 * k) if compact else int(7 * k))
+        if compact and not row["now_title"]:
+            top = r.center().y() - name_h // 2
+        p.drawText(QRect(x, top, width, name_h), Qt.AlignLeft | Qt.AlignVCenter,
+                   QFontMetrics(name_font).elidedText(name, Qt.ElideRight, width))
+
+        if row["now_title"]:
+            p.setFont(small_font)
+            p.setPen(dim)
+            line = f"{hhmm(row['now_start'])}  {row['now_title']}"
+            p.drawText(QRect(x, top + name_h, width, now_h), Qt.AlignLeft | Qt.AlignVCenter,
+                       QFontMetrics(small_font).elidedText(line, Qt.ElideRight, width))
+            span = max(1, row["now_stop"] - row["now_start"])
+            frac = min(1.0, max(0.0, (time.time() - row["now_start"]) / span))
+            bar = QRect(x, r.bottom() - (4 if compact else 9), width, 3)
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(128, 128, 128, 70))
+            p.drawRoundedRect(bar, 1.5, 1.5)
+            p.setBrush(QColor("#ffffff") if on_accent else t.accent)
+            p.drawRoundedRect(QRect(bar.x(), bar.y(), int(width * frac), 3), 1.5, 1.5)
+        p.restore()
+
+
+def sort_icon():
+    """Up and down arrows for the sort buttons, in the theme's text color."""
+    k = 4  # drawn on a 16-unit grid at 4x, so it stays crisp when scaled
+    pixmap = QPixmap(16 * k, 16 * k)
+    pixmap.fill(Qt.transparent)
+    p = QPainter(pixmap)
+    p.setRenderHint(QPainter.Antialiasing)
+    p.scale(k, k)
+    pen = QPen(THEME.text, 1.6)
+    pen.setCapStyle(Qt.RoundCap)
+    pen.setJoinStyle(Qt.RoundJoin)
+    p.setPen(pen)
+    p.drawLine(QPointF(5, 13), QPointF(5, 3))
+    p.drawPolyline([QPointF(2, 6), QPointF(5, 3), QPointF(8, 6)])
+    p.drawLine(QPointF(11, 3), QPointF(11, 13))
+    p.drawPolyline([QPointF(8, 10), QPointF(11, 13), QPointF(14, 10)])
+    p.end()
+    return QIcon(pixmap)
+
+
+def gear_icon():
+    """A cog for the Subtitle settings entry, in the theme's text color."""
+    k = 4  # drawn on a 16-unit grid at 4x, so it stays crisp when scaled
+    pixmap = QPixmap(16 * k, 16 * k)
+    pixmap.fill(Qt.transparent)
+    p = QPainter(pixmap)
+    p.setRenderHint(QPainter.Antialiasing)
+    p.scale(k, k)
+    p.translate(8, 8)
+    p.setPen(Qt.NoPen)
+    p.setBrush(THEME.text)
+    for i in range(8):
+        p.save()
+        p.rotate(i * 45)
+        p.drawRoundedRect(QRectF(-1.6, -7.6, 3.2, 3.6), 0.8, 0.8)
+        p.restore()
+    p.drawEllipse(QPointF(0, 0), 5.4, 5.4)
+    p.setCompositionMode(QPainter.CompositionMode_Clear)
+    p.drawEllipse(QPointF(0, 0), 2.3, 2.3)
+    p.end()
+    return QIcon(pixmap)
+
+
+class BigMenuIcons(QProxyStyle):
+    """Menu icons sized for the fullscreen menus' TV-sized text."""
+
+    def pixelMetric(self, metric, option=None, widget=None):
+        if metric == QStyle.PM_SmallIconSize:
+            return THEME.px(30)
+        return super().pixelMetric(metric, option, widget)
+
+
+class HistoryDelegate(QStyledItemDelegate):
+    """Recent-search rows with a ✕ on the right that removes the entry."""
+
+    @staticmethod
+    def remove_rect(rect):
+        side = rect.height()
+        return QRect(rect.right() - side + 1, rect.top(), side, side)
+
+    def paint(self, p, option, index):
+        super().paint(p, option, index)
+        r = self.remove_rect(option.rect)
+        over = r.contains(self.parent().viewport().mapFromGlobal(QCursor.pos()))
+        selected = bool(option.state & QStyle.State_Selected)
+        ink = QColor("#ffffff") if selected else QColor(THEME.text if over else THEME.dim)
+        p.save()
+        p.setRenderHint(QPainter.Antialiasing)
+        if over:
+            halo = QColor(ink)
+            halo.setAlpha(45)
+            p.setPen(Qt.NoPen)
+            p.setBrush(halo)
+            inset = r.height() * 0.2
+            p.drawEllipse(QRectF(r).adjusted(inset, inset, -inset, -inset))
+        pen = QPen(ink, max(1.4, THEME.scale * 1.6))
+        pen.setCapStyle(Qt.RoundCap)
+        p.setPen(pen)
+        c, a = QRectF(r).center(), r.height() * 0.13
+        p.drawLine(QPointF(c.x() - a, c.y() - a), QPointF(c.x() + a, c.y() + a))
+        p.drawLine(QPointF(c.x() - a, c.y() + a), QPointF(c.x() + a, c.y() - a))
+        p.restore()
+
+
+FOLDER_COLOR = QColor("#f2b84b")
+
+
+def folder_icon(is_open):
+    """Arrow (› closed, ⌄ open) and an amber folder for a folder in the category list; white while selected."""
+    icon = QIcon(_folder_pixmap(is_open, THEME.dim, FOLDER_COLOR))
+    icon.addPixmap(_folder_pixmap(is_open, QColor("#ffffff"), QColor("#ffffff")), QIcon.Selected)
+    return icon
+
+
+def _folder_pixmap(is_open, arrow, color):
+    k = 4
+    pixmap = QPixmap(34 * k, 16 * k)
+    pixmap.fill(Qt.transparent)
+    p = QPainter(pixmap)
+    p.setRenderHint(QPainter.Antialiasing)
+    p.scale(k, k)
+    pen = QPen(arrow, 1.6)
+    pen.setCapStyle(Qt.RoundCap)
+    pen.setJoinStyle(Qt.RoundJoin)
+    p.setPen(pen)
+    if is_open:
+        p.drawPolyline([QPointF(1.5, 6), QPointF(5, 9.5), QPointF(8.5, 6)])
+    else:
+        p.drawPolyline([QPointF(3.5, 4.5), QPointF(7, 8), QPointF(3.5, 11.5)])
+    p.setPen(Qt.NoPen)
+    p.setBrush(color)
+    p.drawRoundedRect(QRectF(13, 2.5, 8, 4), 1.2, 1.2)  # the tab
+    body = QColor(color)
+    if is_open:
+        body = body.lighter(115)
+    p.setBrush(body)
+    p.drawRoundedRect(QRectF(13, 4.5, 19, 10), 1.8, 1.8)
+    p.end()
+    return pixmap
+
+
+def branch_icon():
+    """A tree branch under the folder icon, marking a category that sits in a folder."""
+    k = 4
+    pixmap = QPixmap(34 * k, 16 * k)
+    pixmap.fill(Qt.transparent)
+    p = QPainter(pixmap)
+    p.setRenderHint(QPainter.Antialiasing)
+    p.scale(k, k)
+    pen = QPen(THEME.outline, 1.2)
+    pen.setCapStyle(Qt.RoundCap)
+    p.setPen(pen)
+    p.drawPolyline([QPointF(18, 0), QPointF(18, 8), QPointF(27, 8)])
+    p.end()
+    return QIcon(pixmap)
+
+
+def history_icon():
+    """A small clock for the recent-searches dropdown, in the theme's dim text color."""
+    size = 32
+    pixmap = QPixmap(size, size)
+    pixmap.fill(Qt.transparent)
+    p = QPainter(pixmap)
+    p.setRenderHint(QPainter.Antialiasing)
+    p.setPen(QPen(THEME.dim, 2.6))
+    p.drawEllipse(4, 4, size - 8, size - 8)
+    p.drawPolyline([QPoint(16, 9), QPoint(16, 16), QPoint(21, 19)])
+    p.end()
+    return QIcon(pixmap)
+
+
+class EdgeHandle(QSplitterHandle):
+    """A splitter handle with a small tab in the middle of the edge of the category list: click it to hide or
+    show the list (it can also be dragged shut, and then the tab is the way back)."""
+
+    def __init__(self, orientation, parent):
+        super().__init__(orientation, parent)
+        self.setMouseTracking(True)
+        self._press = None
+        self._hover = False
+
+    def has_tab(self):
+        s = self.splitter()
+        i = s.indexOf(self)
+        return i > 0 and s.widget(i - 1) is s.edge_widget
+
+    def tab_rect(self):
+        h = THEME.px(128)
+        return QRect(0, (self.height() - h) // 2, self.width(), h)
+
+    def _on_tab(self, pos):
+        return self.has_tab() and self.tab_rect().contains(pos)
+
+    def mousePressEvent(self, event):
+        on = event.button() == Qt.LeftButton and self._on_tab(event.position().toPoint())
+        self._press = event.globalPosition().toPoint() if on else None
+        super().mousePressEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        super().mouseReleaseEvent(event)
+        press, self._press = self._press, None
+        if press is not None and (event.globalPosition().toPoint() - press).manhattanLength() < 4:
+            self.splitter().toggle_edge()  # a click, not a drag
+
+    def mouseMoveEvent(self, event):
+        super().mouseMoveEvent(event)
+        hover = self._on_tab(event.position().toPoint())
+        if hover != self._hover:
+            self._hover = hover
+            self.setCursor(Qt.PointingHandCursor if hover else Qt.SplitHCursor)
+            self.setToolTip(("Show" if self.splitter().edge_collapsed() else "Hide") + " the categories"
+                            if hover else "")
+            self.update()
+
+    def leaveEvent(self, event):
+        self._hover = False
+        self.update()
+        super().leaveEvent(event)
+
+    def paintEvent(self, event):
+        p = QPainter(self)
+        p.fillRect(self.rect(), THEME.bg)
+        if not self.has_tab():
+            return
+        p.setRenderHint(QPainter.Antialiasing)
+        r = QRectF(self.tab_rect()).adjusted(2, 0, -2, 0)
+        collapsed = self.splitter().edge_collapsed()
+        p.setPen(Qt.NoPen)
+        p.setBrush(THEME.accent if self._hover or collapsed else THEME.outline)
+        p.drawRoundedRect(r, r.width() / 2, r.width() / 2)
+        # A chevron pointing the way the list will go: › to bring it back, ‹ to tuck it away.
+        p.setPen(QPen(QColor("#ffffff") if self._hover or collapsed else THEME.text, THEME.px(3), Qt.SolidLine,
+                      Qt.RoundCap, Qt.RoundJoin))
+        cx, cy, d = r.center().x(), r.center().y(), r.width() * 0.16
+        sx = d if collapsed else -d
+        p.drawPolyline([QPointF(cx - sx, cy - 2 * d), QPointF(cx + sx, cy), QPointF(cx - sx, cy + 2 * d)])
+
+
+class EdgeSplitter(QSplitter):
+    """The main splitter: the handle right of edge_widget (the category list) gets a show / hide tab."""
+
+    def __init__(self, orientation, edge_widget):
+        super().__init__(orientation)
+        self.edge_widget = edge_widget
+        self._edge_width = 0  # its width before it was hidden
+        self.splitterMoved.connect(lambda *_: [self.handle(i).update() for i in range(self.count())])
+
+    def createHandle(self):
+        return EdgeHandle(self.orientation(), self)
+
+    def edge_handle_width(self):
+        return THEME.px(22)
+
+    def restoreState(self, state):
+        # A saved state carries the handle width it was saved with (a thin one, from older versions): keep ours.
+        ok = super().restoreState(state)
+        self.setHandleWidth(self.edge_handle_width())
+        return ok
+
+    def edge_collapsed(self):
+        i = self.indexOf(self.edge_widget)
+        return i >= 0 and self.sizes()[i] == 0
+
+    def toggle_edge(self):
+        i = self.indexOf(self.edge_widget)
+        sizes = self.sizes()
+        if i < 0 or i + 1 >= len(sizes):
+            return
+        if sizes[i] > 0:
+            self._edge_width = sizes[i]
+            sizes[i + 1] += sizes[i]
+            sizes[i] = 0
+        else:
+            width = max(self._edge_width, self.edge_widget.minimumWidth(), THEME.px(240))
+            sizes[i] = width
+            sizes[i + 1] = max(0, sizes[i + 1] - width)
+        self.setSizes(sizes)
+        for j in range(self.count()):
+            self.handle(j).update()
+
+
+# Background import
+
+class Importer(QThread):
+    progress = Signal(str)
+    stage = Signal(int)   # a source's channels / movies / series were stored
+    done = Signal(list)
+
+    def __init__(self, source_ids, keep_days, parent=None):
+        super().__init__(parent)
+        self.source_ids = list(source_ids)
+        self.keep_days = keep_days
+
+    def run(self):
+        conn = db.connect()
+        messages = []
+        try:
+            for sid in self.source_ids:
+                try:
+                    messages.append(sources.refresh_source(
+                        conn, sid, self.progress.emit, lambda sid=sid: self.stage.emit(sid), self.keep_days,
+                        self.isInterruptionRequested))
+                except Exception as e:
+                    messages.append(f"Refresh failed: {e}")
+        finally:
+            conn.close()
+        self.done.emit(messages)
+
+
+class DayBar(QWidget):
+    """Which day the schedule under the player shows: ‹ Earlier, the day's name, Later ›, and back to Today.
+    A picked programme the archive still holds gets a Watch button here too."""
+
+    changed = Signal()
+    watchRequested = Signal()
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.day = 0  # calendar days from today
+        self.first = self.last = 0
+        row = QHBoxLayout(self)
+        row.setContentsMargins(0, 6, 0, 6)
+        self.watch = QPushButton("▶  Watch from start", objectName="TrackPill",
+                                 clicked=lambda: self.watchRequested.emit())
+        self.watch.setFocusPolicy(Qt.NoFocus)
+        self.watch.setMinimumHeight(THEME.px(38))
+        self.watch.hide()
+        row.addWidget(self.watch)
+        self.earlier = QPushButton("‹  Earlier", clicked=lambda: self.go(self.day - 1))
+        self.label = QLabel(objectName="NowTitle", alignment=Qt.AlignCenter)
+        self.later = QPushButton("Later  ›", clicked=lambda: self.go(self.day + 1))
+        self.today = QPushButton("Today", clicked=lambda: self.go(0))
+        row.addWidget(self.earlier)
+        row.addWidget(self.label, 1)
+        row.addWidget(self.later)
+        row.addWidget(self.today)
+        for button in (self.earlier, self.later, self.today):
+            button.setFocusPolicy(Qt.NoFocus)  # the arrow keys stay on the channel list
+            button.setMinimumHeight(THEME.px(38))
+            button.setMinimumWidth(THEME.px(96))
+
+    def go(self, day):
+        self.show_day(day)
+        self.changed.emit()
+
+    def show_day(self, day):
+        self.day = day
+        self._update()
+
+    def set_range(self, first, last):
+        """The stored days, from today: moves into them if the day shown has no guide for this channel."""
+        self.first, self.last = min(first, 0), max(last, 0)
+        self.day = max(self.first, min(self.day, self.last))
+        self._update()
+
+    def _update(self):
+        start = day_bounds(self.day)[0]
+        self.label.setText(f"{day_name(start)}  ·  {datetime.fromtimestamp(start):%a %d %b}")
+        self.earlier.setEnabled(self.day > self.first)
+        self.later.setEnabled(self.day < self.last)
+        self.today.setEnabled(self.day != 0)
+
+
+# Dialogs
+
+class SourceForm(QDialog):
+    """Add a playlist or account, or edit one: `saved` is its row, and the form starts with its values."""
+
+    def __init__(self, kind, parent=None, saved=None):
+        super().__init__(parent)
+        self.kind = kind
+        what = "Xtream Codes account" if kind == "xtream" else "M3U playlist"
+        self.setWindowTitle(f"Edit {what}" if saved else f"Add {what}")
+        self.setMinimumWidth(560)
+        form = QFormLayout(self)
+        self.name = QLineEdit(placeholderText="My provider")
+        form.addRow("Name", self.name)
+        if kind == "xtream":
+            self.url = QLineEdit(placeholderText="http://server:port")
+            self.username = QLineEdit()
+            self.password = QLineEdit(echoMode=QLineEdit.Password)
+            show = QPushButton("Show", checkable=True)
+            show.setFocusPolicy(Qt.NoFocus)
+            show.toggled.connect(lambda on: (self.password.setEchoMode(QLineEdit.Normal if on else QLineEdit.Password),
+                                             show.setText("Hide" if on else "Show")))
+            secret = QHBoxLayout()
+            secret.addWidget(self.password)
+            secret.addWidget(show)
+            form.addRow("Server", self.url)
+            form.addRow("Username", self.username)
+            form.addRow("Password", secret)
+        else:
+            self.url = QLineEdit(placeholderText="https://…/playlist.m3u or a local file")
+            browse = QPushButton("Browse…", clicked=self._browse)
+            row = QHBoxLayout()
+            row.addWidget(self.url)
+            row.addWidget(browse)
+            form.addRow("Playlist", row)
+        self.epg = QLineEdit(placeholderText="Optional — detected automatically when possible")
+        self.user_agent = QLineEdit(placeholderText="Optional")
+        form.addRow("TV guide (XMLTV)", self.epg)
+        form.addRow("User agent", self.user_agent)
+        if saved:
+            self.name.setText(saved["name"])
+            self.url.setText(saved["url"])
+            self.epg.setText(saved["epg_url"])
+            self.user_agent.setText(saved["user_agent"])
+            if kind == "xtream":
+                self.username.setText(saved["username"])
+                self.password.setText(saved["password"])
+            note = QLabel("Changing the address, login, guide or user agent loads the playlist again.",
+                          objectName="Dim", wordWrap=True)
+            form.addRow(note)
+        buttons = QDialogButtonBox((QDialogButtonBox.Save if saved else QDialogButtonBox.Ok) | QDialogButtonBox.Cancel)
+        buttons.accepted.connect(self._accept)
+        buttons.rejected.connect(self.reject)
+        form.addRow(buttons)
+
+    def _browse(self):
+        path, _ = QFileDialog.getOpenFileName(self, "Choose playlist", "", "Playlists (*.m3u *.m3u8);;All files (*)")
+        if path:
+            self.url.setText(path)
+
+    def _accept(self):
+        missing = not self.url.text().strip()
+        if self.kind == "xtream":
+            missing = missing or not self.username.text().strip() or not self.password.text()
+        if missing:
+            QMessageBox.warning(self, APP_NAME, "Please fill in the required fields.")
+            return
+        self.accept()
+
+    def values(self):
+        return dict(
+            name=self.name.text().strip() or ("Xtream" if self.kind == "xtream" else "Playlist"),
+            kind=self.kind,
+            url=self.url.text().strip(),
+            username=self.username.text().strip() if self.kind == "xtream" else "",
+            password=self.password.text() if self.kind == "xtream" else "",
+            epg_url=self.epg.text().strip(),
+            user_agent=self.user_agent.text().strip(),
+        )
+
+
+class SourcesDialog(QDialog):
+    added = Signal(int)
+    edited = Signal(int, bool)  # source id, whether it needs loading again
+    removed = Signal(int)
+
+    def __init__(self, library, parent=None):
+        super().__init__(parent)
+        self.lib = library
+        self.setWindowTitle("Playlists")
+        self.setMinimumSize(560, 360)
+        layout = QVBoxLayout(self)
+        layout.addWidget(QLabel("Your playlists and provider accounts", objectName="Title"))
+        self.list = QListWidget()
+        self.list.itemDoubleClicked.connect(lambda _item: self._edit())
+        layout.addWidget(self.list)
+        row = QHBoxLayout()
+        row.addWidget(QPushButton("Add M3U playlist…", clicked=lambda: self._add("m3u")))
+        row.addWidget(QPushButton("Add Xtream Codes…", clicked=lambda: self._add("xtream")))
+        self.edit_button = QPushButton("Edit…", clicked=self._edit)
+        row.addWidget(self.edit_button)
+        row.addWidget(QPushButton("Remove", clicked=self._remove))
+        row.addStretch()
+        row.addWidget(QPushButton("Close", clicked=self.accept))
+        layout.addLayout(row)
+        self._reload()
+
+    def _reload(self):
+        self.list.clear()
+        for s in self.lib.sources():
+            updated = datetime.fromtimestamp(s["updated_at"]).strftime("%d %b %H:%M") if s["updated_at"] else "never"
+            counts = [f"{self.lib.channel_count(s['id']):,} channels"]
+            for kind, label in ((db.MOVIE, "movies"), (db.SERIES, "series")):
+                n = self.lib.vod_count(s["id"], kind)
+                if n:
+                    counts.append(f"{n:,} {label}")
+            text = f"{s['name']}   ·   {s['kind'].upper()}   ·   {', '.join(counts)}   ·   updated {updated}"
+            item = QListWidgetItem(text)
+            item.setData(Qt.UserRole, s["id"])
+            self.list.addItem(item)
+        if self.list.count():
+            self.list.setCurrentRow(0)
+        self.edit_button.setEnabled(self.list.count() > 0)
+
+    def _edit(self):
+        item = self.list.currentItem()
+        if item is None:
+            return
+        sid = item.data(Qt.UserRole)
+        saved = self.lib.source(sid)
+        form = SourceForm(saved["kind"], self, saved)
+        if form.exec() == QDialog.Accepted:
+            changed = self.lib.update_source(sid, **form.values())
+            self._reload()
+            self.list.setCurrentRow(next(i for i in range(self.list.count())
+                                         if self.list.item(i).data(Qt.UserRole) == sid))
+            self.edited.emit(sid, changed)
+
+    def _add(self, kind):
+        form = SourceForm(kind, self)
+        if form.exec() == QDialog.Accepted:
+            sid = self.lib.add_source(**form.values())
+            self._reload()
+            self.added.emit(sid)
+
+    def _remove(self):
+        item = self.list.currentItem()
+        if item and QMessageBox.question(self, APP_NAME, f"Remove “{item.text().split('   ')[0]}”?") == QMessageBox.Yes:
+            sid = item.data(Qt.UserRole)
+            self.lib.remove_source(sid)
+            self._reload()
+            self.removed.emit(sid)
+
+
+# Main window
+
+class MainWindow(QMainWindow):
+    def __init__(self):
+        super().__init__()
+        self.setWindowTitle(APP_NAME)
+        screen = QGuiApplication.primaryScreen()
+        area = screen.availableGeometry().size() * 0.95 if screen is not None else DEFAULT_WINDOW
+        self.resize(DEFAULT_WINDOW.boundedTo(area))
+        self.setFocusPolicy(Qt.StrongFocus)
+        self.lib = db.Library()
+        # Native format (registry) normally; tests can redirect it with QSettings.setDefaultFormat.
+        self.settings = QSettings(QSettings.defaultFormat(), QSettings.UserScope, APP_NAME, APP_NAME)
+        self.prefs = load_prefs(self.settings)
+        self.sorts = {}  # tab -> {"items": ITEM_SORTS key, "groups": db.GROUP_SORTS key}
+        for tab, _label in TABS:
+            items = self.settings.value(f"sort/{tab}/items", "")
+            groups = self.settings.value(f"sort/{tab}/groups", "")
+            self.sorts[tab] = {"items": items if items in ITEM_SORTS[tab] else next(iter(ITEM_SORTS[tab])),
+                               "groups": groups if groups in db.GROUP_SORTS else "default"}
+        self.lib.show_hidden = str(self.settings.value("categories/show_hidden", False)).lower() in ("true", "1")
+        self._group_names = []  # every category of the shown tab (hidden ones too), in the shown order
+        THEME.apply(self.prefs["theme"], self.prefs["accent"], self.prefs["text_size"],
+                    self.prefs["poster"], self.prefs["density"])
+        self.logos = LogoCache(self)
+        self.posters = LogoCache(self, THEME.poster, "poster-cache", max_pixmaps=500)
+        self.source_id = None
+        self.tab = LIVE
+        self.groups = {LIVE: db.ALL, db.MOVIE: db.ALL, db.SERIES: db.ALL}
+        self.vod_keep = {db.MOVIE: None, db.SERIES: None}
+        self.series = None          # vod row whose episodes are open
+        self.season = None
+        self.playing = None         # dict with "kind": live / movie / episode
+        self.play_list, self.play_index = [], 0
+        self.play_source = None
+        self.previous = None
+        self.closing = False
+        self.settings_dialog = None  # while open: told when a cleared guide has reloaded
+        self.info_row = None         # the channel shown under the player
+        self.picked = False          # a programme was picked there, so the minute timer leaves the panel alone
+        self.picked_programme = None  # the picked programme when the archive holds it
+        self.fullscreen = False
+        self.importer = None
+        self.queued_refresh = set()
+        self.digits = ""
+        self._resume_ticks = 0
+        self.searching = False      # the Search view is showing (self.tab stays the tab underneath)
+        self._before_search = None  # (middle page, series, season) to go back to
+        self._vol_drag = False      # dragging the banner's volume slider
+        self._click_paused = 0.0    # when a click on the fullscreen picture last paused / resumed
+        self._big_icons = None      # menu style with big icons, for fullscreen menus
+        self._follow_pending = False  # playing a channel the Live TV list doesn't show (picked in the search)
+        self.splitter_states = {}
+
+        self._build_ui()
+        self._build_shortcuts()
+        self.banner = Banner(self.video, self.posters, self._banner_content, self)
+        self.fetcher = InfoFetcher(self)
+        self._drag = None  # seek-bar fraction while the banner's bar is being dragged
+        self._pressed = None  # banner button under the left button press (acts on release)
+        self.drag_timer = QTimer(self, singleShot=True, interval=30, timeout=self.banner.render)
+        self.fetcher.done.connect(self._on_info_fetched)
+        self.imdb_worker = ImdbWorker(self)
+        self.imdb_worker.progress.connect(lambda m: self.statusBar().showMessage(m, 10000))
+        self.imdb_worker.done.connect(self._on_imdb_done)
+
+        self.group_timer = QTimer(self, singleShot=True, interval=120, timeout=self._load_current)
+        self.search_timer = QTimer(self, singleShot=True, interval=250, timeout=self._on_search_changed)
+        self.digit_timer = QTimer(self, singleShot=True, interval=1500, timeout=self._jump_to_digits)
+        self.info_timer = QTimer(self, singleShot=True, interval=400, timeout=self._fetch_selected_info)
+        self.seek_timer = QTimer(self, singleShot=True, interval=SEEK_DELAY_MS, timeout=self._seek_catchup)
+        self.now_timer = QTimer(self, interval=NOW_REFRESH_MS, timeout=self._refresh_now)
+        self.now_timer.start()
+
+        self.apply_prefs(self.prefs, initial=True)
+        geometry = self.settings.value("geometry")
+        if geometry:
+            self.restoreGeometry(geometry)
+        for layout, key in ((LIVE, "splitter"), ("vod", "splitter_vod")):
+            state = self.settings.value(key)
+            if state:
+                self.splitter_states[layout] = state
+        if LIVE in self.splitter_states:
+            self.splitter.restoreState(self.splitter_states[LIVE])
+        self.video.volume = int(self.settings.value("volume", 100))
+        self.groups[LIVE] = self.settings.value("group", db.ALL)
+        self.groups[db.MOVIE] = self.settings.value("movie_group", db.ALL)
+        self.groups[db.SERIES] = self.settings.value("series_group", db.ALL)
+
+        self._reload_sources(initial=True)
+        tab = self.settings.value("tab", LIVE)
+        if tab in (db.MOVIE, db.SERIES):
+            self.set_tab(tab)
+        QTimer.singleShot(0, self._startup)
+
+    # Layout
+    def _build_ui(self):
+        central = QWidget()
+        root = QVBoxLayout(central)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
+
+        self.topbar = QWidget()
+        top = QHBoxLayout(self.topbar)
+        top.setContentsMargins(14, 10, 14, 10)
+        top.addWidget(QLabel(APP_NAME, objectName="Title"))
+        top.addSpacing(16)
+        self.tab_buttons = {}
+        self.tab_group = QButtonGroup(self)
+        for key, label in TABS:
+            button = QPushButton(label, objectName="Tab", checkable=True)
+            button.setFocusPolicy(Qt.NoFocus)
+            button.clicked.connect(lambda _=False, k=key: self.set_tab(k))
+            self.tab_group.addButton(button)
+            self.tab_buttons[key] = button
+            top.addWidget(button)
+        # Shown, and checked, only while the Search view is up.
+        self.search_tab = QPushButton("Search", objectName="Tab", checkable=True)
+        self.search_tab.setFocusPolicy(Qt.NoFocus)
+        self.search_tab.clicked.connect(self._focus_search)
+        self.tab_group.addButton(self.search_tab)
+        self.search_tab.hide()
+        top.addWidget(self.search_tab)
+        self.tab_buttons[LIVE].setChecked(True)
+        top.addSpacing(16)
+        self.source_combo = QComboBox(minimumWidth=200)
+        self.source_combo.currentIndexChanged.connect(self._on_source_changed)
+        top.addWidget(self.source_combo)
+        self.search = QLineEdit(placeholderText=SEARCH_HINT, clearButtonEnabled=True)
+        self.search.setMaximumWidth(420)
+        self.search.setMinimumWidth(170)
+        self.search.textChanged.connect(lambda: self.search_timer.start())
+        self.search.setToolTip("Searches Live TV, movies, series and the TV guide at once. Click to see your recent searches; "
+                               "✕ removes one")
+        self.history_model = QStandardItemModel(self)
+        completer = QCompleter(self.history_model, self.search)
+        completer.popup().setObjectName("SearchHistory")
+        self._fill_history(self._history())
+        completer.setCaseSensitivity(Qt.CaseInsensitive)
+        completer.setFilterMode(Qt.MatchContains)
+        completer.setMaxVisibleItems(10)
+        completer.activated[str].connect(self._on_history_picked)
+        self.search.setCompleter(completer)
+        popup = completer.popup()
+        popup.setItemDelegate(HistoryDelegate(popup))
+        popup.viewport().setMouseTracking(True)
+        popup.installEventFilter(self)
+        popup.viewport().installEventFilter(self)
+        top.addWidget(self.search)
+        self.group_sort_button = QPushButton(clicked=self._show_group_sort_menu)
+        self.sort_button = QPushButton(clicked=self._show_item_sort_menu)
+        for button in (self.group_sort_button, self.sort_button):
+            button.setFocusPolicy(Qt.NoFocus)
+            top.addWidget(button)
+        self._update_sort_button()
+        top.addStretch()
+        top.addWidget(QPushButton("Refresh", clicked=self.refresh_all))
+        top.addWidget(QPushButton("Playlists", clicked=self.open_sources))
+        top.addWidget(QPushButton("Settings", clicked=self.open_settings))
+        top.addWidget(QPushButton("Help", clicked=self.show_help))
+        root.addWidget(self.topbar)
+
+        self.categories = QListWidget()
+        self.splitter = EdgeSplitter(Qt.Horizontal, self.categories)
+        self.splitter.setHandleWidth(self.splitter.edge_handle_width())  # room for the show / hide tab
+        self.categories.setMinimumWidth(180)
+        self.categories.currentItemChanged.connect(self._on_category_changed)
+        self.categories.setDragDropMode(QAbstractItemView.InternalMove)
+        self.categories.setDefaultDropAction(Qt.MoveAction)
+        # Handled once the drop has finished, so the pinned entries can be put back on top.
+        self.categories.model().rowsMoved.connect(lambda *_: QTimer.singleShot(0, self._on_categories_moved))
+        self.categories.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.categories.customContextMenuRequested.connect(self._category_menu)
+        self.categories.itemDoubleClicked.connect(self._on_category_double_clicked)
+        self.categories.viewport().installEventFilter(self)  # clicks on a folder's arrow open / close it
+        self.splitter.addWidget(self.categories)
+
+        self.middle = QStackedWidget()
+        self.model = RowModel(self)
+        self.channels_view = QListView()
+        self.channels_view.setModel(self.model)
+        self.channels_view.setItemDelegate(ChannelDelegate(self.channels_view, self.model, self.logos))
+        self.channels_view.setUniformItemSizes(True)
+        self.channels_view.setMouseTracking(True)
+        self.channels_view.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
+        self.channels_view.setMinimumWidth(360)
+        self.channels_view.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.channels_view.customContextMenuRequested.connect(self._channel_menu)
+        self.channels_view.activated.connect(self._on_channel_activated)
+        self.channels_view.selectionModel().currentChanged.connect(self._on_channel_selected)
+        self.logos.changed.connect(self.channels_view.viewport().update)
+        self.middle.addWidget(self.channels_view)
+
+        self.vod_model = RowModel(self, key="xid")
+        self.grid = QListView()
+        self.grid.setModel(self.vod_model)
+        self.poster_delegate = PosterDelegate(self.grid, self.vod_model, self.posters)
+        self.grid.setItemDelegate(self.poster_delegate)
+        self.grid.setViewMode(QListView.IconMode)
+        self.grid.setResizeMode(QListView.Adjust)
+        self.grid.setMovement(QListView.Static)
+        self.grid.setWrapping(True)
+        self.grid.setUniformItemSizes(True)
+        self.grid.setGridSize(THEME.cell)
+        self.grid.setLayoutMode(QListView.Batched)
+        self.grid.setBatchSize(400)
+        self.grid.setMouseTracking(True)
+        self.grid.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
+        self.grid.verticalScrollBar().setSingleStep(48)
+        self.grid.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.grid.customContextMenuRequested.connect(self._vod_menu)
+        self.grid.activated.connect(self._on_vod_activated)
+        self.grid.selectionModel().currentChanged.connect(self._on_vod_selected)
+        self.posters.changed.connect(self.grid.viewport().update)
+        self.middle.addWidget(self.grid)
+
+        self.episodes_page = QWidget()
+        page = QVBoxLayout(self.episodes_page)
+        page.setContentsMargins(0, 8, 0, 0)
+        header = QHBoxLayout()
+        header.setContentsMargins(8, 0, 8, 0)
+        back = QPushButton("‹  Back", clicked=self._close_series)
+        back.setFocusPolicy(Qt.NoFocus)
+        header.addWidget(back)
+        self.series_title = QLabel(objectName="Title", textFormat=Qt.PlainText)
+        header.addWidget(self.series_title, 1)
+        self.season_combo = QComboBox(minimumWidth=150)
+        self.season_combo.currentIndexChanged.connect(self._on_season_changed)
+        header.addWidget(self.season_combo)
+        page.addLayout(header)
+        self.episodes_status = QLabel(objectName="Dim", textFormat=Qt.PlainText)
+        self.episodes_status.setContentsMargins(12, 4, 12, 0)
+        page.addWidget(self.episodes_status)
+        self.episode_model = RowModel(self, key="xid")
+        self.episodes_view = QListView()
+        self.episodes_view.setModel(self.episode_model)
+        self.episodes_view.setItemDelegate(EpisodeDelegate(self.episodes_view, self.episode_model))
+        self.episodes_view.setUniformItemSizes(True)
+        self.episodes_view.setMouseTracking(True)
+        self.episodes_view.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
+        self.episodes_view.activated.connect(lambda index: self._play_episode(index.row()))
+        page.addWidget(self.episodes_view, 1)
+        self.middle.addWidget(self.episodes_page)
+
+        self.search_page = SearchPage(self.logos, self.posters)
+        self.search_page.selected.connect(self._on_search_selected)
+        self.search_page.activated.connect(self._on_search_activated)
+        self.search_page.menuRequested.connect(self._search_menu)
+        # Back up into the box without popping up the recent searches (that reason doesn't open them).
+        self.search_page.focusSearch.connect(lambda: self.search.setFocus(Qt.BacktabFocusReason))
+        self.middle.addWidget(self.search_page)
+        self.splitter.addWidget(self.middle)
+
+        right = self.player_panel = QWidget()
+        self.right_layout = QVBoxLayout(right)
+        self.right_layout.setContentsMargins(10, 10, 10, 10)
+        self.right_layout.setSpacing(10)
+        self.video = VideoView()
+        self.video.keyPressed.connect(self._on_video_key)
+        self.video.status.connect(self._on_video_status)
+        self.video.position.connect(self._on_position)
+        self.video.finished.connect(self._on_finished)
+        self.video.failed.connect(self._on_catchup_failed)
+        self.video.started.connect(self._on_video_started)
+        self.video.volumeChanged.connect(self._on_volume_changed)
+        self.video.streamInfo.connect(lambda info: self.transport.set_badges(badges_for(info)))
+        self.video.tracksChanged.connect(self._on_tracks_changed)
+        self.right_layout.addWidget(self.video, 3)
+        self.transport = Transport()
+        self.transport.seekRequested.connect(lambda f: self._seek_fraction(f))
+        self.transport.pauseRequested.connect(self._toggle_pause)
+        self.transport.nextRequested.connect(lambda: self.zap(1))
+        self.transport.liveRequested.connect(self._go_live)
+        self.transport.volumeRequested.connect(self._set_volume)
+        self.transport.muteRequested.connect(self._toggle_mute)
+        self.transport.audioRequested.connect(lambda: self._track_menu_at_button("audio", self.transport.audio_button))
+        self.transport.subsRequested.connect(lambda: self._track_menu_at_button("sub", self.transport.subs_button))
+        self.transport.fullscreenRequested.connect(lambda: self.set_fullscreen(True))
+        self.transport.set_tracks("", 0, "", 0)
+        self.transport.hide()
+        self.right_layout.addWidget(self.transport)
+
+        self.lower = QStackedWidget()
+        self.info_panel = QWidget()
+        info = QVBoxLayout(self.info_panel)
+        info.setContentsMargins(4, 4, 4, 0)
+        # Names and descriptions come from the provider: shown as text, never as HTML.
+        self.info_title = QLabel(objectName="ChannelTitle", textFormat=Qt.PlainText)
+        self.info_now = QLabel(objectName="NowTitle", wordWrap=True, textFormat=Qt.PlainText)
+        self.info_desc = QLabel(objectName="Dim", wordWrap=True, textFormat=Qt.PlainText)
+        self.info_desc.setMaximumHeight(64)
+        self.info_desc.setAlignment(Qt.AlignTop | Qt.AlignLeft)
+        self.day_bar = DayBar()
+        self.day_bar.changed.connect(lambda: self._show_info(self.info_row))
+        self.day_bar.watchRequested.connect(self._watch_picked)
+        self.schedule = QListWidget()
+        self.schedule.setFocusPolicy(Qt.NoFocus)
+        self.schedule.itemClicked.connect(lambda item: self._show_programme(item.data(Qt.UserRole)))
+        self.schedule.itemDoubleClicked.connect(self._watch_item)
+        for w in (self.info_title, self.info_now, self.info_desc, self.day_bar):
+            info.addWidget(w)
+        info.addWidget(self.schedule, 1)
+        self.lower.addWidget(self.info_panel)
+        self.detail = VodDetail(self.posters)
+        self.detail.playRequested.connect(self._play_selected_movie)
+        self.detail.episodesRequested.connect(lambda: self._open_series(self.series or self._current_vod()))
+        self.detail.continueRequested.connect(lambda: self._continue_series(self.series or self._current_vod()))
+        self.detail.favoriteRequested.connect(lambda: self._toggle_vod_favorite())
+        self.lower.addWidget(self.detail)
+        self.right_layout.addWidget(self.lower, 2)
+        self.splitter.addWidget(right)
+        self.splitter.setStretchFactor(0, 0)
+        self.splitter.setStretchFactor(1, 1)
+        self.splitter.setStretchFactor(2, 2)
+        self.splitter.setSizes(DEFAULT_SPLITS[LIVE])
+        root.addWidget(self.splitter, 1)
+        self.setCentralWidget(central)
+        self.statusBar().showMessage("Ready")
+        for widget in (self.search, self.categories, self.channels_view, self.grid, self.episodes_view,
+                       *self.search_page.views()):
+            widget.installEventFilter(self)
+
+    def _build_shortcuts(self):
+        QShortcut(QKeySequence("Ctrl+F"), self, activated=self._focus_search)
+        QShortcut(QKeySequence("F5"), self, activated=self.refresh_all)
+        QShortcut(QKeySequence("Ctrl+,"), self, activated=self.open_settings)
+        for i, (key, _label) in enumerate(TABS, 1):
+            QShortcut(QKeySequence(f"Ctrl+{i}"), self, activated=lambda k=key: self.set_tab(k))
+
+    # Tabs
+    def set_tab(self, tab):
+        if self.fullscreen:
+            return
+        if self.searching:
+            self._leave_search(focus=tab == self.tab)
+        self.tab_buttons[tab].setChecked(True)
+        if tab == self.tab:
+            return
+        old_layout = LIVE if self.tab == LIVE else "vod"
+        new_layout = LIVE if tab == LIVE else "vod"
+        self.splitter_states[old_layout] = self.splitter.saveState()
+        self.tab = tab
+        self.series = None
+        self._update_sort_button()
+        self.middle.setCurrentWidget(self.channels_view if tab == LIVE else self.grid)
+        self.lower.setCurrentWidget(self.info_panel if tab == LIVE else self.detail)
+        if old_layout != new_layout:
+            if new_layout in self.splitter_states:
+                self.splitter.restoreState(self.splitter_states[new_layout])
+            else:
+                self._default_splitter_sizes(new_layout)
+        self._reload_categories()
+        self._follow_playing()
+        self._focus_middle()
+
+    # Startup / sources
+    def _startup(self):
+        if not self.lib.sources():
+            self.open_sources()
+            return
+        due = sources.sources_due(self.lib.conn, AUTO_REFRESH_AGE)
+        if due:
+            self.refresh(due)
+        last = self.settings.value("channel")
+        if last and self.source_id is not None:
+            rows = self.model.rows if self.tab == LIVE else self.lib.channels(
+                self.source_id, self._group_filter(LIVE), sort=self.sorts[LIVE]["items"])
+            i = next((i for i, r in enumerate(rows) if r["name"] == last), -1)
+            if i >= 0:
+                self.play_row(rows[i], list(rows), i)
+
+    def _reload_sources(self, initial=False):
+        wanted = self.source_id or (int(self.settings.value("source", 0) or 0) if initial else None)
+        self.source_combo.blockSignals(True)
+        self.source_combo.clear()
+        for s in self.lib.sources():
+            self.source_combo.addItem(s["name"], s["id"])
+        index = max(0, self.source_combo.findData(wanted)) if wanted else 0
+        self.source_combo.setCurrentIndex(index)
+        self.source_combo.blockSignals(False)
+        self.source_combo.setVisible(self.source_combo.count() > 1)
+        self.source_id = self.source_combo.currentData()
+        self._reload_categories()
+
+    def _on_source_changed(self):
+        self.source_id = self.source_combo.currentData()
+        self.groups = {LIVE: db.ALL, db.MOVIE: db.ALL, db.SERIES: db.ALL}
+        self.series = None
+        if self.tab != LIVE:
+            self.middle.setCurrentWidget(self.grid)
+        self._reload_categories()
+
+    def _reload_categories(self, load=True):
+        """Rebuild the category list; load=False keeps the middle list as it is (folder or order changes)."""
+        scroll = self.categories.verticalScrollBar().value()
+        self.categories.blockSignals(True)
+        self.categories.clear()
+        tab = self.tab
+        if self.source_id is not None:
+            if tab == LIVE:
+                fav_count = len(self.lib.favorite_names(self.source_id))
+                total, all_label = self.lib.channel_count(self.source_id), "All channels"
+                groups = self.lib.groups(self.source_id)
+            else:
+                fav_count = len(self.lib.vod_favorites(self.source_id, tab))
+                total = self.lib.vod_count(self.source_id, tab)
+                all_label = "All movies" if tab == db.MOVIE else "All series"
+                groups = self.lib.vod_groups(self.source_id, tab)
+            entries = [("★  Favorites", db.FAVORITES, fav_count, "pinned"), (all_label, db.ALL, total, "pinned")]
+            if tab != LIVE:
+                entries.insert(0, ("▶  Continue watching", db.CONTINUE,
+                                   len(self.lib.continue_watching(self.source_id, tab)), "pinned"))
+            order = self.sorts[tab]["groups"]
+            positions = self.lib.group_positions(self.source_id, tab) if order == "custom" else None
+            groups = db.sort_groups(groups, order, positions)
+            hidden = self.lib.hidden_groups(self.source_id, tab)
+            self._group_names = [g["grp"] for g in groups]
+            shown = [g for g in groups if self.lib.show_hidden or g["grp"] not in hidden]
+            folders = self.lib.folders(self.source_id, tab)
+            names = {f["name"] for f in folders}
+            members = {g: f for g, f in self.lib.folder_members(self.source_id, tab).items() if f in names}
+            closed = {f["name"] for f in folders if not f["open"]}
+            if members.get(self.groups[tab]) in closed:  # its category is tucked away: select the folder
+                self.groups[tab] = db.FOLDER + members[self.groups[tab]]
+            for f in folders:
+                kids = [g for g in shown if members.get(g["grp"]) == f["name"]]
+                entries.append((f["name"], db.FOLDER + f["name"], sum(g["n"] for g in kids),
+                                "folder_open" if f["open"] else "folder"))
+                if f["open"]:
+                    entries += [(g["grp"], g["grp"], g["n"], "child") for g in kids]
+            entries += [(g["grp"], g["grp"], g["n"], "group") for g in shown if g["grp"] not in members]
+            icons = {"folder": folder_icon(False), "folder_open": folder_icon(True), "child": branch_icon()}
+            for label, key, count, kind in entries:
+                # Isolated in a left-to-right line, so the count stays on the right of Arabic names too
+                # (digits after Arabic text would otherwise join it and show on its left).
+                label = f"‎⁨{label}⁩" if db.ARABIC_SCRIPT_RE.search(label) else label
+                item = QListWidgetItem(f"{label}   {count:,}")
+                item.setData(Qt.UserRole, key)
+                item.setData(KIND_ROLE, kind)
+                if kind in icons:
+                    item.setIcon(icons[kind])
+                if kind != "group":  # only loose categories are dragged into a custom order
+                    item.setFlags(item.flags() & ~Qt.ItemIsDragEnabled)
+                if kind in FOLDER_KINDS:
+                    item.setToolTip("Your folder: select it to see all its categories together, click the arrow "
+                                    "to open or close it, right-click to rename or delete it")
+                elif key in hidden:
+                    item.setText(f"{label}   {count:,}   · hidden")
+                    item.setForeground(THEME.dim)
+                    font = item.font()
+                    font.setItalic(True)
+                    item.setFont(font)
+                    item.setToolTip("Hidden category: right-click to unhide it")
+                self.categories.addItem(item)
+                if key == self.groups[tab]:
+                    self.categories.setCurrentItem(item)
+            if self.categories.currentItem() is None and self.categories.count() > 1:
+                self.categories.setCurrentRow(next(i for i, e in enumerate(entries) if e[1] == db.ALL))
+                self.groups[tab] = db.ALL
+        self.categories.blockSignals(False)
+        if load:
+            self._load_current()
+        else:
+            self.categories.verticalScrollBar().setValue(scroll)
+
+    def _group_filter(self, tab):
+        """What to list for the tab's selected category: the key itself, or a folder's (visible) categories."""
+        key = self.groups[tab]
+        if not isinstance(key, str) or not key.startswith(db.FOLDER) or self.source_id is None:
+            return key
+        name = key[len(db.FOLDER):]
+        hidden = set() if self.lib.show_hidden else self.lib.hidden_groups(self.source_id, tab)
+        return [g for g, f in self.lib.folder_members(self.source_id, tab).items() if f == name and g not in hidden]
+
+    def _on_category_changed(self, item, _previous=None):
+        if item is None:
+            return
+        self.groups[self.tab] = item.data(Qt.UserRole)
+        if self.series is not None:
+            self._close_series(focus=False)
+        self.group_timer.start()
+
+    def _load_current(self, top=False):
+        """Reload the middle list; top=True selects its first entry instead of keeping the current one."""
+        if self.searching:
+            self._load_search()
+            if self.series is not None:  # a series opened from the results
+                self._load_episodes()
+        elif self.tab == LIVE:
+            self._load_channels(top)
+        elif self.series is not None:
+            self._load_episodes()
+        else:
+            if self.series is not None:
+                self._close_series(focus=False)
+            self._load_vod(top)
+
+    def _load_channels(self, top=False):
+        current = self._current_row()
+        keep = None if top else current["name"] if current else self.settings.value("channel")
+        if self.source_id is None:
+            rows = []
+        else:
+            rows = self.lib.channels(self.source_id, self._group_filter(LIVE), None, self.sorts[LIVE]["items"])
+            self.model.favorites = self.lib.favorite_names(self.source_id)
+        self.model.set_rows(rows)
+        if rows:
+            i = self.model.row_of(lambda r: r["name"] == keep) if keep else -1
+            self.channels_view.setCurrentIndex(self.model.index(max(i, 0)))
+            self.channels_view.scrollTo(self.model.index(max(i, 0)), QAbstractItemView.PositionAtCenter)
+        else:
+            self._show_info(None)
+
+    def _refresh_now(self):
+        if self.source_id is None or self.fullscreen or self.tab != LIVE or self.searching:
+            return
+        now = time.time()
+        if any(r["now_stop"] and r["now_stop"] <= now for r in self.model.rows):
+            # A programme ended: re-query so the list shows what is on now.
+            self.model.set_rows(self.lib.channels(self.source_id, self._group_filter(LIVE), None,
+                                                  self.sorts[LIVE]["items"]))
+        else:
+            self.model.refresh_all()  # just advance the progress bars
+        if self.day_bar.day == 0 and not self.picked:
+            self._show_info(self._current_row())
+
+    # Sorting
+    def _update_sort_button(self):
+        tab, noun = self.tab, ITEM_NOUNS[self.tab]
+        self.group_sort_button.setText(f"Categories: {GROUP_SHORT[self.sorts[tab]['groups']]}")
+        self.group_sort_button.setToolTip("How the category list on the left is ordered. Click to change it, "
+                                          "or to show hidden categories.")
+        self.sort_button.setText(f"{noun.capitalize()}: {ITEM_SHORT[self.sorts[tab]['items']]}")
+        self.sort_button.setToolTip(f"How the {noun} in the selected category are ordered. Click to change it.")
+
+    def _show_item_sort_menu(self):
+        tab, menu = self.tab, self._menu()
+        menu.setToolTipsVisible(True)
+        self._menu_header(menu, f"Sort {ITEM_NOUNS[tab]}")
+        for key, (label, _order) in ITEM_SORTS[tab].items():
+            if key == "imdb" and not self.prefs["imdb"]:
+                continue
+            action = menu.addAction(label, lambda k=key: self._set_sort("items", k))
+            action.setCheckable(True)
+            action.setChecked(self.sorts[tab]["items"] == key)
+            action.setToolTip(db.SORT_TIPS.get(key, ""))
+        menu.exec(self.sort_button.mapToGlobal(QPoint(0, self.sort_button.height())))
+
+    def _show_group_sort_menu(self):
+        tab, menu = self.tab, self._menu()
+        menu.setToolTipsVisible(True)
+        self._menu_header(menu, "Sort categories")
+        for key, label in db.GROUP_SORTS.items():
+            action = menu.addAction(label, lambda k=key: self._set_sort("groups", k))
+            action.setCheckable(True)
+            action.setChecked(self.sorts[tab]["groups"] == key)
+            action.setToolTip(db.SORT_TIPS.get("group_prefix" if key == "prefix" else key, ""))
+        menu.addSeparator()
+        self._add_hidden_actions(menu)
+        menu.exec(self.group_sort_button.mapToGlobal(QPoint(0, self.group_sort_button.height())))
+
+    def _set_sort(self, what, key):
+        tab = self.tab
+        if self.sorts[tab][what] == key:
+            return
+        self.sorts[tab][what] = key
+        self.settings.setValue(f"sort/{tab}/{what}", key)
+        self._update_sort_button()
+        if what == "groups":
+            self._reload_categories()
+            if key == "custom":
+                self.statusBar().showMessage(
+                    "Custom order: drag categories, or right-click one and pick Move to top / up / down", 10000)
+            return
+        if self.series is None:
+            self._load_current(top=True)
+            self._focus_middle()
+
+    # Categories: hiding and the custom order
+    def _category_menu(self, pos):
+        if self.source_id is None:
+            return
+        item = self.categories.itemAt(pos)
+        key = item.data(Qt.UserRole) if item else None
+        kind = item.data(KIND_ROLE) if item else None
+        menu = self._menu()
+        folders = [f["name"] for f in self.lib.folders(self.source_id, self.tab)]
+        if kind in FOLDER_KINDS:
+            name = key[len(db.FOLDER):]
+            menu.addAction("Close folder" if kind == "folder_open" else "Open folder",
+                           lambda: self._toggle_folder(name))
+            menu.addAction("Rename folder…", lambda: self._rename_folder(name))
+            menu.addAction("Delete folder", lambda: self._delete_folder(name))
+            i = folders.index(name)
+            menu.addAction("Move folder up", lambda: self._move_folder(name, -1)).setEnabled(i > 0)
+            menu.addAction("Move folder down", lambda: self._move_folder(name, 1)).setEnabled(i < len(folders) - 1)
+            menu.addSeparator()
+            menu.addAction("New folder…", self._new_folder)
+            menu.addSeparator()
+        elif kind in ("group", "child"):
+            hidden = key in self.lib.hidden_groups(self.source_id, self.tab)
+            menu.addAction("Unhide category" if hidden else "Hide category",
+                           lambda: self._hide_groups([key], not hidden))
+            menu.addSeparator()
+            folder = self.lib.folder_members(self.source_id, self.tab).get(key)
+            into = menu.addMenu("Move to folder")
+            for name in folders:
+                if name != folder:
+                    into.addAction(name, lambda n=name: self._move_to_folder(key, n))
+            if [n for n in folders if n != folder]:
+                into.addSeparator()
+            into.addAction("New folder…", lambda: self._new_folder(key))
+            if kind == "child":
+                menu.addAction(f"Take out of “{folder}”", lambda: self._move_to_folder(key, None))
+            else:
+                menu.addSeparator()
+                row, first, last = self.categories.row(item), self._first_loose_row(), self.categories.count() - 1
+                for label, target in (("Move to top", first), ("Move up", row - 1), ("Move down", row + 1),
+                                      ("Move to bottom", last)):
+                    action = menu.addAction(label, lambda t=target: self._move_category(item, t))
+                    action.setEnabled(first <= target <= last and target != row)
+            menu.addSeparator()
+        else:
+            menu.addAction("New folder…", self._new_folder)
+            menu.addSeparator()
+        self._add_hidden_actions(menu)
+        menu.exec(self.categories.viewport().mapToGlobal(pos))
+
+    def _add_hidden_actions(self, menu):
+        count = len(self.lib.hidden_groups(self.source_id, self.tab)) if self.source_id is not None else 0
+        action = menu.addAction(f"Show hidden categories ({count})", self._toggle_show_hidden)
+        action.setCheckable(True)
+        action.setChecked(self.lib.show_hidden)
+        if count:
+            menu.addAction("Unhide all categories", lambda: self._hide_groups(
+                self.lib.hidden_groups(self.source_id, self.tab), False))
+
+    def _hide_groups(self, groups, hidden):
+        groups = list(groups)
+        self.lib.set_groups_hidden(self.source_id, self.tab, groups, hidden)
+        if hidden and not self.lib.show_hidden and self.groups[self.tab] in groups:
+            self.groups[self.tab] = db.ALL
+        self._reload_categories()
+        if hidden:
+            self.statusBar().showMessage(
+                f"Hidden “{groups[0]}”. Bring it back with right-click › Show hidden categories", 10000)
+
+    def _toggle_show_hidden(self):
+        self.lib.show_hidden = not self.lib.show_hidden
+        self.settings.setValue("categories/show_hidden", self.lib.show_hidden)
+        self._reload_categories()
+
+    def _first_loose_row(self):
+        """Row of the first category that isn't pinned or in a folder (the part with a custom order)."""
+        kinds = [self.categories.item(i).data(KIND_ROLE) for i in range(self.categories.count())]
+        return next((i for i, k in enumerate(kinds) if k == "group"), len(kinds))
+
+    # Folders
+    def _ask_folder_name(self, title, text=""):
+        name, ok = QInputDialog.getText(self, title, "Folder name:", QLineEdit.Normal, text)
+        name = " ".join(name.split())
+        return name if ok and name else None
+
+    def _new_folder(self, group=None):
+        name = self._ask_folder_name("New folder")
+        if name is None:
+            return
+        self.lib.add_folder(self.source_id, self.tab, name)
+        self.lib.set_folder_open(self.source_id, self.tab, name, True)
+        if group is not None:
+            self.lib.move_to_folder(self.source_id, self.tab, group, name)
+        self._reload_categories(load=False)
+        self.statusBar().showMessage(f"Folder “{name}” created" + (f" with “{group}” in it" if group else
+                                     ": right-click a category › Move to folder to add it"), 10000)
+
+    def _rename_folder(self, name):
+        new = self._ask_folder_name("Rename folder", name)
+        if new is None or new == name:
+            return
+        if new in [f["name"] for f in self.lib.folders(self.source_id, self.tab)]:
+            QMessageBox.warning(self, APP_NAME, f"There is already a folder called “{new}”.")
+            return
+        self.lib.rename_folder(self.source_id, self.tab, name, new)
+        if self.groups[self.tab] == db.FOLDER + name:
+            self.groups[self.tab] = db.FOLDER + new
+        self._reload_categories(load=False)
+
+    def _delete_folder(self, name):
+        if QMessageBox.question(self, APP_NAME, f"Delete the folder “{name}”?\n\n"
+                                "Its categories go back to the category list.") != QMessageBox.Yes:
+            return
+        self.lib.delete_folder(self.source_id, self.tab, name)
+        selected = self.groups[self.tab] == db.FOLDER + name
+        if selected:
+            self.groups[self.tab] = db.ALL
+        self._reload_categories(load=selected)
+
+    def _toggle_folder(self, name):
+        folder = next((f for f in self.lib.folders(self.source_id, self.tab) if f["name"] == name), None)
+        if folder is None:
+            return
+        self.lib.set_folder_open(self.source_id, self.tab, name, not folder["open"])
+        # Closing the folder of the selected category: select the folder, which lists all of its categories.
+        inside = self.lib.folder_members(self.source_id, self.tab).get(self.groups[self.tab]) == name
+        if folder["open"] and inside:
+            self.groups[self.tab] = db.FOLDER + name
+        self._reload_categories(load=bool(folder["open"] and inside))
+
+    def _move_folder(self, name, step):
+        names = [f["name"] for f in self.lib.folders(self.source_id, self.tab)]
+        i = names.index(name)
+        if 0 <= i + step < len(names):
+            names[i], names[i + step] = names[i + step], names[i]
+            self.lib.save_folder_order(self.source_id, self.tab, names)
+            self._reload_categories(load=False)
+
+    def _move_to_folder(self, group, folder):
+        self.lib.move_to_folder(self.source_id, self.tab, group, folder)
+        if folder is not None:
+            self.lib.set_folder_open(self.source_id, self.tab, folder, True)
+        # The selected folder's contents change when one of its categories moves.
+        load = self.groups[self.tab].startswith(db.FOLDER)
+        self._reload_categories(load=load)
+        self.statusBar().showMessage(f"Moved “{group}” to “{folder}”" if folder else
+                                     f"“{group}” is back in the category list", 6000)
+
+    def _on_category_double_clicked(self, item):
+        if item.data(KIND_ROLE) in FOLDER_KINDS:
+            self._toggle_folder(item.data(Qt.UserRole)[len(db.FOLDER):])
+
+    def _move_category(self, item, row):
+        self.categories.blockSignals(True)
+        self.categories.takeItem(self.categories.row(item))
+        self.categories.insertItem(row, item)
+        self.categories.setCurrentItem(item)
+        self.categories.blockSignals(False)
+        self._on_categories_moved()
+
+    def _on_categories_moved(self):
+        """Save the list's order as the custom order (after a drag or a Move action)."""
+        if self.source_id is None:
+            return
+        items = [self.categories.item(i) for i in range(self.categories.count())]
+        shown = [it.data(Qt.UserRole) for it in items if it.data(KIND_ROLE) == "group"]
+        # Hidden categories and those in folders keep their places among the others.
+        visible = set(shown)
+        moved = iter(shown)
+        order = [next(moved) if g in visible else g for g in self._group_names]
+        order += list(moved)
+        self._group_names = order
+        self.lib.save_group_order(self.source_id, self.tab, order)
+        ranks = [KIND_RANK[it.data(KIND_ROLE)] for it in items]
+        if ranks != sorted(ranks):  # dropped above Favorites / All or among the folders: put those back on top
+            self._reload_categories(load=False)
+        if self.sorts[self.tab]["groups"] != "custom":
+            self.sorts[self.tab]["groups"] = "custom"
+            self.settings.setValue(f"sort/{self.tab}/groups", "custom")
+            self._update_sort_button()
+            self.statusBar().showMessage("Categories are now in your custom order (Sort › Custom order)", 10000)
+
+    # Search history (one list for every view, newest first)
+    def _history(self):
+        value = self.settings.value("search_history/all")
+        if value is None:  # before 1.8 each tab had its own list: start from all of them
+            merged = []
+            for tab, _label in TABS:
+                old = self.settings.value(f"search_history/{tab}", [])
+                for text in [old] if isinstance(old, str) else list(old or []):
+                    if text.casefold() not in {m.casefold() for m in merged}:
+                        merged.append(text)
+            return merged[:SEARCH_HISTORY_MAX]
+        return [value] if isinstance(value, str) else list(value or [])
+
+    def _set_history(self, items):
+        self.settings.setValue("search_history/all", items[:SEARCH_HISTORY_MAX])
+        for tab, _label in TABS:
+            self.settings.remove(f"search_history/{tab}")
+        self._fill_history(items[:SEARCH_HISTORY_MAX])
+
+    def _fill_history(self, items):
+        icon = history_icon()
+        self.history_model.clear()
+        for text in items:
+            self.history_model.appendRow(QStandardItem(icon, text))
+
+    def _remember_search(self):
+        text = " ".join(self.search.text().split())
+        if len(text) >= 2:
+            self._set_history([text] + [h for h in self._history() if h.casefold() != text.casefold()])
+
+    def _show_history(self):
+        completer = self.search.completer()
+        if self.history_model.rowCount() and not completer.popup().isVisible():
+            completer.setCompletionPrefix(self.search.text())
+            if completer.completionCount():
+                completer.complete()
+
+    def _on_history_picked(self, _text):
+        QTimer.singleShot(0, self._remember_search)  # after the popup is done with the model
+        self.search_timer.stop()
+        self._on_search_changed()
+
+    def _forget_search(self, text):
+        typed = self.search.completer().completionPrefix()  # arrowing through the list fills the box
+        self._set_history([h for h in self._history() if h != text])
+        if self.search.text() != typed:
+            self.search.setText(typed)
+        QTimer.singleShot(0, self._show_history)
+
+    # The Search view: Live TV, movies and series at once
+    def _on_search_changed(self):
+        text = self.search.text().strip()
+        if text:
+            if not self.searching:
+                self._enter_search()
+            elif self.series is not None:  # a series opened from the results: a new search shows results again
+                self.series = None
+                self.middle.setCurrentWidget(self.search_page)
+            self._load_search()
+        elif self.searching:
+            self._leave_search(focus=False)
+
+    def _enter_search(self):
+        self.searching = True
+        self._before_search = (self.middle.currentWidget(), self.series, self.season)
+        self.series = None
+        self.search_tab.show()
+        self.search_tab.setChecked(True)
+        for widget in (self.categories, self.group_sort_button, self.sort_button):
+            widget.hide()
+        self.middle.setCurrentWidget(self.search_page)
+
+    def _leave_search(self, focus=True):
+        """Back to the tab that was showing before the search, as it was."""
+        if not self.searching:
+            return
+        self.day_bar.show_day(0)  # a guide result may have moved it
+        self.searching = False
+        self.search_timer.stop()
+        if self.search.text():
+            self.search.blockSignals(True)
+            self.search.clear()
+            self.search.blockSignals(False)
+        self.search_tab.hide()
+        self.tab_buttons[self.tab].setChecked(True)
+        self.categories.setVisible(not self.fullscreen)
+        self.group_sort_button.show()
+        self.sort_button.show()
+        page, self.series, self.season = self._before_search or (None, None, None)
+        if page is self.episodes_page and self.series is None or page in (None, self.search_page):
+            page = self.channels_view if self.tab == LIVE else self.grid
+        self.middle.setCurrentWidget(page)
+        self.lower.setCurrentWidget(self.info_panel if self.tab == LIVE else self.detail)
+        self._load_current()
+        self._follow_playing()
+        if self.tab == LIVE:
+            self._show_info(self._current_row())
+        if focus:
+            self._focus_middle()
+
+    def _load_search(self):
+        text, sid = self.search.text().strip(), self.source_id
+        results, favorites = {}, {}
+        if sid is not None and len(text) >= SEARCH_MIN_CHARS:
+            results[LIVE] = self.lib.channels(sid, db.ALL, text, self.sorts[LIVE]["items"])
+            favorites[LIVE] = self.lib.favorite_names(sid)
+            for kind in (db.MOVIE, db.SERIES):
+                results[kind] = self.lib.vod_items(sid, kind, db.ALL, text, self.sorts[kind]["items"])
+                favorites[kind] = self.lib.vod_favorites(sid, kind)
+            results[db.EPG] = self.lib.search_programmes(sid, text)
+            results[CATCHUP] = self.lib.search_catchup(sid, text)
+        self.search_page.show_results(text, results, favorites)
+        self._update_search_marks()
+
+    def _update_search_marks(self):
+        kind = self._playing_kind()
+        self.search_page.set_playing(self.playing["id"] if kind == LIVE else None,
+                                     self.playing["xid"] if kind == db.MOVIE else None)
+
+    def _on_search_selected(self, kind, row):
+        if kind == LIVE:
+            self.lower.setCurrentWidget(self.info_panel)
+            self._show_info(row)
+        elif kind in GUIDE_KINDS:
+            self.lower.setCurrentWidget(self.info_panel)
+            self.day_bar.show_day(day_offset(row["start"]))
+            self._show_info(row)
+            self._show_programme(row)
+        else:
+            self._show_vod_detail(row)
+            self.info_timer.start()
+
+    def _on_search_activated(self, kind, row, rows, index):
+        self._remember_search()
+        if kind == LIVE:
+            if self._playing_kind() == LIVE and self.playing["id"] == row["id"]:
+                self.set_fullscreen(True)
+            else:
+                self.play_row(row, rows, index)
+        elif kind == CATCHUP:
+            self._play_catchup(row, row)
+        elif kind == db.EPG:
+            if row["start"] > time.time():
+                self.statusBar().showMessage(f"“{row['title']}” hasn't started yet: {when_text(row['start'], row['stop'])}"
+                                             f" on {row['name']}", 8000)
+            elif self._playing_kind() == LIVE and self.playing["id"] == row["id"]:
+                self.set_fullscreen(True)
+            else:
+                self._play_channel_of(row)
+        elif kind == db.MOVIE:
+            self._play_movie(row)
+        else:
+            self._open_series(row)
+
+    def _play_channel_of(self, row):
+        """Play a programme's channel, zapping through the channel list when it's in there."""
+        i = self.model.row_of(lambda r: r["id"] == row["id"])
+        if i >= 0:
+            self.play_row(self.model.rows[i], list(self.model.rows), i)
+        else:
+            self.play_row(row, [row], 0)
+
+    def _search_menu(self, kind, row, pos):
+        menu = QMenu(self)
+        if kind in GUIDE_KINDS:
+            if db.catchup_ok(row, row):
+                menu.addAction("Watch from start", lambda: self._play_catchup(row, row))
+            menu.addAction("Play channel", lambda: self._play_channel_of(row))
+            menu.addAction("Play channel fullscreen", lambda: (self._play_channel_of(row), self.set_fullscreen(True)))
+            fav = row["name"] in self.lib.favorite_names(self.source_id)
+            menu.addAction("Remove channel from favorites" if fav else "Add channel to favorites",
+                           lambda: self._toggle_favorite(row))
+        elif kind == LIVE:
+            rows = self.search_page.sections[LIVE][3].rows
+            i = next((i for i, r in enumerate(rows) if r["id"] == row["id"]), 0)
+            menu.addAction("Play", lambda: self.play_row(row, list(rows), i))
+            menu.addAction("Play fullscreen", lambda: (self.play_row(row, list(rows), i), self.set_fullscreen(True)))
+            fav = row["name"] in self.lib.favorite_names(self.source_id)
+            menu.addAction("Remove from favorites" if fav else "Add to favorites", lambda: self._toggle_favorite(row))
+        else:
+            if kind == db.MOVIE:
+                menu.addAction("Play", lambda: self._play_movie(row))
+                menu.addAction("Play from the beginning", lambda: self._play_movie(row, start_over=True))
+            else:
+                if db.up_next(self.lib.episodes(self.source_id, row["xid"])):
+                    menu.addAction("Continue watching", lambda: self._continue_series(row))
+                menu.addAction("Episodes", lambda: self._open_series(row))
+            fav = row["xid"] in self.lib.vod_favorites(self.source_id, kind)
+            menu.addAction("Remove from favorites" if fav else "Add to favorites",
+                           lambda: self._toggle_vod_favorite(kind, row["xid"], row["name"]))
+        menu.exec(pos)
+
+    # IMDb ratings
+    def _on_imdb_done(self, message):
+        if message:
+            self.statusBar().showMessage(message, 60000 if "failed" in message else 15000)
+        if self.tab != LIVE and not self.fullscreen:
+            self._load_current()
+
+    # Refresh
+    def refresh_all(self):
+        self.refresh([s["id"] for s in self.lib.sources()])
+
+    def refresh(self, source_ids):
+        if self.importer and self.importer.isRunning():
+            self.queued_refresh.update(source_ids)
+            return
+        if not source_ids:
+            return
+        self.importer = Importer(source_ids, self.prefs["guide_past_days"], self)
+        self.importer.progress.connect(lambda m: self.statusBar().showMessage(m))
+        self.importer.stage.connect(self._on_import_stage)
+        self.importer.done.connect(self._on_import_done)
+        self.importer.start()
+
+    def _on_import_stage(self, sid):
+        if sid == self.source_id:
+            self._reload_categories()
+
+    def _on_import_done(self, messages):
+        if self.closing:  # this would start the IMDb worker or a queued refresh again, and exit with them running
+            return
+        text = "   ·   ".join(messages)
+        self.statusBar().showMessage(text, 60000 if "failed" in text else 15000)
+        self._reload_sources()
+        if self.settings_dialog:
+            self.settings_dialog.set_guide_info(self._guide_summary())
+        if self.prefs["imdb"]:
+            self.imdb_worker.request(download=False)  # match the refreshed movies and series
+        if self.queued_refresh:
+            pending, self.queued_refresh = list(self.queued_refresh), set()
+            self.refresh(pending)
+
+    def open_sources(self):
+        dialog = SourcesDialog(self.lib, self)
+        dialog.added.connect(lambda sid: (self._reload_sources(), self.refresh([sid])))
+        dialog.edited.connect(lambda sid, changed: (self._reload_sources(), changed and self.refresh([sid])))
+        dialog.removed.connect(self._on_source_removed)
+        dialog.exec()
+
+    def _on_source_removed(self, sid):
+        if self.source_id == sid:
+            self.source_id = None
+            self.series = None
+        if self.playing and self.play_source == sid:
+            self._stop_playback()
+        self._reload_sources()
+
+    # Live selection / playback
+    def _playing_kind(self):
+        return self.playing["kind"] if self.playing else None
+
+    def _playing_vod(self):
+        """Something with a timeline: a movie, an episode, or a programme from the archive."""
+        return self._playing_kind() in (db.MOVIE, EPISODE, CATCHUP)
+
+    def _current_row(self):
+        index = self.channels_view.currentIndex()
+        return index.data(ROW_ROLE) if index.isValid() else None
+
+    def _on_channel_selected(self, current, _previous):
+        self._show_info(current.data(ROW_ROLE) if current.isValid() else None)
+
+    def _on_channel_activated(self, index):
+        row = index.data(ROW_ROLE)
+        if row is None:
+            return
+        if self._playing_kind() == LIVE and self.playing["id"] == row["id"]:
+            self.set_fullscreen(True)
+        else:
+            self._play_index_in_model(index.row())
+
+    def _play_index_in_model(self, i):
+        self.play_row(self.model.rows[i], list(self.model.rows), i)
+
+    def play_row(self, row, play_list, index):
+        self._save_resume()
+        self.seek_timer.stop()
+        if self._playing_kind() == LIVE and self.playing["id"] != row["id"]:
+            self.previous = (self.playing, self.play_list, self.play_index)
+        sid = self.source_id
+        source = self.lib.source(sid)
+        self.playing = dict(row) | {"kind": LIVE}
+        self.play_list, self.play_index = play_list, index
+        self.play_source = sid
+        self.video.play(row["url"], source["user_agent"] if source else "", live=True)
+        self.transport.set_live(True)
+        self.transport.set_next(None)
+        self.transport.set_paused(False)
+        self.transport.setVisible(not self.fullscreen)
+        self.episode_model.playing_id = None
+        self.model.playing_id = row["id"]
+        self.model.refresh_all()
+        self.settings.setValue("channel", row["name"])
+        self._update_search_marks()
+        i = self.model.row_of(lambda r: r["id"] == row["id"])
+        if i >= 0 and self.channels_view.currentIndex().row() != i:
+            self.channels_view.setCurrentIndex(self.model.index(i))
+        self._follow_pending = i < 0
+        self._follow_playing()
+        self.banner.show()
+
+    def _follow_playing(self):
+        """The Live TV list catches up with a channel it didn't show (played from the search, or zapped to through
+        the results): select it, switching to its category. Waits until the list is on screen."""
+        if not self._follow_pending or self.tab != LIVE or self.searching or self.fullscreen:
+            return
+        self._follow_pending = False
+        if self._playing_kind() != LIVE or self.play_source != self.source_id:
+            return
+        pid = self.playing["id"]
+        i = self.model.row_of(lambda r: r["id"] == pid)
+        if i < 0:
+            # Its category (or the folder holding it; All channels when it's hidden or gone).
+            self.groups[LIVE] = self.playing.get("grp") or db.ALL
+            self._reload_categories(load=False)
+            if self.categories.currentItem() is not None:
+                self.categories.scrollToItem(self.categories.currentItem(), QAbstractItemView.PositionAtCenter)
+            self._load_channels(top=True)
+            i = self.model.row_of(lambda r: r["id"] == pid)
+            if i < 0 and self.groups[LIVE] != db.ALL:
+                self.groups[LIVE] = db.ALL
+                self._reload_categories(load=False)
+                self._load_channels(top=True)
+                i = self.model.row_of(lambda r: r["id"] == pid)
+        if i >= 0:
+            self.channels_view.setCurrentIndex(self.model.index(i))
+            self.channels_view.scrollTo(self.model.index(i), QAbstractItemView.PositionAtCenter)
+
+    def zap(self, step):
+        if self._playing_kind() == CATCHUP:
+            self._step_programme(step)
+            return
+        if not self.play_list:
+            return
+        i = self.play_index + step
+        if self._playing_vod():
+            if 0 <= i < len(self.play_list):
+                self._play_vod_entry(self.play_list[i], self.play_list, i, fullscreen=self.fullscreen)
+            else:
+                self.video.osd("No more episodes" if step > 0 else "First episode", 1500)
+            return
+        i %= len(self.play_list)
+        self.play_row(self.play_list[i], self.play_list, i)
+
+    def last_channel(self):
+        if self._playing_kind() == CATCHUP:
+            self._go_live()
+        elif self.previous:
+            row, play_list, index = self.previous
+            self.play_row(row, play_list, index)
+
+    def _banner_content(self):
+        p = self.playing
+        if not p:
+            return None
+        if p["kind"] == LIVE:
+            now = int(time.time())
+            items = self.lib.schedule(self.play_source, p["epg_key"], now, now + 12 * 3600)[:3]
+            cur = next((i for i in items if i["start"] <= now < i["stop"]), None)
+            later = [i for i in items if i["start"] > now]
+            if cur:
+                now_block, title = (cur["start"], cur["stop"]), cur["title"] or "No information"
+            else:
+                # No guide data: show the current hour, like a placeholder guide slot.
+                hour = int(datetime.now().replace(minute=0, second=0, microsecond=0).timestamp())
+                now_block, title = (hour, hour + 3600), "No information"
+            if later:
+                nxt = (later[0]["start"], later[0]["stop"], later[0]["title"])
+            else:
+                nxt = (now_block[1], now_block[1] + 3600, "No information")
+            return {"live": True, "logo": p["logo"], "name": p["name"], "number": p["num"],
+                    "title": title, "now": now_block, "next": nxt, "paused": self.video.paused,
+                    "volume": self.video.volume, "muted": self.video.muted, **self._track_names()}
+        pos, dur = p.get("pos") or 0.0, p.get("dur") or 0.0
+        if self._drag is not None and dur:
+            pos = self._drag * dur  # preview where the drag will land
+        return {"live": False, "logo": p["poster"], "name": p["title"], "title": p["title"],
+                "subtitle": p["subtitle"], "position": pos, "duration": dur, "paused": self.video.paused,
+                "ends_at": time.time() + (dur - pos) if dur else None,
+                "has_next": True if p["kind"] == CATCHUP else (
+                    self.play_index + 1 < len(self.play_list) if p["kind"] == EPISODE else None),
+                "volume": self.video.volume, "muted": self.video.muted, **self._track_names()}
+
+    def _track_names(self):
+        """Banner buttons: shown when there is a choice (2+ audio tracks, any subtitles)."""
+        audio, subs = self.video.tracks("audio"), self.video.tracks("sub")
+        current_audio, current_sub = self.video.current_track("audio"), self.video.current_track("sub")
+        return {
+            "audio": (track_name(current_audio) if current_audio else "Off") if len(audio) > 1 else None,
+            "subs": (track_name(current_sub) if current_sub else "Off") if subs else None,
+        }
+
+    # Audio and subtitle tracks
+    def _on_tracks_changed(self):
+        audio, subs = self.video.tracks("audio"), self.video.tracks("sub")
+        current_audio, current_sub = self.video.current_track("audio"), self.video.current_track("sub")
+        self.transport.set_tracks(track_name(current_audio) if current_audio else "", len(audio),
+                                  track_name(current_sub) if current_sub else "", len(subs))
+
+    def _menu(self):
+        """A popup menu; in fullscreen it uses TV-sized text to match the banner."""
+        menu = QMenu(self)
+        if self.fullscreen:
+            if self._big_icons is None:
+                self._big_icons = BigMenuIcons(QStyleFactory.create("Fusion"))
+            menu.setStyle(self._big_icons)  # icons to match the text
+            menu.setStyleSheet(f"QMenu {{ font-size: {14 * THEME.scale:.0f}pt; }}"
+                               "QMenu::item { padding: 10px 28px 10px 36px; }")
+        return menu
+
+    @staticmethod
+    def _menu_header(menu, text):
+        """A bold, non-clickable heading (QMenu.addSection draws only a line in this style)."""
+        if menu.actions():
+            menu.addSeparator()
+        action = menu.addAction(text)
+        action.setEnabled(False)
+        font = QFont(action.font())
+        font.setBold(True)
+        action.setFont(font)
+
+    def _track_menu(self, kind):
+        menu = self._menu()
+        tracks = self.video.tracks(kind)
+        self._menu_header(menu, "Audio" if kind == "audio" else "Subtitles")
+        if kind == "sub":
+            menu.addAction(gear_icon(), "Subtitle settings…", self.open_subtitle_settings)
+            menu.addSeparator()
+            off = menu.addAction("Off", lambda: self._select_track("sub", None))
+            off.setCheckable(True)
+            off.setChecked(not any(t["selected"] for t in tracks))
+        for t in tracks:
+            action = menu.addAction(track_label(t), lambda tid=t["id"]: self._select_track(kind, tid))
+            action.setCheckable(True)
+            action.setChecked(t["selected"])
+        if not tracks:
+            menu.addAction("None in this stream").setEnabled(False)
+        return menu
+
+    def _track_menu_at_button(self, kind, button):
+        menu = self._track_menu(kind)
+        size = menu.sizeHint()
+        pos = button.mapToGlobal(QPoint(button.width() - size.width(), -size.height()))
+        menu.exec(pos)
+
+    def _track_menu_on_banner(self, kind, key):
+        """Open a track menu just above its banner button (fullscreen)."""
+        rect = self.banner.button_rect(key)
+        menu = self._track_menu(kind)
+        if rect is not None:
+            dpr = self.video.devicePixelRatioF()
+            size = menu.sizeHint()
+            anchor = QPoint(int(rect.right() / dpr) - size.width(), int(rect.top() / dpr) - size.height() - 8)
+            menu.exec(self.video.mapToGlobal(anchor))
+        else:
+            menu.exec(self.video.mapToGlobal(self.video.rect().center()))
+        self.banner.show()
+
+    def _select_track(self, kind, track_id):
+        self.video.select_track(kind, track_id)
+        track = next((t for t in self.video.tracks(kind) if t["id"] == track_id), None)
+        what = "Audio" if kind == "audio" else "Subtitles"
+        self.video.osd(f"{what}: {track_label(track) if track else 'Off'}", 2000)
+
+    def _cycle_track(self, kind):
+        tracks = self.video.tracks(kind)
+        if not self.playing or not tracks or (kind == "audio" and len(tracks) < 2):
+            self.video.osd("No other audio tracks" if kind == "audio" else "No subtitles in this stream", 1500)
+            return
+        ids = [t["id"] for t in tracks] + ([None] if kind == "sub" else [])
+        current = self.video.current_track(kind)
+        i = ids.index(current["id"]) if current else len(ids) - 1
+        self._select_track(kind, ids[(i + 1) % len(ids)])
+
+    def _video_menu(self):
+        if not self.playing:
+            return
+        menu = self._menu()
+        menu.addAction("Play" if self.video.paused else "Pause", self._toggle_pause)
+        audio = self._track_menu("audio")
+        audio.setTitle("Audio")
+        menu.addMenu(audio)
+        subs = self._track_menu("sub")
+        subs.setTitle("Subtitles")
+        menu.addMenu(subs)
+        menu.addSeparator()
+        if self.fullscreen:
+            menu.addAction("Exit fullscreen", lambda: self.set_fullscreen(False))
+        else:
+            menu.addAction("Fullscreen", lambda: self.set_fullscreen(True))
+        if self._playing_vod():
+            menu.addAction("Start over", lambda: self._seek(0, absolute=True))
+        if self._playing_kind() == CATCHUP:
+            menu.addAction("Previous programme", lambda: self.zap(-1))
+            menu.addAction("Next programme", lambda: self.zap(1))
+            menu.addAction("Go live", self._go_live)
+        menu.addAction("Playback info", lambda: self.video.osd("\n".join(self.video.playback_info()), 8000))
+        menu.addAction("Stop", lambda: (self.set_fullscreen(False), self._stop_playback()))
+        menu.exec(QCursor.pos())
+
+    def _show_programme(self, p):
+        """A programme picked from the schedule or a search: its time and description under the channel name."""
+        self.picked = True
+        self.info_now.setText(f"{day_name(p['start'])}  {hhmm(p['start'])} – {hhmm(p['stop'])}   {p['title']}")
+        self.info_desc.setText(p["descr"])
+        watchable = self.info_row is not None and db.catchup_ok(self.info_row, p)
+        self.picked_programme = p if watchable else None
+        self.day_bar.watch.setVisible(watchable)
+
+    def _watch_picked(self):
+        if self.picked_programme is not None:
+            self._play_catchup(self.info_row, self.picked_programme)
+
+    def _watch_item(self, item):
+        self._show_programme(item.data(Qt.UserRole))
+        self._watch_picked()
+
+    def _show_info(self, row):
+        self.schedule.clear()
+        self.info_row, self.picked, self.picked_programme = row, False, None
+        self.day_bar.watch.hide()
+        if row is None:
+            for label in (self.info_title, self.info_now, self.info_desc):
+                label.clear()
+            self.day_bar.hide()
+            return
+        days = row["archive_days"]
+        archive = f"   ·   ⟲ catch-up {days} day{'s' * (days != 1)}" if days else ""
+        self.info_title.setText(f"{row['num']}.  {row['name']}{archive}")
+        now = int(time.time())
+        first, last = self.lib.guide_range(self.source_id, row["epg_key"]) if row["epg_key"] else (None, None)
+        self.day_bar.setVisible(first is not None)
+        if first is not None:
+            self.day_bar.set_range(day_offset(first), day_offset(last))
+        start, stop = day_bounds(self.day_bar.day)
+        if self.day_bar.day == 0:
+            stop = now + 24 * 3600
+        items = self.lib.schedule(self.source_id, row["epg_key"], start, stop)
+        # What's on now stays at the top whichever day the list shows.
+        current = next((p for p in self.lib.schedule(self.source_id, row["epg_key"], now, now + 1)
+                        if p["start"] <= now < p["stop"]), None)
+        if current:
+            self.info_now.setText(f"{hhmm(current['start'])} – {hhmm(current['stop'])}   {current['title']}")
+            self.info_desc.setText(current["descr"])
+        else:
+            self.info_now.setText("No guide information" if first is None else "")
+            self.info_desc.clear()
+        current_item = None
+        for p in items:
+            mark = "⟲  " if db.catchup_ok(row, p, now) else ""
+            item = QListWidgetItem(f"{mark}{hhmm(p['start'])}    {p['title']}")
+            item.setData(Qt.UserRole, dict(p))
+            if current and p["start"] == current["start"]:
+                font = item.font()
+                font.setBold(True)
+                item.setFont(font)
+                item.setForeground(THEME.accent)
+                current_item = item
+            elif p["stop"] <= now:
+                item.setForeground(THEME.dim)
+            self.schedule.addItem(item)
+        if current_item:
+            self.schedule.scrollToItem(current_item, QAbstractItemView.PositionAtTop)
+
+    def _toggle_favorite(self, row=None):
+        row = row or self._current_row()
+        if row is None or self.source_id is None:
+            return
+        added = self.lib.toggle_favorite(self.source_id, row["name"])
+        self.model.favorites = self.lib.favorite_names(self.source_id)
+        self.model.refresh_all()
+        self.search_page.set_favorites(LIVE, self.model.favorites)
+        fav_item = self.categories.item(0)
+        if fav_item and self.tab == LIVE:
+            fav_item.setText(f"★  Favorites   {len(self.model.favorites):,}")
+        self._favorite_message(added, row["name"])
+
+    def _favorite_message(self, added, name):
+        message = f"{'Added to' if added else 'Removed from'} favorites: {name}"
+        self.statusBar().showMessage(message, 4000)
+        if self.fullscreen:
+            self.video.osd(message, 2000)
+
+    def _channel_menu(self, pos):
+        index = self.channels_view.indexAt(pos)
+        row = index.data(ROW_ROLE) if index.isValid() else None
+        if row is None:
+            return
+        menu = QMenu(self)
+        menu.addAction("Play", lambda: self._play_index_in_model(index.row()))
+        menu.addAction("Play fullscreen", lambda: (self._play_index_in_model(index.row()), self.set_fullscreen(True)))
+        fav = "Remove from favorites" if row["name"] in self.model.favorites else "Add to favorites"
+        menu.addAction(fav, lambda: self._toggle_favorite(row))
+        menu.addAction("Copy stream URL", lambda: QGuiApplication.clipboard().setText(row["url"]))
+        menu.exec(self.channels_view.viewport().mapToGlobal(pos))
+
+    # Movies and series
+    def _source_is_xtream(self):
+        source = self.lib.source(self.source_id) if self.source_id is not None else None
+        return bool(source and source["kind"] == "xtream")
+
+    def _current_vod(self):
+        if self.searching:
+            kind, row = self.search_page.current()
+            return row if kind in (db.MOVIE, db.SERIES) else None
+        index = self.grid.currentIndex()
+        return index.data(ROW_ROLE) if index.isValid() else None
+
+    def _load_vod(self, top=False):
+        tab = self.tab
+        current = self._current_vod()
+        keep = None if top else current["xid"] if current and current["kind"] == tab else self.vod_keep[tab]
+        if self.source_id is None:
+            rows = []
+        else:
+            rows = self.lib.vod_items(self.source_id, tab, self._group_filter(tab), None, self.sorts[tab]["items"])
+            self.vod_model.favorites = self.lib.vod_favorites(self.source_id, tab)
+        self.vod_model.playing_id = self.playing.get("xid") if self._playing_kind() == db.MOVIE else None
+        self.vod_model.set_rows(rows)
+        if rows:
+            i = max(0, self.vod_model.row_of(lambda r: r["xid"] == keep) if keep else -1)
+            same = self.grid.currentIndex().row() == i
+            self.grid.setCurrentIndex(self.vod_model.index(i))
+            self.grid.scrollTo(self.vod_model.index(i), QAbstractItemView.PositionAtCenter)
+            if same:  # no currentChanged signal, but resume/favorite state may have changed
+                self._show_vod_detail(self.vod_model.rows[i])
+        else:
+            self.detail.clear()
+            if self.source_id is not None and self.groups[tab] == db.ALL:
+                what = "movies" if tab == db.MOVIE else "series"
+                self.statusBar().showMessage(f"No {what} in this playlist yet", 5000)
+
+    def _on_vod_selected(self, current, _previous):
+        row = current.data(ROW_ROLE) if current.isValid() else None
+        if row is None:
+            self.detail.clear()
+            return
+        self.vod_keep[row["kind"]] = row["xid"]
+        self._show_vod_detail(row)
+        self.info_timer.start()
+
+    def _show_vod_detail(self, row):
+        item = self.lib.vod_item(self.source_id, row["kind"], row["xid"])
+        if item is None:
+            self.detail.clear()
+            return
+        xtream = self._source_is_xtream()
+        favorite = row["xid"] in self.lib.vod_favorites(self.source_id, row["kind"])
+        if self.searching:
+            self.lower.setCurrentWidget(self.detail)
+        if item["kind"] == db.MOVIE:
+            resume = self.lib.resume_position(self.source_id, f"movie:{item['xid']}")
+            self.detail.show_item(item, favorite, resume_at=resume, loading=xtream and needs_info(item))
+        else:
+            episodes = self.lib.episodes(self.source_id, item["xid"])
+            self.detail.show_item(item, favorite, episodes=episodes,
+                                  loading=xtream and needs_info(item) and not item["plot"],
+                                  next_up=db.up_next(episodes))
+
+    def _fetch_selected_info(self):
+        row = self._current_vod()
+        if row is None or (self.tab == LIVE and not self.searching) or not self._source_is_xtream():
+            return
+        item = self.lib.vod_item(self.source_id, row["kind"], row["xid"])
+        if item is not None and needs_info(item):
+            self.fetcher.request(self.source_id, row["kind"], row["xid"])
+
+    def _on_info_fetched(self, sid, kind, xid, error):
+        item = self.lib.vod_item(sid, kind, xid)
+        name = item["name"] if item else xid
+        if error:
+            what = "episodes" if kind == db.SERIES else "movie details"
+            self.statusBar().showMessage(f"Couldn't load {what} for {name}: {error}", 30000)
+            if self.series is not None and kind == db.SERIES and self.series["xid"] == xid:
+                self.episodes_status.setText(f"Couldn't load episodes: {error}")
+        if sid != self.source_id:
+            return
+        if not error and kind == db.SERIES and self.series is not None and self.series["xid"] == xid:
+            self.series = item
+            self._load_episodes()
+        current = self._current_vod()
+        if current is not None and current["kind"] == kind and current["xid"] == xid:
+            self._show_vod_detail(current)
+
+    def _on_vod_activated(self, index):
+        row = index.data(ROW_ROLE)
+        if row is None:
+            return
+        if row["kind"] == db.MOVIE:
+            self._play_movie(row)
+        elif self.groups[self.tab] == db.CONTINUE:
+            self._continue_series(row)
+        else:
+            self._open_series(row)
+
+    def _continue_series(self, row):
+        """Play a series' next-up episode (the unfinished one, or the one after the last watched)."""
+        if row is None or row["kind"] != db.SERIES:
+            return
+        nxt = db.up_next(self.lib.episodes(self.source_id, row["xid"]))
+        self._open_series(row)
+        if nxt is None:
+            return
+        i = self.episode_model.row_of(lambda r: r["xid"] == nxt[0]["xid"])
+        if i >= 0:
+            self._play_episode(i)
+
+    def _hide_from_continue(self, row):
+        self.lib.hide_from_continue(self.source_id, row["kind"], row["xid"])
+        self._update_vod_counts()
+        if self.groups[self.tab] == db.CONTINUE:
+            self._load_vod()
+
+    def _update_vod_counts(self):
+        """Refresh the Continue watching and Favorites counts without rebuilding the category list."""
+        if self.tab == LIVE or self.source_id is None:
+            return
+        counts = {db.CONTINUE: ("▶  Continue watching", len(self.lib.continue_watching(self.source_id, self.tab))),
+                  db.FAVORITES: ("★  Favorites", len(self.lib.vod_favorites(self.source_id, self.tab)))}
+        for i in range(self.categories.count()):
+            item = self.categories.item(i)
+            if item.data(Qt.UserRole) in counts:
+                label, n = counts[item.data(Qt.UserRole)]
+                item.setText(f"{label}   {n:,}")
+
+    def _play_selected_movie(self, start_over=False):
+        row = self._current_vod()
+        if row is not None and row["kind"] == db.MOVIE:
+            self._play_movie(row, start_over)
+
+    def _play_movie(self, row, start_over=False):
+        item = self.lib.vod_item(self.source_id, db.MOVIE, row["xid"])
+        if item is None:
+            return
+        info = json.loads(item["info"]) if item["info"] else {}
+        parts = [item["year"], info.get("genre", ""), item["cat"]]
+        subtitle = "   ·   ".join(dict.fromkeys(x for x in parts if x))  # genre often equals the category
+        entry = {"kind": db.MOVIE, "xid": item["xid"], "url": item["url"], "title": item["name"],
+                 "subtitle": subtitle, "poster": item["poster"]}
+        self._play_vod_entry(entry, [entry], 0, start_over)
+
+    def _open_series(self, row):
+        if row is None or row["kind"] != db.SERIES:
+            return
+        self.series = self.lib.vod_item(self.source_id, db.SERIES, row["xid"])
+        if self.series is None:
+            return
+        self.season = None
+        self.series_title.setText(self.series["name"])
+        self.middle.setCurrentWidget(self.episodes_page)
+        self._load_episodes(initial=True)
+        if self._source_is_xtream() and (needs_info(self.series) or not self.episode_model.rows):
+            self.fetcher.request(self.source_id, db.SERIES, self.series["xid"])
+        self.episodes_view.setFocus()
+
+    def _close_series(self, focus=True):
+        self.series = None
+        self.middle.setCurrentWidget(self.search_page if self.searching else self.grid)
+        if focus:
+            if self.searching:
+                self.search_page.focus_current()
+            else:
+                self.grid.setFocus()
+            current = self._current_vod()
+            if current is not None:
+                self._show_vod_detail(current)
+
+    def _load_episodes(self, initial=False):
+        if self.series is None:
+            return
+        episodes = self.lib.episodes(self.source_id, self.series["xid"])
+        info = json.loads(self.series["info"]) if self.series["info"] else {}
+        names = info.get("seasons", {})
+        seasons = sorted({e["season"] for e in episodes})
+        nxt = db.up_next(episodes)
+        if initial or self.season not in seasons:
+            # Start where the viewer left off, else at the first episode not yet finished.
+            todo = nxt[0] if nxt else next((e for e in episodes
+                                            if not db.finished(e["position"] or 0, e["watched_duration"])), None)
+            self.season = todo["season"] if todo else (seasons[0] if seasons else None)
+        self.season_combo.blockSignals(True)
+        self.season_combo.clear()
+        for s in seasons:
+            label = names.get(str(s)) or f"Season {s}"
+            self.season_combo.addItem(label, s)
+        self.season_combo.setCurrentIndex(max(0, self.season_combo.findData(self.season)))
+        self.season_combo.blockSignals(False)
+        # Always shown so a single-season series reads "Season 1" rather than looking broken.
+        self.season_combo.setVisible(bool(seasons))
+        self.season_combo.setEnabled(len(seasons) > 1)
+        current = self.episodes_view.currentIndex().data(ROW_ROLE)
+        keep = current["xid"] if current else None
+        rows = [e for e in episodes if e["season"] == self.season]
+        self.episode_model.playing_id = self.playing.get("xid") if self._playing_kind() == EPISODE else None
+        self.episode_model.set_rows(rows)
+        if rows:
+            if keep is None or initial:
+                i = next((i for i, e in enumerate(rows) if nxt and e["xid"] == nxt[0]["xid"]), -1)
+                if i < 0:
+                    i = next((i for i, e in enumerate(rows)
+                              if not db.finished(e["position"] or 0, e["watched_duration"])), 0)
+            else:
+                i = max(0, self.episode_model.row_of(lambda r: r["xid"] == keep))
+            self.episodes_view.setCurrentIndex(self.episode_model.index(i))
+            self.episodes_view.scrollTo(self.episode_model.index(i), QAbstractItemView.PositionAtCenter)
+            self.episodes_status.setText("")
+        elif self._source_is_xtream():
+            self.episodes_status.setText("Loading episodes…")
+        else:
+            self.episodes_status.setText("No episodes found")
+        self._show_vod_detail(self.series)
+
+    def _on_season_changed(self):
+        self.season = self.season_combo.currentData()
+        self._load_episodes()
+        self.episodes_view.setFocus()
+
+    def _play_episode(self, i):
+        if self.series is None or not (0 <= i < len(self.episode_model.rows)):
+            return
+        show, chosen = self.series, self.episode_model.rows[i]["xid"]
+        # Every season in order, so Next and autoplay carry on into the next season's first episode.
+        entries = [
+            {"kind": EPISODE, "xid": e["xid"], "url": e["url"], "season": e["season"], "episode": e["episode"],
+             "title": f"{show['name']}  ·  S{e['season']} E{e['episode']}",
+             "subtitle": e["title"], "poster": show["poster"] or e["still"], "series_xid": show["xid"]}
+            for e in self.lib.episodes(self.source_id, show["xid"])
+        ]
+        index = next((k for k, e in enumerate(entries) if e["xid"] == chosen), None)
+        if index is not None:
+            self._play_vod_entry(entries[index], entries, index)
+
+    # Catch-up. The archive is a stream per request: jumping means asking for a new one, positions come from the
+    # guide (the stream's own duration can be far off), and p["base"] is where the open stream starts.
+    def _play_catchup(self, channel, programme, offset=0.0):
+        self._save_resume()
+        start, stop = programme["start"], programme["stop"]
+        self.play_source = self.source_id
+        self.playing = {
+            "kind": CATCHUP, "channel": dict(channel), "id": channel["id"], "epg_key": channel["epg_key"],
+            "name": channel["name"], "poster": channel["logo"],
+            "title": programme["title"], "subtitle": f"{channel['name']}  ·  {day_name(start)}  {hhmm(start)}",
+            "start": start, "stop": stop, "dur": float(stop - start), "pos": float(offset), "base": 0.0,
+        }
+        self._open_catchup(offset)
+        self.model.playing_id = channel["id"]
+        self.model.refresh_all()
+        self.vod_model.playing_id = self.episode_model.playing_id = None
+        self._update_search_marks()
+        self.transport.set_live(False, catchup=True)
+        self.transport.set_next(True)
+        self.transport.update_position(offset, stop - start, False)
+        self.transport.setVisible(not self.fullscreen)
+        if self.fullscreen:
+            self.banner.show()
+        self.video.osd("Catch-up   ·   L for live", 2500)
+
+    def _open_catchup(self, offset, retries=0):
+        """Ask the archive for this programme from `offset` seconds in, to the minute: that's all the URL can say."""
+        p = self.playing
+        self.seek_timer.stop()
+        begin = int(p["start"] + offset) // 60 * 60
+        end = min(p["stop"], time.time() - CATCHUP_LAG)
+        minutes = max(1, math.ceil((end - begin) / 60))
+        source = self.lib.source(self.play_source)
+        p["base"], p["pos"], p["opened_at"] = float(begin - p["start"]), float(offset), float(offset)
+        self.video.play(sources.catchup_url(source, p["channel"], begin, minutes), source["user_agent"], live=False,
+                        window=minutes * 60, reopen=lambda pos, tries: self._reopen_catchup(p, pos, tries),
+                        retries=retries)
+
+    def _reopen_catchup(self, p, pos, retries):
+        if self.playing is p:
+            self._open_catchup(max(0.0, p["base"] + pos), retries)
+
+    def _neighbour(self, p, step):
+        """The programme after (step 1) or before (step -1) this one on its channel, or None."""
+        sid, key = self.play_source, p["epg_key"]
+        if step > 0:
+            rows = self.lib.schedule(sid, key, p["stop"], p["stop"] + 12 * 3600)
+            return next((r for r in rows if r["start"] > p["start"]), None)
+        rows = self.lib.schedule(sid, key, p["start"] - 12 * 3600, p["start"])
+        return next((r for r in reversed(rows) if r["start"] < p["start"]), None)
+
+    def _step_programme(self, step):
+        p = self.playing
+        other = self._neighbour(p, step)
+        if other is not None and db.catchup_ok(p["channel"], other):
+            self._play_catchup(p["channel"], other)
+        elif step > 0:
+            self._go_live()
+        else:
+            self.video.osd("Nothing earlier in the archive", 2000)
+
+    def _go_live(self):
+        if self._playing_kind() == CATCHUP:
+            self._play_channel_of(self.playing["channel"])
+
+    def _seek_catchup(self):
+        if self._playing_kind() == CATCHUP:
+            self._open_catchup(self.playing["pos"])
+
+    def _catchup_ended(self, p):
+        """The open stream ran out: more of this programme, the next one, or live."""
+        now = time.time()
+        reachable = min(p["stop"], now - CATCHUP_LAG) - p["start"]
+        played = p["pos"] - p.get("opened_at", 0.0)
+        if reachable - p["pos"] > CATCHUP_NEAR_LIVE and played >= CATCHUP_MIN_PLAYED:
+            self._open_catchup(p["pos"])  # still on air when it was opened, or the stream stopped short
+        elif p["stop"] > now - CATCHUP_LAG:
+            self._go_live()
+        elif self.prefs["autoplay_catchup"]:
+            self._step_programme(1)
+        else:
+            self._stop_playback()
+            self.set_fullscreen(False)
+            self.statusBar().showMessage(f"Finished: {p['title']}", 5000)
+
+    def _on_catchup_failed(self):
+        p = self.playing
+        if self._playing_kind() == CATCHUP:
+            self._stop_playback()
+            self.set_fullscreen(False)
+            self.statusBar().showMessage(f"Couldn't play “{p['title']}”: it may have left the provider's archive", 15000)
+
+    def _play_vod_entry(self, entry, play_list, index, start_over=False, fullscreen=True):
+        """Play a movie or episode; fullscreen=False keeps a windowed player windowed (Next, autoplay)."""
+        self._save_resume()
+        self.seek_timer.stop()
+        sid = self.source_id
+        key = f"{entry['kind']}:{entry['xid']}"
+        start = 0.0 if start_over else self.lib.resume_position(sid, key)
+        source = self.lib.source(sid)
+        self.playing = dict(entry) | {"key": key, "source_id": sid, "pos": start, "dur": 0.0}
+        self.play_list, self.play_index = play_list, index
+        self.play_source = sid
+        self._resume_ticks = 0
+        self.video.play(entry["url"], source["user_agent"] if source else "", live=False, start=start)
+        self.model.playing_id = None
+        self.model.refresh_all()
+        self.vod_model.playing_id = entry["xid"] if entry["kind"] == db.MOVIE else None
+        self.episode_model.playing_id = entry["xid"] if entry["kind"] == EPISODE else None
+        self.episode_model.refresh_all()
+        self._update_search_marks()
+        if entry["kind"] == EPISODE and self.series is not None and self.series["xid"] == entry.get("series_xid"):
+            if entry.get("season") is not None and entry["season"] != self.season:
+                self.season = entry["season"]  # the next episode is in the next season: show that season
+                self._load_episodes()
+            i = self.episode_model.row_of(lambda r: r["xid"] == entry["xid"])
+            if i >= 0:
+                self.episodes_view.setCurrentIndex(self.episode_model.index(i))
+        self.transport.set_live(False)
+        self.transport.set_next(index + 1 < len(play_list) if entry["kind"] == EPISODE else None)
+        self.transport.update_position(start, 0, False)
+        self.transport.setVisible(not self.fullscreen)
+        if self.fullscreen:
+            self.banner.show()
+        elif fullscreen:
+            self.set_fullscreen(True)
+        if start:
+            self.video.osd(f"Resuming from {duration_text(start)}   ·   Home to start over", 3500)
+
+    def _on_position(self, pos, dur):
+        if not self._playing_vod():
+            return
+        p = self.playing
+        if p["kind"] == CATCHUP:
+            if not self.seek_timer.isActive():  # otherwise the bar stays where the viewer sent it
+                p["pos"] = max(0.0, p["base"] + pos)
+                self.transport.update_position(p["pos"], p["dur"], self.video.paused)
+                if p["pos"] >= p["dur"]:  # the guide's end, not the stream's: the URL runs to the next minute
+                    self._catchup_ended(p)
+            return
+        self.playing["pos"], self.playing["dur"] = pos, dur
+        self.transport.update_position(pos, dur, self.video.paused)
+        self._resume_ticks += 1
+        if self._resume_ticks >= RESUME_SAVE_TICKS:
+            self._resume_ticks = 0
+            self._save_resume()
+
+    def _save_resume(self, finished=False):
+        p = self.playing
+        if not p or p["kind"] == LIVE or p.get("source_id") is None:
+            return
+        pos, dur = p.get("pos") or 0.0, p.get("dur") or 0.0
+        if finished:
+            pos = dur or pos
+        if pos > 0:
+            self.lib.save_resume(p["source_id"], p["key"], pos, dur)
+
+    def _on_finished(self):
+        p = self.playing
+        if not p or p["kind"] == LIVE:
+            return
+        if p["kind"] == CATCHUP:
+            self._catchup_ended(p)
+            return
+        self._save_resume(finished=True)
+        if p["kind"] == EPISODE and self.prefs["autoplay_next"] and self.play_index + 1 < len(self.play_list):
+            nxt = self.play_list[self.play_index + 1]
+            self._play_vod_entry(nxt, self.play_list, self.play_index + 1, start_over=True, fullscreen=self.fullscreen)
+            where = f"S{nxt['season']} E{nxt['episode']}" if nxt.get("season") is not None else ""
+            self.video.osd("  ·  ".join(x for x in (f"Next: {where}".strip(), nxt["subtitle"]) if x), 3000)
+            return
+        self._stop_playback()
+        self.set_fullscreen(False)
+        self.statusBar().showMessage(f"Finished: {p['title']}", 5000)
+
+    def _stop_playback(self):
+        self._save_resume()
+        self.video.stop()
+        self.playing = None
+        self.banner.clear()
+        self.transport.hide()
+        self.model.playing_id = None
+        self.episode_model.playing_id = None
+        self.vod_model.playing_id = None
+        self.model.refresh_all()
+        if self.tab != LIVE or self.searching:
+            self._load_current()
+            self._update_vod_counts()
+        self._update_search_marks()
+
+    def _seek(self, seconds, absolute=False):
+        if not self._playing_vod():
+            return
+        p = self.playing
+        if p["kind"] == CATCHUP:
+            self._seek_in_archive(p, seconds if absolute else p["pos"] + seconds)
+            return
+        self.video.seek(seconds, absolute)
+        target = seconds if absolute else (p.get("pos") or 0) + seconds
+        p["pos"] = max(0.0, min(target, p.get("dur") or target))
+        self.banner.render()
+
+    def _seek_in_archive(self, p, target):
+        """What's already buffered plays at once; anything further means opening the archive there."""
+        reachable = min(p["stop"], time.time() - CATCHUP_LAG) - p["start"]
+        target = max(0.0, min(target, reachable - 5, p["dur"] - 5))
+        p["pos"] = target
+        if not self.seek_timer.isActive() and self.video.buffered(target - p["base"]):
+            self.video.seek(target - p["base"], absolute=True)
+        else:
+            self.seek_timer.start()
+        self.transport.update_position(target, p["dur"], self.video.paused)
+        self.banner.render()
+
+    def _seek_fraction(self, fraction):
+        dur = self.playing.get("dur") if self._playing_vod() else 0
+        if dur:
+            self._seek(fraction * dur, absolute=True)
+
+    def _start_drag(self):
+        """Left button down on the video: start dragging when it lands on the banner's bar."""
+        if self._playing_vod():
+            fraction = self.banner.seek_fraction(*self.video.mouse_pos())
+            if fraction is not None:
+                self._drag = fraction
+                self.banner.show()
+                return True
+        return False
+
+    def _drag_move(self):
+        fraction = self.banner.fraction_at_x(self.video.mouse_pos()[0])
+        if fraction is not None and fraction != self._drag:
+            self._drag = fraction
+            if not self.drag_timer.isActive():
+                self.drag_timer.start()  # repaint at most every 30 ms while dragging
+
+    def _end_drag(self):
+        if self._drag is None:
+            return
+        fraction, self._drag = self._drag, None
+        self._seek_fraction(fraction)
+        self.banner.show()
+
+
+    def _toggle_vod_favorite(self, kind=None, xid=None, name=None):
+        if kind is None:
+            row = self._current_vod()
+            if self.series is not None and self.middle.currentWidget() is self.episodes_page:
+                row = self.series
+            if row is None:
+                return
+            kind, xid, name = row["kind"], row["xid"], row["name"]
+        added = self.lib.toggle_vod_favorite(self.source_id, kind, xid)
+        if self.tab == kind:
+            self.vod_model.favorites = self.lib.vod_favorites(self.source_id, kind)
+            self.vod_model.refresh_all()
+            self._update_vod_counts()
+        self.search_page.set_favorites(kind, self.lib.vod_favorites(self.source_id, kind))
+        current = self._current_vod()
+        if (self.tab == kind or self.searching) and (self.series or current) is not None:
+            self._show_vod_detail(self.series or current)
+        self._favorite_message(added, name or xid)
+
+    def _toggle_favorite_key(self):
+        p = self.playing
+        if self.fullscreen and p:
+            if p["kind"] in (LIVE, CATCHUP):
+                self._toggle_favorite(p)
+            elif p["kind"] == db.MOVIE:
+                self._toggle_vod_favorite(db.MOVIE, p["xid"], p["title"])
+            else:
+                self._toggle_vod_favorite(db.SERIES, p["series_xid"], p["title"].split("  ·  ")[0])
+        elif self.searching and self.middle.currentWidget() is self.search_page:
+            kind, row = self.search_page.current()
+            if kind in (LIVE, *GUIDE_KINDS) and row is not None:
+                self._toggle_favorite(row)
+            elif row is not None:
+                self._toggle_vod_favorite(kind, row["xid"], row["name"])
+        elif self.tab == LIVE:
+            self._toggle_favorite()
+        else:
+            self._toggle_vod_favorite()
+
+    def _vod_menu(self, pos):
+        index = self.grid.indexAt(pos)
+        row = index.data(ROW_ROLE) if index.isValid() else None
+        if row is None:
+            return
+        menu = QMenu(self)
+        if row["kind"] == db.MOVIE:
+            menu.addAction("Play", lambda: self._play_movie(row))
+            menu.addAction("Play from the beginning", lambda: self._play_movie(row, start_over=True))
+        else:
+            if db.up_next(self.lib.episodes(self.source_id, row["xid"])):
+                menu.addAction("Continue watching", lambda: self._continue_series(row))
+            menu.addAction("Episodes", lambda: self._open_series(row))
+        if field(row, "note"):
+            menu.addAction("Remove from Continue watching", lambda: self._hide_from_continue(row))
+        fav = "Remove from favorites" if row["xid"] in self.vod_model.favorites else "Add to favorites"
+        menu.addAction(fav, lambda: self._toggle_vod_favorite(row["kind"], row["xid"], row["name"]))
+        if row["url"]:
+            menu.addAction("Copy stream URL", lambda: QGuiApplication.clipboard().setText(row["url"]))
+        menu.exec(self.grid.viewport().mapToGlobal(pos))
+
+    # Fullscreen
+    def set_fullscreen(self, on):
+        if on == self.fullscreen or (on and not self.playing):
+            return
+        self.fullscreen = on
+        if on:
+            self._was_maximized = self.isMaximized()
+            self._splitter_state = self.splitter.saveState()
+        for w in (self.topbar, self.categories, self.middle, self.lower, self.statusBar()):
+            w.setVisible(not on)
+        self.transport.setVisible(not on and bool(self.playing))
+        self.banner.set_enabled(on)
+        self.right_layout.setContentsMargins(*((0, 0, 0, 0) if on else (10, 10, 10, 10)))
+        if on:
+            self.showFullScreen()
+            self.setFocus()
+            self.banner.show()
+        else:
+            self.showMaximized() if self._was_maximized else self.showNormal()
+            self.categories.setVisible(not self.searching)
+            self.splitter.restoreState(self._splitter_state)
+            self._follow_playing()
+            self._refresh_now()
+            if self.tab != LIVE or self.searching:
+                self._load_current()
+                self._update_vod_counts()
+            self._focus_middle()
+
+    # Input
+    def handle_key(self, name):
+        """Shared handler for Qt keys and keys forwarded by the video surface."""
+        if name is None:
+            return False
+        vod = self._playing_vod()
+        if name == "MBTN_LEFT_UP":
+            pressed, self._pressed = self._pressed, None
+            if pressed and self.banner.hit_at(*self.video.mouse_pos()) == pressed:
+                self._banner_button(pressed)
+            self._vol_drag = False
+            self._end_drag()
+            return True
+        if name == "MOUSE_MOVE":
+            if self._vol_drag:
+                self._set_volume(self.banner.volume_at_x(self.video.mouse_pos()[0]))
+                self.banner.poke()
+                return True
+            if self._drag is not None:
+                self._drag_move()
+                return True
+            if self.playing and self.fullscreen:
+                self.banner.poke()
+                self.banner.set_hover(*self.video.mouse_pos())
+            return True
+        if name == "MBTN_RIGHT":
+            self._video_menu()
+            return True
+        if name in ("MBTN_LEFT", "MBTN_LEFT_DBL") and self.fullscreen:
+            hit = self.banner.hit_at(*self.video.mouse_pos())
+            if hit == VOLUME:
+                self._vol_drag = True
+                self._set_volume(self.banner.volume_at_x(self.video.mouse_pos()[0]))
+                self.banner.show()
+                return True
+            if hit in BUTTONS:
+                self._pressed = hit  # acts on release over the same button, like a push button
+                self.banner.show()
+                return True
+        if name.isdigit():
+            if vod and self.fullscreen:
+                return True
+            self.digits = (self.digits + name)[-4:]
+            if self.playing or self.fullscreen:
+                self.video.osd(self.digits, 1500)
+            self.statusBar().showMessage(f"Channel {self.digits}", 1500)
+            self.digit_timer.start()
+            return True
+        leave = lambda: self.set_fullscreen(False)
+        if self.fullscreen and vod:
+            action = {
+                "LEFT": lambda: self._seek(-10), "RIGHT": lambda: self._seek(10),
+                "UP": lambda: self._seek(60), "DOWN": lambda: self._seek(-60),
+                "PGUP": lambda: self.zap(-1), "PGDWN": lambda: self.zap(1),
+                "HOME": lambda: self._seek(0, absolute=True),
+                "ENTER": lambda: self._toggle_pause() if self.banner.visible else self.banner.show(),
+                "i": self.banner.toggle,
+                "MBTN_LEFT": lambda: self._start_drag() or self._click_video(),
+                # A quick second click on the bar is another seek, not "leave fullscreen".
+                "MBTN_LEFT_DBL": lambda: self._start_drag() or self._double_click_video(),
+                "ESC": leave, "BS": leave, "f": leave,
+            }.get(name)
+        elif self.fullscreen:
+            action = {
+                "UP": lambda: self.zap(-1), "PGUP": lambda: self.zap(-1),
+                "DOWN": lambda: self.zap(1), "PGDWN": lambda: self.zap(1),
+                "ENTER": self.banner.show, "i": self.banner.toggle, "MBTN_LEFT": self._click_video,
+                "ESC": leave, "BS": leave, "f": leave, "MBTN_LEFT_DBL": self._double_click_video,
+                "LEFT": lambda: self._change_volume(-5), "RIGHT": lambda: self._change_volume(5),
+            }.get(name)
+        else:
+            action = {
+                "f": lambda: self.set_fullscreen(True),
+                "MBTN_LEFT_DBL": lambda: self._start_drag() or self.set_fullscreen(True),
+                "MBTN_LEFT": lambda: self._start_drag() or self._focus_middle(),
+                "i": lambda: self.playing and self.banner.toggle(),
+                "HOME": lambda: vod and self._seek(0, absolute=True),
+            }.get(name)
+        action = action or {
+            "SPACE": self._toggle_pause, "l": self.last_channel,
+            # Letters that change the sound only work in fullscreen, so they never get in the way of typing.
+            "m": self._toggle_mute if self.fullscreen else None,
+            "a": (lambda: self._cycle_track("audio")) if self.playing and self.fullscreen else None,
+            "s": (lambda: self._cycle_track("sub")) if self.playing and self.fullscreen else None,
+            "+": lambda: self._change_volume(5), "-": lambda: self._change_volume(-5),
+            "WHEEL_UP": lambda: self._change_volume(5), "WHEEL_DOWN": lambda: self._change_volume(-5),
+            "Ctrl+d": self._toggle_favorite_key,
+            "F1": self.show_help,
+        }.get(name)
+        if action:
+            action()
+        # Any key in fullscreen brings the banner back.
+        if self.fullscreen and self.playing and name not in LEAVE_KEYS + ("i", "ENTER", "F1", "MBTN_LEFT"):
+            self.banner.show()
+        return bool(action)
+
+    def _click_video(self):
+        """Fullscreen: a click on the picture pauses or resumes at once; on the banner it only keeps it up."""
+        if self.banner.covers(*self.video.mouse_pos()):
+            self.banner.show()
+            return
+        self._toggle_pause()
+        self._click_paused = time.monotonic()
+
+    def _double_click_video(self):
+        """Fullscreen: a double-click leaves fullscreen. Its first click paused or resumed: undo that."""
+        if self._click_paused and time.monotonic() - self._click_paused < 1.5:
+            self._toggle_pause()
+        self._click_paused = 0.0
+        self.set_fullscreen(False)
+
+    def _banner_button(self, key):
+        if key == PAUSE:
+            self._toggle_pause()
+        elif key == NEXT:
+            self.zap(1)
+        elif key == MUTE:
+            self._toggle_mute()
+        elif key == AUDIO:
+            self._track_menu_on_banner("audio", AUDIO)
+        elif key == SUBS:
+            self._track_menu_on_banner("sub", SUBS)
+        elif key == EXIT:
+            self.set_fullscreen(False)
+
+    def _on_video_key(self, name):
+        if not self.handle_key(name) and not self.fullscreen and name in ("UP", "DOWN", "ENTER"):
+            # Video had focus in browse mode: give navigation back to the list.
+            self._focus_middle()
+
+    def _on_video_started(self, t):
+        # Start-up time split into the server's part (opening the file) and the rest (buffering, decoding).
+        speed = f"  ·  {t['speed']:.1f} MB/s" if t.get("speed") else ""
+        self.statusBar().showMessage(f"Started in {t['first']:.1f} s (the server took {t['opened']:.1f} s to open "
+                                     f"it){speed}  ·  {t['decoder']}", 15000)
+
+    def _on_video_status(self, message):
+        self.statusBar().showMessage(message, 5000)
+        self.video.osd(message, 3000)
+
+    def _grid_first_column(self):
+        index = self.grid.currentIndex()
+        return not index.isValid() or self.grid.visualRect(index).left() < THEME.cell.width() // 2
+
+    def eventFilter(self, obj, event):
+        if obj is self.search:
+            if event.type() == QEvent.MouseButtonPress or (event.type() == QEvent.FocusIn and event.reason() in (
+                    Qt.MouseFocusReason, Qt.ShortcutFocusReason, Qt.OtherFocusReason, Qt.TabFocusReason)):
+                QTimer.singleShot(0, self._show_history)
+            elif event.type() == QEvent.FocusOut and event.reason() != Qt.PopupFocusReason:
+                self._remember_search()
+        elif obj is self.search.completer().popup():
+            if event.type() == QEvent.KeyPress:
+                if event.key() == Qt.Key_Delete:
+                    # The highlighted row, or the one under the mouse when nothing was arrowed to.
+                    index = obj.currentIndex()
+                    if not index.isValid():
+                        index = obj.indexAt(obj.viewport().mapFromGlobal(QCursor.pos()))
+                    if index.isValid():
+                        self._forget_search(index.data())
+                        return True
+                return False  # the completer passes typing on to the search box
+        elif obj is self.search.completer().popup().viewport():
+            if event.type() == QEvent.MouseMove:
+                obj.update()  # the ✕ under the mouse lights up
+            elif event.type() in (QEvent.MouseButtonPress, QEvent.MouseButtonRelease, QEvent.MouseButtonDblClick):
+                view = self.search.completer().popup()
+                pos = event.position().toPoint()
+                index = view.indexAt(pos)
+                if index.isValid() and HistoryDelegate.remove_rect(view.visualRect(index)).contains(pos):
+                    if event.type() == QEvent.MouseButtonRelease:
+                        self._forget_search(index.data())
+                    return True
+            return False
+        if obj is self.categories.viewport() and event.type() in (QEvent.MouseButtonPress,
+                                                                  QEvent.MouseButtonDblClick):
+            item = self.categories.itemAt(event.position().toPoint())
+            if event.button() == Qt.LeftButton and item is not None and item.data(KIND_ROLE) in FOLDER_KINDS:
+                arrow = self.categories.visualItemRect(item).left() + self.categories.iconSize().width() // 2 + 18
+                if event.position().x() <= arrow:
+                    if event.type() == QEvent.MouseButtonPress:
+                        name = item.data(Qt.UserRole)[len(db.FOLDER):]
+                        QTimer.singleShot(0, lambda: self._toggle_folder(name))
+                    return True
+            return False
+        if obj is self.categories and event.type() in (QEvent.FocusIn, QEvent.FocusOut):
+            # Highlight the selected category in the accent color only while the list has focus.
+            self.categories.setProperty("focused", event.type() == QEvent.FocusIn)
+            self.categories.style().unpolish(self.categories)
+            self.categories.style().polish(self.categories)
+        if event.type() == QEvent.KeyPress:
+            name = key_name(event)
+            if obj is self.search:
+                if name == "ESC":
+                    if self.searching:
+                        self._leave_search()
+                    else:
+                        self.search.clear()
+                        self._focus_middle()
+                    return True
+                if name in ("DOWN", "ENTER"):
+                    if name == "ENTER":
+                        self._remember_search()
+                    if self.search_timer.isActive():  # typed just now: show the results first
+                        self.search_timer.stop()
+                        self._on_search_changed()
+                    self._focus_middle()
+                    return True
+                return False
+            if obj is self.channels_view and name == "LEFT":
+                self.categories.setFocus()
+                return True
+            if obj is self.grid and name == "LEFT" and self._grid_first_column():
+                self.categories.setFocus()
+                return True
+            if obj is self.episodes_view and name in ("ESC", "BS", "LEFT"):
+                self._close_series()
+                return True
+            if obj is self.categories and name in ("RIGHT", "ENTER"):
+                self._focus_middle()
+                return True
+            if name not in NAV_KEYS and self.handle_key(name):
+                return True
+        return super().eventFilter(obj, event)
+
+    def keyPressEvent(self, event):
+        if not self.handle_key(key_name(event)):
+            super().keyPressEvent(event)
+
+    def _focus_middle(self):
+        self.activateWindow()
+        if self.middle.currentWidget() is self.search_page:
+            if not self.search_page.focus_current():
+                self.search.setFocus()
+            return
+        self.middle.currentWidget().setFocus()
+        if self.middle.currentWidget() is self.episodes_page:
+            self.episodes_view.setFocus()
+
+    def _focus_search(self):
+        if self.fullscreen:
+            self.set_fullscreen(False)
+        self.search.setFocus()
+        self.search.selectAll()
+
+    def _jump_to_digits(self):
+        if not self.digits or self.source_id is None:
+            return
+        num, self.digits = int(self.digits), ""
+        i = self.model.row_of(lambda r: r["num"] == num)
+        if i >= 0:
+            self._play_index_in_model(i)
+            return
+        if self.lib.channel_by_num(self.source_id, num):
+            self.groups[LIVE] = db.ALL
+            if self.tab == LIVE:
+                self._leave_search(focus=False)
+                self._reload_categories()
+                rows = self.model.rows
+            else:
+                rows = self.lib.channels(self.source_id, db.ALL)
+            i = next((i for i, r in enumerate(rows) if r["num"] == num), -1)
+            if i >= 0:
+                self.play_row(rows[i], list(rows), i)
+                return
+        self.video.osd(f"No channel {num}", 1500)
+
+    def _set_volume(self, value):
+        """From a volume slider (0-200) or the keys; changing the volume also unmutes."""
+        if value is None:
+            return
+        if self.video.muted:
+            self.video.set_mute(False)
+        self.video.volume = value
+
+    def _change_volume(self, delta):
+        self._set_volume(self.video.volume + delta)
+        self.video.osd(f"Volume {self.video.volume}%", 1000)
+
+    def _toggle_mute(self):
+        self.video.osd("Muted" if self.video.toggle_mute() else "Sound on", 1000)
+
+    def _on_volume_changed(self, volume, muted):
+        self.transport.set_volume(volume, muted)
+        if self.banner.visible and not self.drag_timer.isActive():
+            self.drag_timer.start()  # repaint the banner's slider at most every 30 ms
+
+    def _toggle_pause(self):
+        if self.playing:
+            paused = self.video.toggle_pause()
+            self.video.osd("Paused" if paused else "Playing", 1000)
+            self.transport.set_paused(paused)
+            if self.fullscreen:
+                self.banner.show()
+
+    # Settings
+    def open_subtitle_settings(self):
+        """The subtitle part of the settings, in a small window that leaves the video (and fullscreen) as it is."""
+        dialog = SubtitleDialog(self.prefs, self)
+        dialog.changed.connect(self._apply_sub_prefs)
+        if self.fullscreen:  # TV-sized, like the fullscreen menus
+            dialog.setStyleSheet(f"* {{ font-size: {14 * THEME.scale:.0f}pt; }}"
+                                 f"QComboBox, QPushButton {{ padding: {THEME.px(10)}px {THEME.px(16)}px; }}")
+            dialog.setMinimumWidth(THEME.px(760))
+        dialog.adjustSize()
+        # Up in the top corner, so the subtitles at the bottom stay in view while trying settings.
+        area = self.screen().availableGeometry() if self.fullscreen else self.frameGeometry()
+        dialog.move(area.right() - dialog.width() - 40, area.top() + 60)
+        dialog.exec()
+        save_prefs(self.settings, self.prefs)
+        if self.fullscreen:
+            self.setFocus()
+            self.banner.show()
+
+    def _apply_sub_prefs(self, prefs):
+        self.prefs.update({k: prefs[k] for k in SUB_KEYS})
+        self.video.set_sub_scale(self.prefs["sub_scale"] / 100)
+        self.video.set_sub_offset(self.prefs["sub_offset"])
+        self.video.set_sub_background(self.prefs["sub_bg"], self.prefs["sub_bg_opacity"])
+
+    def open_settings(self):
+        if self.fullscreen:
+            self.set_fullscreen(False)
+        dialog = SettingsDialog(self.prefs, self)
+        dialog.changed.connect(self.apply_prefs)
+        dialog.clearGuide.connect(lambda: self._clear_guide(dialog))
+        dialog.set_guide_info(self._guide_summary())
+        self.settings_dialog = dialog
+        dialog.exec()
+        self.settings_dialog = None
+        save_prefs(self.settings, self.prefs)
+
+    def _guide_summary(self):
+        count, oldest = self.lib.guide_stats()
+        since = f", back to {datetime.fromtimestamp(oldest):%d %b}" if oldest else ""
+        return f"Stored now: {count:,} programmes{since}. The whole library is {db.DB_PATH.stat().st_size / 1e6:,.0f} MB."
+
+    def _clear_guide(self, dialog):
+        if QMessageBox.question(dialog, APP_NAME, "Clear the TV guide?\n\nPast programmes kept on this PC are deleted "
+                                "and can't be downloaded again. The current guide reloads right away.") != QMessageBox.Yes:
+            return
+        self.lib.clear_guide()
+        dialog.set_guide_info("TV guide cleared. Downloading the current guide…")
+        self.statusBar().showMessage("TV guide cleared. Downloading the current guide…")
+        self._load_current()
+        self.refresh_all()
+
+    def _default_splitter_sizes(self, layout):
+        sizes = list(DEFAULT_SPLITS[layout])
+        if self.prefs["player_side"] == "left":
+            sizes = [sizes[2], sizes[0], sizes[1]]
+        self.splitter.setSizes(sizes)
+
+    def apply_prefs(self, prefs, initial=False):
+        old, self.prefs = self.prefs, dict(prefs)
+        THEME.apply(prefs["theme"], prefs["accent"], prefs["text_size"], prefs["poster"], prefs["density"])
+        app = QApplication.instance()
+        if app is not None:
+            app.setStyleSheet(THEME.stylesheet())
+        banner.ACCENT = THEME.accent
+        self.posters.set_size(THEME.poster)
+        self.grid.setGridSize(THEME.cell)
+        self.detail.apply_theme()
+        self.transport.apply_theme()
+        self.search_page.apply_theme(prefs["imdb"])
+        self.categories.setIconSize(QSize(THEME.px(34), THEME.px(16)))
+        self.splitter.setHandleWidth(self.splitter.edge_handle_width())  # follows the text size
+        if not initial:
+            self._reload_categories(load=False)  # folder icons follow the theme
+        self._fill_history(self._history())  # icon color follows the theme
+        icon = sort_icon()
+        for button in (self.group_sort_button, self.sort_button):
+            button.setIcon(icon)
+            button.setIconSize(QSize(THEME.px(16), THEME.px(16)))
+        for view in (self.channels_view, self.grid, self.episodes_view):
+            view.doItemsLayout()
+            view.viewport().update()
+        self.banner.hide_after_ms = prefs["banner_secs"] * 1000
+        self.banner.show_clock = prefs["show_clock"]
+        self.banner.render()
+        self.video.preferred_audio = prefs["audio_lang"]
+        self.video.preferred_subs = prefs["subs_lang"]
+        self._apply_sub_prefs(prefs)
+        self.video.set_decoder(prefs["decoder"])
+        left = prefs["player_side"] == "left"
+        if left != (self.splitter.indexOf(self.player_panel) == 0):
+            self.splitter.insertWidget(0 if left else 2, self.player_panel)
+            if not initial:
+                # Saved splitter sizes belong to the other arrangement.
+                self.splitter_states.clear()
+                self._default_splitter_sizes(LIVE if self.tab == LIVE else "vod")
+        if not initial and old.get("player_side") != prefs["player_side"]:
+            self.settings.remove("splitter")
+            self.settings.remove("splitter_vod")
+        self.poster_delegate.show_imdb = self.detail.show_imdb = prefs["imdb"]
+        if prefs["imdb"] and (initial or not old.get("imdb")):
+            if initial:
+                QTimer.singleShot(IMDB_START_DELAY_MS, lambda: self.imdb_worker.request(download=True))
+            else:
+                self.imdb_worker.request(download=True)
+                self.statusBar().showMessage("IMDb: starting the download in the background…", 10000)
+        if not initial and old.get("imdb") != prefs["imdb"]:
+            if not prefs["imdb"]:
+                self.imdb_worker.stop()
+                for tab in (db.MOVIE, db.SERIES):
+                    if self.sorts[tab]["items"] == "imdb":
+                        self.sorts[tab]["items"] = "rating"
+                        self.settings.setValue(f"sort/{tab}/items", "rating")
+                self._update_sort_button()
+            if self.tab != LIVE:
+                self._load_current()
+        if not initial:
+            save_prefs(self.settings, self.prefs)
+
+    def show_help(self):
+        QMessageBox.information(self, f"{APP_NAME} {APP_VERSION} — shortcuts", HELP_TEXT)
+
+    def closeEvent(self, event):
+        self.closing = True
+        if self.fullscreen:
+            self.set_fullscreen(False)
+        self._save_resume()
+        self.splitter_states[LIVE if self.tab == LIVE else "vod"] = self.splitter.saveState()
+        self.settings.setValue("geometry", self.saveGeometry())
+        for layout, key in ((LIVE, "splitter"), ("vod", "splitter_vod")):
+            if layout in self.splitter_states:
+                self.settings.setValue(key, self.splitter_states[layout])
+        self.settings.setValue("volume", self.video.volume)
+        self.settings.setValue("source", self.source_id or 0)
+        self.settings.setValue("tab", self.tab)
+        self.settings.setValue("group", self.groups[LIVE])
+        self.settings.setValue("movie_group", self.groups[db.MOVIE])
+        self.settings.setValue("series_group", self.groups[db.SERIES])
+        self.hide()
+        self.banner.clear()
+        self.video.shutdown()
+        self.fetcher.stop()
+        self.imdb_worker.stop()
+        self.imdb_worker.wait()  # it checks for the stop often; at worst a stalled download times out
+        if self.importer and self.importer.isRunning():
+            self.importer.requestInterruption()  # filling in past programmes stops here and carries on next time
+            self.importer.wait()  # let an in-progress refresh finish its DB transaction
+        super().closeEvent(event)

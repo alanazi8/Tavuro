@@ -1,0 +1,261 @@
+"""Preferences: stored under "prefs/" in the app settings and applied live from the Settings dialog."""
+from PySide6.QtCore import Signal
+from PySide6.QtGui import QColor, QIcon, QPixmap
+from PySide6.QtWidgets import (
+    QCheckBox, QComboBox, QDialog, QFormLayout, QHBoxLayout, QLabel, QPushButton, QTabWidget, QVBoxLayout, QWidget,
+)
+
+from .common import ACCENTS, DENSITIES, POSTER_SIZES, TEXT_SIZES, THEMES
+from .db import DEFAULT_PAST_DAYS, GUIDE_PAST_DAYS
+
+DEFAULTS = dict(
+    theme="dark", accent="blue", text_size=100, poster="medium", density="comfortable", player_side="right",
+    banner_secs=5, show_clock=True, autoplay_next=True, audio_lang="", subs_lang="", sub_scale=100, sub_offset=0, sub_bg="none", sub_bg_opacity=75, imdb=True,
+    decoder="hardware", guide_past_days=DEFAULT_PAST_DAYS, autoplay_catchup=True,
+)
+BANNER_SECS = [3, 5, 8, 12, 20]
+SUB_SCALES = [75, 90, 100, 115, 130, 150, 175, 200]
+SUB_OFFSETS = [-4, -2, 0, 3, 6, 10, 15, 20, 30]  # % of the picture height, up from the usual place
+SUB_BACKGROUNDS = [("None  (default)", "none"), ("Black box, white text", "black"), ("White box, black text", "white")]
+SUB_BG_OPACITIES = [25, 50, 75, 90, 100]
+SUB_KEYS = ("sub_scale", "sub_offset", "sub_bg", "sub_bg_opacity")  # what the Subtitle settings window changes
+# mpv matches these against the stream's language tags; both ISO 639-1 and 639-2 codes are listed.
+LANGUAGES = [
+    ("Arabic", "ar,ara"), ("English", "en,eng"), ("French", "fr,fre,fra"), ("Spanish", "es,spa"),
+    ("German", "de,ger,deu"), ("Italian", "it,ita"), ("Portuguese", "pt,por"), ("Turkish", "tr,tur"),
+    ("Persian", "fa,per,fas"), ("Urdu", "ur,urd"), ("Hindi", "hi,hin"), ("Russian", "ru,rus"),
+    ("Dutch", "nl,dut,nld"), ("Japanese", "ja,jpn"), ("Korean", "ko,kor"), ("Chinese", "zh,chi,zho"),
+]
+SUBS_OFF = "off"
+
+
+def load_prefs(settings):
+    prefs = {}
+    for key, default in DEFAULTS.items():
+        value = settings.value(f"prefs/{key}", default)
+        if isinstance(default, bool):
+            value = value if isinstance(value, bool) else str(value).lower() in ("true", "1")
+        elif isinstance(default, int):
+            try:
+                value = int(value)
+            except (TypeError, ValueError):
+                value = default
+        prefs[key] = value
+    return prefs
+
+
+def offset_label(n):
+    if n == 0:
+        return "Standard  (default)"
+    return f"{abs(n)}% {'higher' if n > 0 else 'lower'}"
+
+
+def save_prefs(settings, prefs):
+    for key, value in prefs.items():
+        settings.setValue(f"prefs/{key}", value)
+
+
+def _swatch(color):
+    pixmap = QPixmap(14, 14)
+    pixmap.fill(QColor(color))
+    return QIcon(pixmap)
+
+
+def page():
+    w = QWidget()
+    form = QFormLayout(w)
+    form.setContentsMargins(16, 16, 16, 16)
+    form.setVerticalSpacing(12)
+    form.setHorizontalSpacing(18)
+    return w, form
+
+
+class PrefsDialog(QDialog):
+    """Every change is applied immediately (`changed`), so the result is visible behind the dialog."""
+
+    changed = Signal(dict)
+
+    def __init__(self, prefs, parent=None):
+        super().__init__(parent)
+        self.prefs = dict(prefs)
+        self._loading = False
+        self.combos = {}
+
+    def combo(self, form, label, key, items):
+        box = QComboBox()
+        for item in items:
+            text, value = item[0], item[1]
+            if len(item) > 2:
+                box.addItem(item[2], text, value)
+            else:
+                box.addItem(text, value)
+        box.currentIndexChanged.connect(lambda _i, k=key, b=box: self._set(k, b.currentData()))
+        form.addRow(label, box)
+        self.combos[key] = box
+
+    def subtitle_rows(self, form):
+        self.combo(form, "Subtitle size", "sub_scale",
+                   [(f"{n}%" + ("  (default)" if n == 100 else ""), n) for n in SUB_SCALES])
+        self.combo(form, "Subtitle position", "sub_offset", [(offset_label(n), n) for n in SUB_OFFSETS])
+        self.combo(form, "Subtitle background", "sub_bg", SUB_BACKGROUNDS)
+        self.combo(form, "Background opacity", "sub_bg_opacity",
+                   [(f"{n}%" + ("  (default)" if n == 75 else ""), n) for n in SUB_BG_OPACITIES])
+
+    def _load_combos(self, prefs):
+        for key, box in self.combos.items():
+            i = box.findData(prefs[key])
+            box.setCurrentIndex(max(0, i))
+        self._update_enabled()
+
+    def _update_enabled(self):
+        if "sub_bg_opacity" in self.combos:  # opacity only means something with a background
+            self.combos["sub_bg_opacity"].setEnabled(self.prefs["sub_bg"] != "none")
+
+    def _set(self, key, value):
+        if self._loading or self.prefs.get(key) == value:
+            return
+        self.prefs[key] = value
+        self._update_enabled()
+        self.changed.emit(dict(self.prefs))
+
+
+class SubtitleDialog(PrefsDialog):
+    """Subtitle size, position and background, opened from the Subtitles menu while watching."""
+
+    def __init__(self, prefs, parent=None):
+        super().__init__(prefs, parent)
+        self.setWindowTitle("Subtitle settings")
+        self.setMinimumWidth(460)
+        layout = QVBoxLayout(self)
+        body, form = page()
+        self.subtitle_rows(form)
+        form.addRow(QLabel("Changes show on the video right away. Subtitles that come with their own styling keep "
+                           "their look.", objectName="Dim", wordWrap=True))
+        layout.addWidget(body)
+        buttons = QHBoxLayout()
+        buttons.addWidget(QPushButton("Restore defaults", clicked=self._restore))
+        buttons.addStretch()
+        close = QPushButton("Close", clicked=self.accept)
+        close.setDefault(True)
+        buttons.addWidget(close)
+        layout.addLayout(buttons)
+        self._loading = True
+        self._load_combos(self.prefs)
+        self._loading = False
+
+    def _restore(self):
+        self.prefs.update({k: DEFAULTS[k] for k in SUB_KEYS})
+        self._loading = True
+        self._load_combos(self.prefs)
+        self._loading = False
+        self.changed.emit(dict(self.prefs))
+
+
+class SettingsDialog(PrefsDialog):
+
+    clearGuide = Signal()
+
+    def __init__(self, prefs, parent=None):
+        super().__init__(prefs, parent)
+        self.setWindowTitle("Settings")
+        self.setMinimumWidth(500)
+        layout = QVBoxLayout(self)
+        tabs = QTabWidget()
+        layout.addWidget(tabs)
+        combo = self.combo
+
+        appearance, form = page()
+        combo(form, "Theme", "theme", [(t["label"], k) for k, t in THEMES.items()])
+        combo(form, "Accent color", "accent", [(label, k, _swatch(color)) for k, (label, color) in ACCENTS.items()])
+        combo(form, "Text size", "text_size", [(f"{n}%" + ("  (default)" if n == 100 else ""), n) for n in TEXT_SIZES])
+        tabs.addTab(appearance, "Appearance")
+
+        layout_page, form = page()
+        combo(form, "Player position", "player_side", [("Right of the lists", "right"), ("Left of the lists", "left")])
+        combo(form, "Poster size", "poster", [(label, k) for k, (label, _size) in POSTER_SIZES.items()])
+        combo(form, "Channel list", "density", [(label, k) for k, label in DENSITIES.items()])
+        tabs.addTab(layout_page, "Layout")
+
+        player, form = page()
+        combo(form, "Hide fullscreen info after", "banner_secs", [(f"{n} seconds", n) for n in BANNER_SECS])
+        self.clock = QCheckBox("Show date and time in fullscreen")
+        self.clock.toggled.connect(lambda on: self._set("show_clock", on))
+        form.addRow("", self.clock)
+        self.autoplay = QCheckBox("Play the next episode automatically")
+        self.autoplay.toggled.connect(lambda on: self._set("autoplay_next", on))
+        form.addRow("", self.autoplay)
+        self.autoplay_catchup = QCheckBox("Play the next catch-up programme automatically")
+        self.autoplay_catchup.toggled.connect(lambda on: self._set("autoplay_catchup", on))
+        form.addRow("", self.autoplay_catchup)
+        combo(form, "Preferred audio", "audio_lang", [("Stream default", "")] + LANGUAGES)
+        combo(form, "Preferred subtitles", "subs_lang",
+              [("Stream default", ""), ("Off", SUBS_OFF)] + LANGUAGES)
+        self.subtitle_rows(form)
+        combo(form, "Video decoding", "decoder",
+              [("Hardware (graphics card)  (recommended)", "hardware"), ("Software (processor)", "software")])
+        note = QLabel("Subtitle position moves the subtitles up or down from their usual place. A background puts "
+                      "a box behind the text (white text on black, or black text on white). Changes show on the "
+                      "playing video right away; the Subtitles menu while watching has these too.\n\n"
+                      "A track picked from the Audio or Subtitles menu while watching is kept "
+                      "for the next episode or channel until the app is closed.\n\n"
+                      "Hardware decoding uses the video decoder built into the graphics card: smooth 4K with "
+                      "little CPU use. If a codec isn't supported it switches to software by itself. Choose "
+                      "Software only if a stream shows green or broken frames. Right-click the video › "
+                      "Playback info shows which one is in use.", objectName="Dim", wordWrap=True)
+        form.addRow(note)
+        tabs.addTab(player, "Player")
+
+        guide, form = page()
+        combo(form, "Keep past programmes", "guide_past_days",
+              [(f"{n} day{'s' * (n != 1)}" + ("  (default)" if n == DEFAULT_PAST_DAYS else ""), n)
+               for n in GUIDE_PAST_DAYS])
+        self.guide_info = QLabel(objectName="Dim", wordWrap=True)
+        form.addRow(self.guide_info)
+        form.addRow(QPushButton("Clear TV guide…", clicked=lambda: self.clearGuide.emit()))
+        note = QLabel("Providers' guides usually reach only about a day back, so past programmes build up here day "
+                      "by day. After a longer break, catch-up channels on Xtream accounts are filled in from the "
+                      "provider as far as it can; other channels keep a gap, and choosing more days keeps more from "
+                      "now on rather than filling in the past.\n\n"
+                      "With fewer days, older programmes go at the next guide update. Clearing deletes everything "
+                      "kept so far and reloads the current guide.", objectName="Dim", wordWrap=True)
+        form.addRow(note)
+        tabs.addTab(guide, "TV guide")
+
+        ratings, form = page()
+        self.imdb = QCheckBox("Show IMDb ratings on movies and series")
+        self.imdb.toggled.connect(lambda on: self._set("imdb", on))
+        form.addRow(self.imdb)
+        note = QLabel("Ratings come from IMDb's free datasets (information courtesy of IMDb, www.imdb.com, "
+                      "for personal and non-commercial use). It downloads about 240 MB once, in the "
+                      "background, then about 9 MB a week for new scores and the title list once a month. "
+                      "Titles are matched by name and year, so some can't be found.\n\n"
+                      "Movies and series get a yellow IMDb badge next to the provider's ★ rating, and the Movies and "
+                      "Series sort buttons get \"Highest rated (IMDb)\".", objectName="Dim", wordWrap=True)
+        form.addRow(note)
+        tabs.addTab(ratings, "Ratings")
+
+        buttons = QHBoxLayout()
+        buttons.addWidget(QPushButton("Restore defaults", clicked=self._restore))
+        buttons.addStretch()
+        close = QPushButton("Close", clicked=self.accept)
+        close.setDefault(True)
+        buttons.addWidget(close)
+        layout.addLayout(buttons)
+        self._load(self.prefs)
+
+    def set_guide_info(self, text):
+        self.guide_info.setText(text)
+
+    def _load(self, prefs):
+        self._loading = True
+        self._load_combos(prefs)
+        self.clock.setChecked(prefs["show_clock"])
+        self.autoplay.setChecked(prefs["autoplay_next"])
+        self.autoplay_catchup.setChecked(prefs["autoplay_catchup"])
+        self.imdb.setChecked(prefs["imdb"])
+        self._loading = False
+
+    def _restore(self):
+        self.prefs = dict(DEFAULTS)
+        self._load(self.prefs)
+        self.changed.emit(dict(self.prefs))

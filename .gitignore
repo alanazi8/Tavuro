@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Build output (share builds through GitHub Releases, not the repository)
+build/
+dist/
+*.spec
+*.zip
+
+# libmpv is downloaded by tools/update_libmpv.ps1: too big for a repository
+vendor/*
+!vendor/README.md
+
+# Personal data, should a copy ever land here
+*.db
+*.db-wal
+*.db-shm

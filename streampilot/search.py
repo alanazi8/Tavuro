@@ -1,0 +1,344 @@
+"""Search everywhere: one row of results each for Live TV, movies, series and the TV guide, each scrolling sideways."""
+import time
+
+from PySide6.QtCore import QEvent, QRect, QSize, Qt, Signal
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPen
+from PySide6.QtWidgets import (
+    QAbstractItemView, QFrame, QLabel, QListView, QScrollArea, QStyle, QStyledItemDelegate, QVBoxLayout, QWidget,
+)
+
+from . import db
+from .common import ROW_ROLE, THEME, RowModel, when_text
+from .vod import PosterDelegate, two_lines
+
+LIVE = "live"
+RESULT_LIMIT = 500  # per row; the heading gives the full count
+SECTIONS = [(LIVE, "Live TV"), (db.EPG, "TV guide"), (db.CATCHUP, "Catch-up"), (db.MOVIE, "Movies"),
+            (db.SERIES, "Series")]
+CARD_KINDS = (LIVE, db.EPG, db.CATCHUP)  # the rows drawn as cards rather than posters
+
+
+class ChannelCardDelegate(QStyledItemDelegate):
+    """A channel as a card: logo, name, and what's on now."""
+
+    def __init__(self, view, model, logos):
+        super().__init__(view)
+        self.view, self.model, self.logos = view, model, logos
+
+    @staticmethod
+    def card_size():
+        return QSize(THEME.px(184), THEME.px(158))
+
+    def sizeHint(self, option, index):
+        return self.card_size()
+
+    def _card(self, p, option):
+        """Draw the card's background and selection; returns its rectangle."""
+        t = THEME
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setRenderHint(QPainter.SmoothPixmapTransform)
+        r = option.rect.adjusted(6, 8, -6, -6)
+        p.setPen(Qt.NoPen)
+        p.setBrush(t.hover if option.state & QStyle.State_MouseOver else t.input)
+        p.drawRoundedRect(r, 10, 10)
+        if option.state & QStyle.State_Selected:
+            p.setPen(QPen(t.accent if self.view.hasFocus() else t.outline, 3))
+            p.setBrush(Qt.NoBrush)
+            p.drawRoundedRect(r.adjusted(1, 1, -1, -1), 10, 10)
+        return r
+
+    def _logo(self, p, row, box):
+        t = THEME
+        pixmap = self.logos.get(row["logo"])
+        if pixmap is not None:
+            size = pixmap.size().scaled(box.size(), Qt.KeepAspectRatio) if (
+                pixmap.width() > box.width() or pixmap.height() > box.height()) else pixmap.size()
+            p.drawPixmap(QRect(box.x() + (box.width() - size.width()) // 2,
+                               box.y() + (box.height() - size.height()) // 2, size.width(), size.height()), pixmap)
+        else:
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(128, 128, 128, 40))
+            p.drawRoundedRect(box, 8, 8)
+            p.setPen(t.dim)
+            p.setFont(t.font(12, QFont.Bold))
+            p.drawText(box, Qt.AlignCenter, "".join(w[0] for w in row["name"].split()[:2]).upper() or "?")
+
+    def paint(self, p, option, index):
+        row = index.data(ROW_ROLE)
+        if row is None:
+            return
+        t = THEME
+        p.save()
+        r = self._card(p, option)
+        box = QRect(r.x() + 12, r.y() + 12, r.width() - 24, t.px(62))
+        self._logo(p, row, box)
+        name = row["name"]
+        if row["id"] == self.model.playing_id:
+            name = "▶  " + name
+        if row["name"] in self.model.favorites:
+            name += "  ★"
+        x, width = r.x() + 10, r.width() - 20
+        font = t.font(9, QFont.DemiBold)
+        fm = QFontMetrics(font)
+        line1, line2 = two_lines(fm, name, width)
+        p.setFont(font)
+        p.setPen(t.text)
+        y = box.bottom() + t.px(8)
+        p.drawText(QRect(x, y, width, fm.height()), Qt.AlignHCenter | Qt.AlignTop, line1)
+        if line2:
+            p.drawText(QRect(x, y + fm.height(), width, fm.height()), Qt.AlignHCenter | Qt.AlignTop, line2)
+        if row["now_title"]:
+            small = t.font(8)
+            sfm = QFontMetrics(small)
+            p.setFont(small)
+            p.setPen(t.dim)
+            p.drawText(QRect(x, r.bottom() - sfm.height() - 6, width, sfm.height()), Qt.AlignHCenter | Qt.AlignTop,
+                       sfm.elidedText(row["now_title"], Qt.ElideRight, width))
+        p.restore()
+
+
+class ProgrammeCardDelegate(ChannelCardDelegate):
+    """A programme as a card: channel logo, title, when it airs and on which channel."""
+
+    @staticmethod
+    def card_size():
+        return QSize(THEME.px(236), THEME.px(158))
+
+    def paint(self, p, option, index):
+        row = index.data(ROW_ROLE)
+        if row is None:
+            return
+        t = THEME
+        p.save()
+        r = self._card(p, option)
+        self._logo(p, row, QRect(r.x() + 12, r.y() + 12, r.width() - 24, t.px(40)))
+        x, width = r.x() + 10, r.width() - 20
+        font = t.font(9, QFont.DemiBold)
+        fm = QFontMetrics(font)
+        line1, line2 = two_lines(fm, row["title"], width)
+        p.setFont(font)
+        p.setPen(t.text)
+        y = r.y() + 12 + t.px(40) + t.px(6)
+        p.drawText(QRect(x, y, width, fm.height()), Qt.AlignHCenter | Qt.AlignTop, line1)
+        if line2:
+            p.drawText(QRect(x, y + fm.height(), width, fm.height()), Qt.AlignHCenter | Qt.AlignTop, line2)
+        small = t.font(8)
+        sfm = QFontMetrics(small)
+        p.setFont(small)
+        bottom = r.bottom() - sfm.height() - 6
+        p.setPen(t.accent if row["start"] <= time.time() < row["stop"] else t.text)
+        p.drawText(QRect(x, bottom - sfm.height(), width, sfm.height()), Qt.AlignHCenter | Qt.AlignTop,
+                   sfm.elidedText(when_text(row["start"], row["stop"]), Qt.ElideRight, width))
+        p.setPen(t.dim)
+        p.drawText(QRect(x, bottom, width, sfm.height()), Qt.AlignHCenter | Qt.AlignTop,
+                   sfm.elidedText(row["name"], Qt.ElideRight, width))
+        p.restore()
+
+
+class ResultRow(QListView):
+    """One row of results. ↑ ↓ ask to move to the row above or below; the mouse wheel scrolls sideways."""
+
+    moveRow = Signal(int)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setFlow(QListView.LeftToRight)
+        self.setWrapping(False)
+        self.setUniformItemSizes(True)
+        self.setHorizontalScrollMode(QAbstractItemView.ScrollPerPixel)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.setMouseTracking(True)
+        self.setFrameShape(QFrame.NoFrame)
+        self.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.horizontalScrollBar().setSingleStep(48)
+
+    def keyPressEvent(self, event):
+        plain = not event.modifiers() & (Qt.ShiftModifier | Qt.ControlModifier | Qt.AltModifier)  # arrows carry Keypad
+        if plain and event.key() in (Qt.Key_Up, Qt.Key_Down):
+            self.moveRow.emit(-1 if event.key() == Qt.Key_Up else 1)
+            return
+        super().keyPressEvent(event)
+
+    def wheelEvent(self, event):
+        bar = self.horizontalScrollBar()
+        delta = event.angleDelta().x() or event.angleDelta().y()
+        if bar.maximum() > 0 and delta:
+            bar.setValue(bar.value() - delta)
+            event.accept()
+        else:
+            event.ignore()  # nothing to scroll sideways: the page scrolls instead
+
+
+class SearchPage(QScrollArea):
+    """Search: “wwe”
+         Live TV:  12      [card] [card] [card] …
+         TV guide:  8      [card] [card] …
+         Catch-up:  4      [card] [card] …
+         Movies:  3        [poster] [poster] …
+         Series:  1        [poster]
+    """
+
+    selected = Signal(str, object)                # kind, row: the highlighted result changed
+    activated = Signal(str, object, list, int)    # kind, row, the row's results, index (Enter / double-click)
+    menuRequested = Signal(str, object, object)   # kind, row, global position
+    focusSearch = Signal()                        # ↑ from the top row
+
+    def __init__(self, logos, posters, parent=None):
+        super().__init__(parent)
+        self.setWidgetResizable(True)
+        self.setFrameShape(QFrame.NoFrame)
+        body = QWidget()
+        layout = QVBoxLayout(body)
+        layout.setContentsMargins(14, 10, 8, 10)
+        layout.setSpacing(4)
+        self.title = QLabel(objectName="Title")
+        layout.addWidget(self.title)
+        self.empty = QLabel(objectName="Dim", wordWrap=True)
+        layout.addWidget(self.empty)
+        self.sections = {}
+        self._text = None
+        self._last = None  # kind of the row that had focus last
+        for kind, label in SECTIONS:
+            header = QLabel(objectName="NowTitle")
+            header.setContentsMargins(0, 10, 0, 0)
+            model = RowModel(self, key={LIVE: "id", db.EPG: "pid", db.CATCHUP: "pid"}.get(kind, "xid"))
+            view = ResultRow()
+            view.setModel(model)
+            if kind in CARD_KINDS:
+                delegate = (ChannelCardDelegate if kind == LIVE else ProgrammeCardDelegate)(view, model, logos)
+                logos.changed.connect(view.viewport().update)
+            else:
+                delegate = PosterDelegate(view, model, posters)
+                posters.changed.connect(view.viewport().update)
+            view.setItemDelegate(delegate)
+            view.activated.connect(lambda index, k=kind: self._activate(k, index))
+            view.selectionModel().currentChanged.connect(lambda cur, _prev, k=kind: self._current_changed(k, cur))
+            view.moveRow.connect(lambda step, k=kind: self._move_row(k, step))
+            view.customContextMenuRequested.connect(lambda pos, k=kind: self._menu(k, pos))
+            view.installEventFilter(self)
+            layout.addWidget(header)
+            layout.addWidget(view)
+            self.sections[kind] = (label, header, view, model, delegate)
+        layout.addStretch(1)
+        self.setWidget(body)
+        self.apply_theme()
+
+    def views(self):
+        return [s[2] for s in self.sections.values()]
+
+    def apply_theme(self, show_imdb=None):
+        bar = THEME.px(14) + 8  # the horizontal scroll bar and its margins
+        for kind, (_label, _header, view, _model, delegate) in self.sections.items():
+            if kind in CARD_KINDS:
+                view.setFixedHeight(ChannelCardDelegate.card_size().height() + bar)
+            else:
+                view.setFixedHeight(THEME.cell.height() + bar)
+                if show_imdb is not None:
+                    delegate.show_imdb = show_imdb
+            view.doItemsLayout()
+            view.viewport().update()
+
+    def show_results(self, text, results, favorites):
+        """results / favorites: kind -> rows / favorite set. A new text starts every row at its beginning."""
+        new = text != self._text
+        self._text = text
+        self.title.setText(f"Search:  “{text}”")
+        total = 0
+        for kind, (label, header, view, model, _delegate) in self.sections.items():
+            rows = results.get(kind) or []
+            total += len(rows)
+            current = view.currentIndex().data(ROW_ROLE)
+            keep = None if new or current is None else current[model.key]
+            model.favorites = favorites.get(kind, set())
+            model.set_rows(rows[:RESULT_LIMIT])
+            more = f"   (showing the first {RESULT_LIMIT:,})" if len(rows) > RESULT_LIMIT else ""
+            header.setText(f"<b>{label}:</b>&nbsp;&nbsp;{len(rows):,}{more}")
+            header.setVisible(bool(rows))
+            view.setVisible(bool(rows))
+            if rows:
+                i = max(0, model.row_of(lambda r: r[model.key] == keep)) if keep is not None else 0
+                view.selectionModel().blockSignals(True)
+                view.setCurrentIndex(model.index(min(i, len(model.rows) - 1)))
+                view.selectionModel().blockSignals(False)
+                view.viewport().update()
+                if new:
+                    view.horizontalScrollBar().setValue(0)
+        if len(text) < 2:
+            self.empty.setText("Type at least 2 letters to search Live TV, Movies, Series and the TV guide.")
+        else:
+            self.empty.setText(f"Nothing in Live TV, Movies, Series or the TV guide matches “{text}”."
+                               if not total else "")
+        self.empty.setVisible(not total)
+        if new:
+            self.verticalScrollBar().setValue(0)
+
+    def set_favorites(self, kind, favorites):
+        model = self.sections[kind][3]
+        model.favorites = favorites
+        model.refresh_all()
+
+    def set_playing(self, live_id, movie_xid):
+        for kind, playing in ((LIVE, live_id), (db.MOVIE, movie_xid)):
+            model = self.sections[kind][3]
+            if model.playing_id != playing:
+                model.playing_id = playing
+                model.refresh_all()
+
+    def current(self):
+        """(kind, row) of the highlighted result in the row used last, or (None, None)."""
+        kind = self._last if self._last in self.sections else None
+        if kind is None:
+            return None, None
+        return kind, self.sections[kind][2].currentIndex().data(ROW_ROLE)
+
+    def _visible_kinds(self):
+        return [k for k, s in self.sections.items() if s[3].rows]
+
+    def focus_current(self):
+        """Focus the row used last (else the first with results); False when there are no results."""
+        kinds = self._visible_kinds()
+        if not kinds:
+            return False
+        self.sections[self._last if self._last in kinds else kinds[0]][2].setFocus()
+        return True
+
+    def _move_row(self, kind, step):
+        kinds = self._visible_kinds()
+        i = kinds.index(kind) + step if kind in kinds else 0
+        if i < 0:
+            self.focusSearch.emit()
+        elif i < len(kinds):
+            view = self.sections[kinds[i]][2]
+            view.setFocus()
+            self.ensureWidgetVisible(view, 0, 40)
+
+    def _current_changed(self, kind, index):
+        view = self.sections[kind][2]
+        if view.hasFocus() and index.isValid():
+            self.selected.emit(kind, index.data(ROW_ROLE))
+
+    def _activate(self, kind, index):
+        row = index.data(ROW_ROLE)
+        if row is not None:
+            self.activated.emit(kind, row, list(self.sections[kind][3].rows), index.row())
+
+    def _menu(self, kind, pos):
+        view = self.sections[kind][2]
+        index = view.indexAt(pos)
+        if index.isValid():
+            view.setCurrentIndex(index)
+            self.menuRequested.emit(kind, index.data(ROW_ROLE), view.viewport().mapToGlobal(pos))
+
+    def eventFilter(self, obj, event):
+        if event.type() == QEvent.FocusIn:
+            kind = next((k for k, s in self.sections.items() if s[2] is obj), None)
+            if kind is not None:
+                self._last = kind
+                self.ensureWidgetVisible(obj, 0, 40)
+                index = obj.currentIndex()
+                if not index.isValid() and obj.model().rowCount():
+                    obj.setCurrentIndex(obj.model().index(0))
+                elif index.isValid():
+                    self.selected.emit(kind, index.data(ROW_ROLE))
+        return super().eventFilter(obj, event)
