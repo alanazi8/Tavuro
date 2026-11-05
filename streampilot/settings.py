@@ -11,7 +11,7 @@ from .db import DEFAULT_PAST_DAYS, GUIDE_PAST_DAYS
 DEFAULTS = dict(
     theme="dark", accent="blue", text_size=100, poster="medium", density="comfortable", player_side="right",
     banner_secs=5, show_clock=True, autoplay_next=True, audio_lang="", subs_lang="", sub_scale=100, sub_offset=0, sub_bg="none", sub_bg_opacity=75, imdb=True,
-    decoder="hardware", guide_past_days=DEFAULT_PAST_DAYS, autoplay_catchup=True,
+    decoder="hardware", guide_past_days=DEFAULT_PAST_DAYS, autoplay_catchup=True, play_last_channel=True,
 )
 BANNER_SECS = [3, 5, 8, 12, 20]
 SUB_SCALES = [75, 90, 100, 115, 130, 150, 175, 200]
@@ -154,6 +154,8 @@ class SubtitleDialog(PrefsDialog):
 class SettingsDialog(PrefsDialog):
 
     clearGuide = Signal()
+    setPin = Signal()
+    removePin = Signal()
 
     def __init__(self, prefs, parent=None):
         super().__init__(prefs, parent)
@@ -187,6 +189,9 @@ class SettingsDialog(PrefsDialog):
         self.autoplay_catchup = QCheckBox("Play the next catch-up programme automatically")
         self.autoplay_catchup.toggled.connect(lambda on: self._set("autoplay_catchup", on))
         form.addRow("", self.autoplay_catchup)
+        self.play_last = QCheckBox("Play the last channel when StreamPilot starts")
+        self.play_last.toggled.connect(lambda on: self._set("play_last_channel", on))
+        form.addRow("", self.play_last)
         combo(form, "Preferred audio", "audio_lang", [("Stream default", "")] + LANGUAGES)
         combo(form, "Preferred subtitles", "subs_lang",
               [("Stream default", ""), ("Off", SUBS_OFF)] + LANGUAGES)
@@ -234,6 +239,25 @@ class SettingsDialog(PrefsDialog):
         form.addRow(note)
         tabs.addTab(ratings, "Ratings")
 
+        parental, form = page()
+        self.pin_state = QLabel(wordWrap=True)
+        form.addRow(self.pin_state)
+        pin_buttons = QHBoxLayout()
+        self.pin_button = QPushButton("Set PIN…", clicked=lambda: self.setPin.emit())
+        self.remove_pin_button = QPushButton("Remove PIN…", clicked=lambda: self.removePin.emit())
+        pin_buttons.addWidget(self.pin_button)
+        pin_buttons.addWidget(self.remove_pin_button)
+        pin_buttons.addStretch()
+        form.addRow(pin_buttons)
+        note = QLabel("With a PIN set, right-click a category › Lock category. Locked categories show a lock and need "
+                      "the PIN to open; until it's entered, their channels, movies and series are left out of All, "
+                      "Favorites, Recently watched, Continue watching, search and channel numbers. Once entered, "
+                      "they stay open until StreamPilot closes (right-click a category › Lock again now).\n\n"
+                      "Only a salted hash of the PIN is stored. Removing the PIN unlocks every category.",
+                      objectName="Dim", wordWrap=True)
+        form.addRow(note)
+        tabs.addTab(parental, "Parental control")
+
         buttons = QHBoxLayout()
         buttons.addWidget(QPushButton("Restore defaults", clicked=self._restore))
         buttons.addStretch()
@@ -242,6 +266,11 @@ class SettingsDialog(PrefsDialog):
         buttons.addWidget(close)
         layout.addLayout(buttons)
         self._load(self.prefs)
+
+    def set_pin_state(self, has_pin):
+        self.pin_state.setText("A PIN is set." if has_pin else "No PIN is set: nothing is locked.")
+        self.pin_button.setText("Change PIN…" if has_pin else "Set PIN…")
+        self.remove_pin_button.setEnabled(has_pin)
 
     def set_guide_info(self, text):
         self.guide_info.setText(text)
@@ -252,6 +281,7 @@ class SettingsDialog(PrefsDialog):
         self.clock.setChecked(prefs["show_clock"])
         self.autoplay.setChecked(prefs["autoplay_next"])
         self.autoplay_catchup.setChecked(prefs["autoplay_catchup"])
+        self.play_last.setChecked(prefs["play_last_channel"])
         self.imdb.setChecked(prefs["imdb"])
         self._loading = False
 

@@ -9,6 +9,8 @@ import time
 import unicodedata
 from pathlib import Path
 
+from . import vault
+
 
 def data_dir() -> Path:
     base = Path(os.environ.get("APPDATA") or Path.home()) / "StreamPilot"
@@ -33,7 +35,8 @@ CREATE TABLE IF NOT EXISTS sources(
     server_tz TEXT NOT NULL DEFAULT '',        -- Xtream server's time zone: catch-up URLs use its local time
     server_offset INTEGER NOT NULL DEFAULT 0,  -- seconds ahead of UTC, for a zone name we can't look up
     history_at INTEGER NOT NULL DEFAULT 0,     -- when past programmes were last filled in from the provider
-    history_from TEXT NOT NULL DEFAULT ''      -- guide id that filling in reached, while it's unfinished
+    history_from TEXT NOT NULL DEFAULT '',     -- guide id that filling in reached, while it's unfinished
+    account TEXT NOT NULL DEFAULT ''           -- Xtream account details (JSON): expiry, connections, status
 );
 CREATE TABLE IF NOT EXISTS channels(
     id INTEGER PRIMARY KEY,
@@ -139,6 +142,7 @@ CREATE TABLE IF NOT EXISTS group_prefs(  -- per-tab category settings
     grp TEXT NOT NULL,
     hidden INTEGER NOT NULL DEFAULT 0,
     pos INTEGER,                     -- place in the custom order, NULL when never arranged
+    locked INTEGER NOT NULL DEFAULT 0, -- parental control: needs the PIN
     PRIMARY KEY(source_id, tab, grp)
 );
 CREATE TABLE IF NOT EXISTS folders(  -- the viewer's own folders in the category list
@@ -155,6 +159,21 @@ CREATE TABLE IF NOT EXISTS folder_groups(  -- which folder a category was moved 
     grp TEXT NOT NULL,
     folder TEXT NOT NULL,
     PRIMARY KEY(source_id, tab, grp)
+);
+CREATE TABLE IF NOT EXISTS recent(   -- recently watched channels, by name like favorites
+    source_id INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    at INTEGER NOT NULL,
+    PRIMARY KEY(source_id, name)
+);
+CREATE TABLE IF NOT EXISTS reminders(  -- programmes the viewer asked to be reminded of
+    source_id INTEGER NOT NULL,
+    epg_key TEXT NOT NULL,
+    start INTEGER NOT NULL,
+    stop INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    channel TEXT NOT NULL,           -- channel name: ids change with every refresh
+    PRIMARY KEY(source_id, epg_key, start)
 );
 CREATE TABLE IF NOT EXISTS imdb(     -- IMDb rating matched to a movie or series by imdb.py
     source_id INTEGER NOT NULL,
@@ -200,6 +219,12 @@ EPG = "epg"
 CATCHUP = "catchup"
 ALL = "__all__"
 FAVORITES = "__fav__"
+RECENT = "__recent__"
+RECENT_MAX = 30
+REMINDER_LEAD = 60     # seconds before the start a reminder goes off
+REMINDER_GRACE = 600   # a reminder missed while the app was closed still shows this long after the start
+SECRET_FIELDS = ("url", "username", "password", "epg_url")  # encrypted at rest (vault)
+SCHEMA_VERSION = 13
 CONTINUE = "__continue__"
 FOLDER = "__folder__:"  # + folder name: a category-list key for one of the viewer's folders
 
@@ -422,6 +447,16 @@ def connect() -> sqlite3.Connection:
         conn.execute("ALTER TABLE programmes RENAME TO programmes_old")
     conn.executescript(SCHEMA)
     conn.execute("DROP INDEX IF EXISTS ix_programmes_stop")  # replaced by ix_programmes_ends in 1.11
+    if "account" not in {r[1] for r in conn.execute("PRAGMA table_info(sources)")}:  # before 1.13
+        conn.execute("ALTER TABLE sources ADD COLUMN account TEXT NOT NULL DEFAULT ''")
+    if "locked" not in {r[1] for r in conn.execute("PRAGMA table_info(group_prefs)")}:
+        conn.execute("ALTER TABLE group_prefs ADD COLUMN locked INTEGER NOT NULL DEFAULT 0")
+    if conn.execute("PRAGMA user_version").fetchone()[0] < SCHEMA_VERSION:
+        # Xtream stream addresses no longer carry the login: a refresh rewrites them.
+        with conn:
+            conn.execute("UPDATE sources SET updated_at=0 WHERE kind='xtream'")
+            conn.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+    protect_sources(conn)
     if conn.execute("SELECT 1 FROM sqlite_master WHERE name='programmes_old'").fetchone():
         _move_programmes(conn)
     if unkeyed:
@@ -432,32 +467,73 @@ def connect() -> sqlite3.Connection:
     return conn
 
 
+def decrypted(row):
+    """A sources row as a dict with its address and login readable."""
+    if row is None:
+        return None
+    src = dict(row)
+    for key in SECRET_FIELDS:
+        if key in src:
+            src[key] = vault.unprotect(src[key])
+    return src
+
+
+def load_source(conn, source_id):
+    return decrypted(conn.execute("SELECT * FROM sources WHERE id=?", (source_id,)).fetchone())
+
+
+def protect_sources(conn):
+    """Encrypt addresses and logins still stored as plain text (libraries from before 1.13). Only on Windows."""
+    if not vault.available():
+        return
+    updates = []
+    for row in conn.execute("SELECT id, " + ", ".join(SECRET_FIELDS) + " FROM sources"):
+        values = [row[k] for k in SECRET_FIELDS]
+        if any(v and not vault.is_protected(v) for v in values):
+            updates.append([vault.protect(v) for v in values] + [row["id"]])
+    if updates:
+        with conn:
+            conn.executemany("UPDATE sources SET " + ", ".join(f"{k}=?" for k in SECRET_FIELDS) + " WHERE id=?",
+                             updates)
+
+
 class Library:
     """Read/write helpers used from the UI thread."""
 
     def __init__(self):
         self.conn = connect()
         self.show_hidden = False  # include hidden categories in All, search and the counts
+        self.unlocked = False     # parental control: the PIN was entered this session
 
     def _visible(self, column):
-        """SQL that leaves out items of hidden categories (uses the :sid and :tab parameters)."""
-        if self.show_hidden:
+        """SQL that leaves out items of hidden categories, and of locked ones until the PIN is entered (uses the
+        :sid and :tab parameters)."""
+        hide = ([] if self.show_hidden else ["hidden=1"]) + ([] if self.unlocked else ["locked=1"])
+        if not hide:
             return ""
         return (f" AND {column} NOT IN (SELECT grp FROM group_prefs"
-                " WHERE source_id=:sid AND tab=:tab AND hidden=1)")
+                f" WHERE source_id=:sid AND tab=:tab AND ({' OR '.join(hide)}))")
 
-    # Sources
+    def _unlocked_only(self, column):
+        """SQL that leaves out items of locked categories until the PIN is entered (favorites, recent)."""
+        if self.unlocked:
+            return ""
+        return (f" AND {column} NOT IN (SELECT grp FROM group_prefs"
+                " WHERE source_id=:sid AND tab=:tab AND locked=1)")
+
+    # Sources (addresses and logins are encrypted at rest and come back readable)
     def sources(self):
-        return self.conn.execute("SELECT * FROM sources ORDER BY id").fetchall()
+        return [decrypted(r) for r in self.conn.execute("SELECT * FROM sources ORDER BY id")]
 
     def source(self, source_id):
-        return self.conn.execute("SELECT * FROM sources WHERE id=?", (source_id,)).fetchone()
+        return load_source(self.conn, source_id)
 
     def add_source(self, name, kind, url, username="", password="", epg_url="", user_agent=""):
+        p = vault.protect
         cur = self.conn.execute(
             "INSERT INTO sources(name, kind, url, username, password, epg_url, user_agent)"
             " VALUES(?,?,?,?,?,?,?)",
-            (name, kind, url, username, password, epg_url, user_agent),
+            (name, kind, p(url), p(username), p(password), p(epg_url), user_agent),
         )
         self.conn.commit()
         return cur.lastrowid
@@ -467,16 +543,18 @@ class Library:
         old = self.source(source_id)
         fields = dict(url=url, username=username, password=password, epg_url=epg_url, user_agent=user_agent)
         changed = any(old[k] != v for k, v in fields.items())
+        p = vault.protect
         with self.conn:
             self.conn.execute(
                 "UPDATE sources SET name=?, url=?, username=?, password=?, epg_url=?, user_agent=? WHERE id=?",
-                (name, url, username, password, epg_url, user_agent, source_id))
+                (name, p(url), p(username), p(password), p(epg_url), user_agent, source_id))
         return changed
 
     def remove_source(self, source_id):
         with self.conn:
             for table in ("channels", "programmes", "epg_titles", "favorites", "vod", "episodes", "vod_favorites",
-                          "resume", "continue_hidden", "group_prefs", "imdb", "folders", "folder_groups"):
+                          "resume", "continue_hidden", "group_prefs", "imdb", "folders", "folder_groups", "recent",
+                          "reminders"):
                 self.conn.execute(f"DELETE FROM {table} WHERE source_id=?", (source_id,))
             self.conn.execute("DELETE FROM sources WHERE id=?", (source_id,))
 
@@ -511,7 +589,9 @@ class Library:
         elif isinstance(group, (list, tuple)):
             where = self._in_groups("c.grp", group, args)
         elif group == FAVORITES:
-            where = " AND c.name IN (SELECT name FROM favorites WHERE source_id=:sid)"
+            where = " AND c.name IN (SELECT name FROM favorites WHERE source_id=:sid)" + self._unlocked_only("c.grp")
+        elif group == RECENT:
+            where = " AND c.name IN (SELECT name FROM recent WHERE source_id=:sid)" + self._unlocked_only("c.grp")
         elif group == ALL:
             where = self._visible("c.grp")
         else:
@@ -526,7 +606,80 @@ class Library:
             + ")" + ON_NOW, args)}
         rows = [dict(r, now_title=o["title"], now_start=o["start"], now_stop=o["stop"]) if (o := on_now.get(r["epg_key"]))
                 else dict(r, now_title=None, now_start=None, now_stop=None) for r in rows]
+        if group == RECENT and not search:  # most recent first, one row per name
+            when = self.recent_times(source_id)
+            seen, ordered = set(), []
+            for r in sorted(rows, key=lambda r: (-when.get(r["name"], 0), r["num"])):
+                if r["name"] not in seen:
+                    seen.add(r["name"])
+                    ordered.append(r)
+            return ordered
         return sort_by_name(rows, sort)
+
+    # Recently watched channels
+    def recent_times(self, source_id):
+        return {r[0]: r[1] for r in self.conn.execute("SELECT name, at FROM recent WHERE source_id=?", (source_id,))}
+
+    def add_recent(self, source_id, name):
+        with self.conn:
+            self.conn.execute("INSERT OR REPLACE INTO recent(source_id, name, at) VALUES(?,?,?)",
+                              (source_id, name, int(time.time())))
+            self.conn.execute("DELETE FROM recent WHERE source_id=? AND name NOT IN (SELECT name FROM recent"
+                              " WHERE source_id=? ORDER BY at DESC LIMIT ?)", (source_id, source_id, RECENT_MAX))
+
+    def clear_recent(self, source_id):
+        with self.conn:
+            self.conn.execute("DELETE FROM recent WHERE source_id=?", (source_id,))
+
+    def recent_count(self, source_id):
+        return len(self.channels(source_id, RECENT))
+
+    # Programme reminders
+    def reminder_keys(self, source_id):
+        """{(epg_key, start)} of the programmes with a reminder."""
+        return {(r[0], r[1]) for r in self.conn.execute(
+            "SELECT epg_key, start FROM reminders WHERE source_id=?", (source_id,))}
+
+    def toggle_reminder(self, source_id, channel_name, programme):
+        """Set or cancel a reminder for a programme (a row with epg_key, start, stop, title). Returns True if set."""
+        key = (source_id, programme["epg_key"], programme["start"])
+        with self.conn:
+            deleted = self.conn.execute("DELETE FROM reminders WHERE source_id=? AND epg_key=? AND start=?",
+                                        key).rowcount
+            if not deleted:
+                self.conn.execute("INSERT INTO reminders(source_id, epg_key, start, stop, title, channel)"
+                                  " VALUES(?,?,?,?,?,?)", (*key, programme["stop"], programme["title"] or "",
+                                                           channel_name))
+        return not deleted
+
+    def due_reminders(self, now=None):
+        """Reminders whose programme starts within REMINDER_LEAD seconds (or started a little while ago), across
+        every playlist. They are taken off the list as they're returned; ones long past are dropped."""
+        now = int(time.time() if now is None else now)
+        with self.conn:
+            rows = self.conn.execute("SELECT * FROM reminders WHERE start<=? AND start>? ORDER BY start",
+                                     (now + REMINDER_LEAD, now - REMINDER_GRACE)).fetchall()
+            self.conn.execute("DELETE FROM reminders WHERE start<=?", (now + REMINDER_LEAD,))
+        return rows
+
+    def channel_by_name(self, source_id, name):
+        return self.conn.execute("SELECT * FROM channels WHERE source_id=? AND name=? ORDER BY num LIMIT 1",
+                                 (source_id, name)).fetchone()
+
+    # The TV guide grid
+    def guide_block(self, source_id, keys, start, stop):
+        """{epg_key: [programmes]} overlapping start..stop for these guide ids, each list in time order."""
+        out = {k: [] for k in keys if k}
+        wanted = list(out)
+        for i in range(0, len(wanted), 400):
+            chunk = wanted[i:i + 400]
+            rows = self.conn.execute(
+                "SELECT p.epg_key, p.start, p.stop, t.title, p.descr FROM programmes p JOIN epg_titles t"
+                f" ON t.id=p.title_id WHERE p.source_id=? AND p.epg_key IN ({','.join('?' * len(chunk))})"
+                " AND p.stop>? AND p.start<? ORDER BY p.epg_key, p.start", (source_id, *chunk, start, stop))
+            for r in rows:
+                out[r["epg_key"]].append(dict(r))
+        return out
 
     def channel_by_num(self, source_id, num):
         return self.conn.execute(
@@ -640,7 +793,8 @@ class Library:
         elif isinstance(group, (list, tuple)):
             sql.append(self._in_groups("v.cat", group, args))
         elif group == FAVORITES:
-            sql.append(" AND v.xid IN (SELECT xid FROM vod_favorites WHERE source_id=:sid AND kind=:tab)")
+            sql.append(" AND v.xid IN (SELECT xid FROM vod_favorites WHERE source_id=:sid AND kind=:tab)"
+                       + self._unlocked_only("v.cat"))
         elif group == ALL:
             sql.append(self._visible("v.cat"))
         else:
@@ -655,6 +809,26 @@ class Library:
             " LEFT JOIN imdb i ON i.source_id=v.source_id AND i.kind=v.kind AND i.xid=v.xid"
             " WHERE v.source_id=? AND v.kind=? AND v.xid=?", (source_id, kind, xid)
         ).fetchone()
+
+    # Parental control: locked categories
+    def locked_groups(self, source_id, tab):
+        rows = self.conn.execute(
+            "SELECT grp FROM group_prefs WHERE source_id=? AND tab=? AND locked=1", (source_id, tab))
+        return {r[0] for r in rows}
+
+    def set_groups_locked(self, source_id, tab, groups, locked):
+        with self.conn:
+            self.conn.executemany(
+                "INSERT INTO group_prefs(source_id, tab, grp, locked) VALUES(?,?,?,?)"
+                " ON CONFLICT(source_id, tab, grp) DO UPDATE SET locked=excluded.locked",
+                [(source_id, tab, g, int(locked)) for g in groups])
+
+    def any_locked(self):
+        return self.conn.execute("SELECT 1 FROM group_prefs WHERE locked=1 LIMIT 1").fetchone() is not None
+
+    def set_account(self, source_id, account_json):
+        with self.conn:
+            self.conn.execute("UPDATE sources SET account=? WHERE id=?", (account_json, source_id))
 
     # Categories: hidden ones and the custom order
     def hidden_groups(self, source_id, tab):
@@ -768,6 +942,7 @@ class Library:
         """
         hidden = {(r["xid"]): r["at"] for r in self.conn.execute(
             "SELECT xid, at FROM continue_hidden WHERE source_id=? AND kind=?", (source_id, kind))}
+        locked = set() if self.unlocked else self.locked_groups(source_id, kind)
         rows = []
         if kind == MOVIE:
             found = self.conn.execute(
@@ -779,7 +954,7 @@ class Library:
                 " AND (r.duration=0 OR r.position<r.duration-?) ORDER BY r.updated DESC",
                 (source_id, STARTED_AFTER, WATCHED_TAIL))
             for r in found:
-                if hidden.get(r["xid"], -1) >= r["updated"]:
+                if hidden.get(r["xid"], -1) >= r["updated"] or r["cat"] in locked:
                     continue
                 row = dict(r)
                 left = (r["duration"] - r["position"]) / 60 if r["duration"] else 0
@@ -799,7 +974,7 @@ class Library:
                 " i.rating AS imdb_rating, i.votes AS imdb_votes FROM vod v"
                 " LEFT JOIN imdb i ON i.source_id=v.source_id AND i.kind=v.kind AND i.xid=v.xid"
                 " WHERE v.source_id=? AND v.kind='series' AND v.xid=?", (source_id, rec["series_xid"])).fetchone()
-            nxt = up_next(self.episodes(source_id, rec["series_xid"])) if show else None
+            nxt = up_next(self.episodes(source_id, rec["series_xid"])) if show and show["cat"] not in locked else None
             if nxt is None:
                 continue
             e, resume = nxt

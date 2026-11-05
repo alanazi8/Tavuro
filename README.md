@@ -6,6 +6,9 @@ A fast, keyboard-friendly IPTV player for Windows. It plays M3U playlists and Xt
 
 ## Features
 
+- **TV Guide grid**: every channel's programmes on a timeline with a now-line, like a TV box's guide. Play what's on, watch past programmes from the archive, or set reminders, all from the grid.
+- **Reminders** for upcoming programmes, with a pop-up that offers to switch to the channel.
+- **Recently watched** channels, a **sleep timer**, and **parental control** (PIN-locked categories).
 - **Live TV** with an XMLTV guide: what's on now and next, a full-day schedule per channel with earlier and later days, and past programmes kept for 1, 3, 7 or 14 days.
 - **Catch-up**: watch past programmes on channels whose provider keeps an archive (Xtream Codes accounts, and M3U playlists with catch-up tags), with seeking, previous/next programme and Go live.
 - **Movies and series** with posters, details, resume, Continue watching and automatic next episode.
@@ -23,6 +26,24 @@ Download the zip from the [Releases](../../releases) page, unzip it anywhere and
 On first launch, click **Playlists** to add an M3U URL or file, or an Xtream Codes server with your username and password. To change one later, select it there and press **Edit…** (or double-click it): the form shows what's saved, with **Show** to check the password. Changing the address, login, guide or user agent loads the playlist again; a new name alone doesn't. The channel list and guide download in the background. After that, the app refreshes them automatically every 12 hours, or whenever you press **F5**.
 
 ## Using StreamPilot
+
+### TV Guide
+
+**TV Guide** (next to Live TV, or Ctrl+G; G in fullscreen) shows the selected category's channels down the side and their programmes across a timeline, with a red line at the present and a bar showing how far into each current programme you are. ↑ ↓ move between channels, ← → between programmes (← at the very start goes to the categories), PgUp/PgDn a page, Home back to now. Shift+wheel (or a sideways wheel) scrolls through time. The highlighted programme's details show under the player.
+
+Enter (or double-click) on a programme that's **on now** plays the channel (again for fullscreen); on a **past** one marked ⟲ it plays it from the provider's archive; on a **later** one it sets a reminder (⏰), and again cancels it. Right-click for the same choices plus favorites. The schedule under the player and the TV guide row in Search have **Remind me** in their right-click menus too.
+
+When a reminded programme is about to start, a small window appears in the corner of the screen (on top of fullscreen video too) with **Watch**; W does the same. Reminders missed while the app was closed still show for 10 minutes after the start.
+
+### Recently watched, sleep timer and parental control
+
+**Recently watched** sits under Favorites in Live TV and lists the last 30 channels played, newest first. Right-click it to clear it.
+
+**Sleep timer**: right-click the video › Sleep timer stops playback after 15 minutes to 2 hours, with a warning a minute before.
+
+**Parental control**: Settings › Parental control sets a PIN (at least 4 digits). Then right-click a category › Lock category. Locked categories show 🔒 and need the PIN to open; until it's entered, their channels, movies and series stay out of All, Favorites, Recently watched, Continue watching, search and channel numbers. Once entered, everything stays open until the app closes, or right-click a category › Lock again now. After three wrong PINs there's a 30-second pause. Only a salted PBKDF2 hash of the PIN is stored. **Play the last channel when StreamPilot starts** (Settings › Player) can be turned off too.
+
+**Xtream accounts** show their expiry date and connections in use in **Playlists**, and the status bar warns a week before an account expires.
 
 **Movies** and **Series** tabs sit next to Live TV. For Xtream accounts they come from `get_vod_streams` / `get_series` and sync in the background with the channel list. Episodes (`get_series_info`) and movie details (`get_vod_info`) load the first time you open them and are cached. For M3U playlists, entries tagged `tvg-type="movie"`/`"series"`, or with `/movie/` / `/series/` URLs or video-file URLs, go to the same tabs. Movies and episodes remember where you stopped.
 
@@ -75,6 +96,8 @@ Search ignores case, accents and invisible marks, and treats Arabic letter varia
 | Key | Action |
 |---|---|
 | Ctrl+1 / 2 / 3 | Live TV / Movies / Series |
+| Ctrl+G (G in fullscreen) | TV Guide |
+| W | Watch the programme a reminder just announced |
 | ↑ ↓, ← → | Move through lists, switch between categories and channels |
 | Enter or double-click | Play the channel (again for fullscreen), play a movie, open a series |
 | F / F11 | Fullscreen |
@@ -108,6 +131,7 @@ What a provider or playlist can't do:
 - A guide address named inside a playlist must be a web address. Only a guide address you typed yourself can be a local file.
 - mpv loads no config files or scripts, and accepts only web protocols.
 - Names, titles and descriptions are shown as plain text, never as HTML.
+- Playlist addresses, logins and guide addresses are encrypted in `library.db` with Windows' own data protection (DPAPI), so only your Windows account on this PC can read them. Xtream channel, movie and episode addresses are stored without the login, which is put back only when something plays.
 - Logos and posters must be PNG, JPEG, GIF or WebP, up to 10 MB. API responses stop at 1 GB, downloads at 2 GB, and unpacked playlists and guides at 4 GB.
 
 These limit what bad data can do but can't rule out a flaw in the video decoder itself, so keep libmpv current (see [INSTALL.md](INSTALL.md#keeping-libmpv-up-to-date)).
@@ -120,7 +144,7 @@ Everything stays on your PC. StreamPilot has no account, no telemetry and no ser
 - IMDb's dataset server, if IMDb ratings are on,
 - GitHub, only when you run the libmpv update tool.
 
-Your playlists, logins, favorites, folders, hidden categories, guide and resume points are kept in `%APPDATA%\StreamPilot` (`library.db`, `imdb.db` when IMDb ratings are on, plus logo and poster caches). Settings such as the theme and window layout are in the registry under `HKEY_CURRENT_USER\Software\StreamPilot`. Logins are stored as plain text in `library.db`, like most IPTV players, so don't share that file.
+Your playlists, logins, favorites, folders, hidden categories, guide and resume points are kept in `%APPDATA%\StreamPilot` (`library.db`, `imdb.db` when IMDb ratings are on, plus logo and poster caches). Settings such as the theme and window layout are in the registry under `HKEY_CURRENT_USER\Software\StreamPilot`. Playlist addresses, logins and guide addresses in `library.db` are encrypted for your Windows account (DPAPI), and Xtream stream addresses are stored without the login. Copying `library.db` to another PC or Windows account therefore means entering the logins again (Playlists › Edit…). M3U playlists' channel addresses are stored as the provider wrote them, which for many providers includes the login, so still don't share that file. The parental-control PIN is kept only as a salted hash, in the registry.
 
 ## Building from source
 

@@ -725,7 +725,7 @@ class InfoFetcher(QThread):
                 source_id, kind, xid = job
                 error = ""
                 try:
-                    src = conn.execute("SELECT * FROM sources WHERE id=?", (source_id,)).fetchone()
+                    src = db.load_source(conn, source_id)
                     if src is not None and src["kind"] == "xtream":
                         if kind == db.MOVIE:
                             sources.fetch_vod_info(conn, src, xid)

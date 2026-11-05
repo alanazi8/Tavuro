@@ -20,7 +20,7 @@ from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
 from . import APP_NAME, APP_VERSION
-from .db import DEFAULT_PAST_DAYS, MOVIE, SERIES, purge_guide, search_key
+from .db import DEFAULT_PAST_DAYS, MOVIE, SERIES, load_source, purge_guide, search_key
 
 DEFAULT_UA = f"{APP_NAME}/{APP_VERSION}"
 EPG_KEEP_FUTURE = 4 * 86400
@@ -44,6 +44,9 @@ CATCHUP_FIELD_RE = re.compile(r"\$?\{(\w+)(?::(\d+))?\}")
 ATTR_RE = re.compile(r'([\w-]+)="([^"]*)"')
 YEAR_RE = re.compile(r"[(\[]((?:19|20)\d\d)[)\]]|\s-\s((?:19|20)\d\d)\s*$")
 EPISODE_RE = re.compile(r"^(?P<show>.*?)[\s._|:-]*\bS(?P<season>\d{1,3})\s*[._-]?\s*E(?P<episode>\d{1,4})", re.I)
+# Xtream stream addresses are stored with these in place of the login, so library.db holds no password in its
+# channel, movie and episode rows; stream_address() puts the login back just before playing.
+USER_TOKEN, PASS_TOKEN = "{sp-user}", "{sp-pass}"
 VOD_EXTENSIONS = (".mp4", ".mkv", ".avi", ".mov", ".m4v", ".wmv", ".mpg", ".mpeg", ".webm")
 
 
@@ -328,7 +331,26 @@ class Xtream:
         return {str(c.get("category_id")): c.get("category_name") or "" for c in self.items(action)}
 
     def stream_url(self, kind, stream_id, ext):
-        return f"{self.base}/{kind}/{self.u}/{self.p}/{stream_id}.{ext or 'mp4'}"
+        """The stored address: the login stays out of it (see stream_address)."""
+        return f"{self.base}/{kind}/{USER_TOKEN}/{PASS_TOKEN}/{stream_id}.{ext or 'mp4'}"
+
+
+def stream_address(src, url):
+    """A stored stream address made playable: an Xtream account's login put back in. Others come back as they are."""
+    if not url or USER_TOKEN not in url and PASS_TOKEN not in url:
+        return url
+    src = src or {}
+    return (url.replace(USER_TOKEN, urllib.parse.quote(src.get("username") or "", safe=""))
+            .replace(PASS_TOKEN, urllib.parse.quote(src.get("password") or "", safe="")))
+
+
+def account_summary(info):
+    """What the panel says about the account: expiry (epoch, 0 = never or unknown), connections, status, trial."""
+    user = info.get("user_info") if isinstance(info, dict) else None
+    user = user if isinstance(user, dict) else {}
+    return {"expires": _int(user.get("exp_date")), "max_connections": _int(user.get("max_connections")),
+            "active_connections": _int(user.get("active_cons")), "status": str(user.get("status") or ""),
+            "trial": str(user.get("is_trial")) == "1", "checked": int(time.time())}
 
 
 def server_clock(info):
@@ -369,7 +391,7 @@ def fill_catchup_template(template, start, minutes):
 
 def catchup_url(src, channel, start, minutes):
     """One channel's archive from `start` (epoch, to the minute) for `minutes`."""
-    mode, url = channel["catchup_mode"], channel["url"]
+    mode, url = channel["catchup_mode"], stream_address(src, channel["url"])
     if mode == "xc":
         base, user, password, stream_id = XTREAM_STREAM_RE.match(url).groups()
         when = server_time(start, src["server_tz"], src["server_offset"])
@@ -386,9 +408,13 @@ def catchup_url(src, channel, start, minutes):
     return fill_catchup_template(channel["catchup_source"], start, minutes)
 
 
-def fetch_xtream(src, progress):
+def fetch_xtream(src, progress, account=None):
+    """Channels, the guide address and the server clock; `account` (a dict) is filled with account_summary."""
     x = Xtream(src)
-    clock = server_clock(x.login())
+    info = x.login()
+    clock = server_clock(info)
+    if account is not None:
+        account.update(account_summary(info))
     progress(f"{src['name']}: loading categories")
     names = x.categories("get_live_categories")
     progress(f"{src['name']}: loading channels")
@@ -399,7 +425,7 @@ def fetch_xtream(src, progress):
             "grp": names.get(str(s.get("category_id")), "") or "Uncategorized",
             "logo": s.get("stream_icon") or "",
             "tvg_id": s.get("epg_channel_id") or "",
-            "url": f"{x.base}/live/{x.u}/{x.p}/{s.get('stream_id')}.ts",
+            "url": f"{x.base}/live/{USER_TOKEN}/{PASS_TOKEN}/{s.get('stream_id')}.ts",
             "stream_id": _int(s.get("stream_id")),
             **archive_of(s),
         }
@@ -764,7 +790,7 @@ def refresh_source(conn, source_id, progress, changed=lambda: None, keep_days=DE
 
     `changed` is called after each stage is stored so the UI can show it right away.
     """
-    src = conn.execute("SELECT * FROM sources WHERE id=?", (source_id,)).fetchone()
+    src = load_source(conn, source_id)
     if src is None:
         return "source removed"
     name = src["name"]
@@ -772,9 +798,12 @@ def refresh_source(conn, source_id, progress, changed=lambda: None, keep_days=DE
     parts, failures = [], []
     missed_days = not src["history_at"] or src["history_from"] or time.time() - src["epg_updated_at"] > GAP_AGE
     if src["kind"] == "xtream":
-        channels, auto_epg, clock = fetch_xtream(src, progress)
+        account = {}
+        channels, auto_epg, clock = fetch_xtream(src, progress, account)
         store_channels(conn, source_id, channels)
         store_clock(conn, source_id, clock)
+        with conn:
+            conn.execute("UPDATE sources SET account=? WHERE id=?", (json.dumps(account), source_id))
         parts.append(f"{len(channels):,} channels")
         changed()
         for label, kind, fetch in (("movies", MOVIE, fetch_xtream_movies), ("series", SERIES, fetch_xtream_series)):
@@ -822,7 +851,7 @@ def refresh_source(conn, source_id, progress, changed=lambda: None, keep_days=DE
     if src["kind"] == "xtream" and missed_days and channels and not stopped():
         changed()  # this can take minutes: show the new guide first
         try:
-            added = fill_gaps(conn, conn.execute("SELECT * FROM sources WHERE id=?", (source_id,)).fetchone(),
+            added = fill_gaps(conn, load_source(conn, source_id),
                               progress, keep_days, stopped)
             if added:
                 parts.append(f"{added:,} past programmes filled in")
