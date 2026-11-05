@@ -2,6 +2,7 @@
 Run: python -m unittest discover tests"""
 import base64
 import os
+import tempfile
 import sys
 import time
 import unittest
@@ -14,7 +15,7 @@ from PySide6.QtCore import QObject, Qt, Signal  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from streampilot import db, sources, vault  # noqa: E402
+from streampilot import db, sources, system, vault  # noqa: E402
 from streampilot.guide import GuideView  # noqa: E402
 from test_guide import HOUR, GuideCase  # noqa: E402
 
@@ -59,6 +60,68 @@ class Vault(unittest.TestCase):
         self.assertNotEqual(stored, vault.hash_pin("2468"))  # salted
         for broken in ("", "nonsense", "md5$1$00$00", None):
             self.assertFalse(vault.check_pin("2468", broken))
+
+
+class MemoryKeyring:
+    def __init__(self):
+        self.saved = {}
+
+    def get_password(self, service, name):
+        return self.saved.get((service, name))
+
+    def set_password(self, service, name, value):
+        self.saved[(service, name)] = value
+
+
+class KeyringBackend(unittest.TestCase):
+    """Linux and macOS: AES-GCM under a key kept in the login keyring."""
+
+    def test_round_trip_and_one_key_per_keyring(self):
+        store = MemoryKeyring()
+        first = vault._KeyringAesGcm(store)
+        with mock.patch.object(vault, "backend", first):
+            secret = vault.protect("hunter2")
+        self.assertTrue(secret.startswith(vault.KEYRING_PREFIX))
+        self.assertNotIn("hunter2", secret)
+        self.assertEqual(len(store.saved), 1)
+        with mock.patch.object(vault, "backend", vault._KeyringAesGcm(store)):  # next start: same key
+            self.assertEqual(vault.unprotect(secret), "hunter2")
+        with mock.patch.object(vault, "backend", vault._KeyringAesGcm(MemoryKeyring())):  # another keyring
+            self.assertEqual(vault.unprotect(secret), "")
+
+    def test_values_from_the_other_platform_read_as_empty(self):
+        with mock.patch.object(vault, "backend", vault._KeyringAesGcm(MemoryKeyring())):
+            self.assertEqual(vault.unprotect(vault.PREFIX + "AAAA"), "")
+
+    def test_no_keyring_means_stored_as_typed(self):
+        with mock.patch.object(vault, "backend", vault._UNSET), \
+                mock.patch.object(vault, "_KeyringAesGcm", side_effect=RuntimeError("no keyring")), \
+                mock.patch.object(vault.sys, "platform", "linux"):
+            self.assertFalse(vault.available())
+            self.assertEqual(vault.protect("x"), "x")
+
+
+class DataFolder(unittest.TestCase):
+    def folder(self, platform, env, existing=()):
+        with tempfile.TemporaryDirectory() as home, \
+                mock.patch.dict(os.environ, {k: v.replace("~", home) for k, v in env.items()}, clear=True), \
+                mock.patch.object(system.Path, "home", return_value=system.Path(home)), \
+                mock.patch.multiple(system, WINDOWS=platform == "win32", MACOS=platform == "darwin"):
+            for path in existing:
+                (system.Path(home) / path).mkdir(parents=True)
+            return str(system.data_dir().relative_to(home))
+
+    def test_each_platform_has_its_usual_place(self):
+        self.assertEqual(self.folder("linux", {}), ".local/share/StreamPilot")
+        self.assertEqual(self.folder("linux", {"XDG_DATA_HOME": "~/data"}), "data/StreamPilot")
+        self.assertEqual(self.folder("darwin", {}), "Library/Application Support/StreamPilot")
+        self.assertEqual(self.folder("win32", {"APPDATA": "~/AppData/Roaming"}), "AppData/Roaming/StreamPilot")
+
+    def test_an_existing_library_is_kept_where_it_is(self):
+        self.assertEqual(self.folder("linux", {}, ["StreamPilot"]), "StreamPilot")
+
+    def test_override(self):
+        self.assertEqual(self.folder("linux", {"STREAMPILOT_DATA_DIR": "~/elsewhere"}), "elsewhere")
 
 
 class StreamAddresses(unittest.TestCase):
@@ -117,9 +180,10 @@ class Library(GuideCase):
                                                "http://h/xmltv.php?password=hunter2"))
 
     def test_older_libraries_are_encrypted_on_opening(self):
-        lib = db.Library()  # no DPAPI here: stored as typed
-        lib.add_source("p", "xtream", "http://h", "me", "hunter2")
-        lib.conn.close()
+        with mock.patch.object(vault, "backend", None):  # nothing to encrypt with: stored as typed
+            lib = db.Library()
+            lib.add_source("p", "xtream", "http://h", "me", "hunter2")
+            lib.conn.close()
         with mock.patch.object(vault, "backend", FakeDpapi()):
             lib = db.Library()
             self.addCleanup(lib.conn.close)

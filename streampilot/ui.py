@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (
     QStyledItemDelegate, QStyleFactory, QVBoxLayout, QWidget,
 )
 
-from . import APP_NAME, APP_VERSION, banner, db, icons, sources, vault
+from . import APP_NAME, APP_VERSION, banner, db, icons, sources, system, vault
 from .banner import AUDIO, EXIT, MUTE, NEXT, PAUSE, SUBS, VOLUME, Banner, badges_for, duration_text
 from .common import ROW_ROLE, THEME, RowModel, day_bounds, day_name, day_offset, field, hhmm, when_text
 from .guide import GuideView
@@ -62,7 +62,6 @@ SPLITTER_KEYS = ((LIVE, "splitter"), ("vod", "splitter_vod"), ("guide", "splitte
 DEFAULT_WINDOW = QSize(2211, 1153)
 DEFAULT_SPLITS = {LIVE: [449, 578, 1186], "vod": [349, 993, 871], "guide": [300, 1290, 621]}
 GUIDE = "guide"  # Live TV shown as the TV guide grid rather than the channel list
-IDLE_ID = 7  # mpv overlay for the idle card (the banner uses 1 and 2)
 LIVE_HINTS = {
     db.FAVORITES: ("star", "No favorite channels yet",
                    "Select a channel and press Ctrl+D, or right-click it › Add to favorites."),
@@ -552,8 +551,9 @@ class WelcomePage(QWidget):
         buttons.addStretch()
         box.addSpacing(THEME.px(8))
         box.addLayout(buttons)
-        note = self.note = QLabel(f"{APP_NAME} is only a player: it comes with no channels. Your logins stay on this PC, "
-                      "encrypted for your Windows account.", objectName="Dim", alignment=Qt.AlignHCenter,
+        protected = f", encrypted for {system.secret_store_name()}" if vault.available() else ""
+        note = self.note = QLabel(f"{APP_NAME} is only a player: it comes with no channels. Your logins stay on this "
+                                  f"computer{protected}.", objectName="Dim", alignment=Qt.AlignHCenter,
                       wordWrap=True)
         note.setFixedWidth(THEME.px(520))
         box.addSpacing(THEME.px(10))
@@ -579,8 +579,20 @@ class WelcomePage(QWidget):
         self.m3u.setIcon(icons.icon("playlists", selected_color=None))
 
 
+class IdlePanel(QWidget):
+    """Stands in for the player while nothing plays. mpv only gets a picture to draw on once something plays,
+    so this is a Qt widget in front of it rather than an mpv overlay."""
+
+    def paintEvent(self, _event):
+        p = QPainter(self)
+        p.fillRect(self.rect(), QColor("#000000"))
+        if self.width() >= 200 and self.height() >= 120:
+            card = idle_card(self.width(), self.height())
+            p.drawImage((self.width() - card.width()) // 2, (self.height() - card.height()) // 2, card)
+
+
 def idle_card(width, height):
-    """What the player shows while nothing plays: the mark and a hint, drawn for mpv's overlay."""
+    """What the player shows while nothing plays: the mark and a hint."""
     scale = max(0.6, min(2.0, height / 540))
     image = QImage(int(560 * scale), int(200 * scale), QImage.Format_ARGB32_Premultiplied)
     image.fill(Qt.transparent)
@@ -589,7 +601,8 @@ def idle_card(width, height):
     mark = int(56 * scale)
     p.drawPixmap((image.width() - mark) // 2, 0, brand_pixmap(mark).scaled(mark, mark, Qt.KeepAspectRatio,
                                                                            Qt.SmoothTransformation))
-    font = QFont("Segoe UI")
+    font = QFont()
+    font.setFamilies(system.UI_FONTS)
     font.setPixelSize(int(22 * scale))
     font.setWeight(QFont.DemiBold)
     p.setFont(font)
@@ -1120,7 +1133,6 @@ class MainWindow(QMainWindow):
             self.set_tab(tab)
         self._check_tab_button()
         QTimer.singleShot(0, self._startup)
-        QTimer.singleShot(300, self._update_idle)
 
     # Layout
     def _build_ui(self):
@@ -1339,8 +1351,12 @@ class MainWindow(QMainWindow):
         self.video.volumeChanged.connect(self._on_volume_changed)
         self.video.streamInfo.connect(lambda info: self.transport.set_badges(badges_for(info)))
         self.video.tracksChanged.connect(self._on_tracks_changed)
-        self.video.osdResized.connect(self._update_idle)
-        self.right_layout.addWidget(self.video, 3)
+        self.idle_panel = IdlePanel()
+        self.idle_panel.setMinimumSize(320, 180)
+        self.player_stack = QStackedWidget()
+        self.player_stack.addWidget(self.idle_panel)
+        self.player_stack.addWidget(self.video)
+        self.right_layout.addWidget(self.player_stack, 3)
         self.transport = Transport()
         self.transport.seekRequested.connect(lambda f: self._seek_fraction(f))
         self.transport.pauseRequested.connect(self._toggle_pause)
@@ -2342,6 +2358,7 @@ class MainWindow(QMainWindow):
         self.playing = dict(row) | {"kind": LIVE}
         self.play_list, self.play_index = play_list, index
         self.play_source = sid
+        self.player_stack.setCurrentWidget(self.video)  # before mpv starts drawing into it
         self.video.play(sources.stream_address(source, row["url"]), source["user_agent"] if source else "", live=True)
         if sid is not None:
             self.lib.add_recent(sid, row["name"])
@@ -3112,6 +3129,7 @@ class MainWindow(QMainWindow):
         minutes = max(1, math.ceil((end - begin) / 60))
         source = self.lib.source(self.play_source)
         p["base"], p["pos"], p["opened_at"] = float(begin - p["start"]), float(offset), float(offset)
+        self.player_stack.setCurrentWidget(self.video)  # before mpv starts drawing into it
         self.video.play(sources.catchup_url(source, p["channel"], begin, minutes), source["user_agent"], live=False,
                         window=minutes * 60, reopen=lambda pos, tries: self._reopen_catchup(p, pos, tries),
                         retries=retries)
@@ -3182,6 +3200,7 @@ class MainWindow(QMainWindow):
         self.play_list, self.play_index = play_list, index
         self.play_source = sid
         self._resume_ticks = 0
+        self.player_stack.setCurrentWidget(self.video)  # before mpv starts drawing into it
         self.video.play(sources.stream_address(source, entry["url"]), source["user_agent"] if source else "",
                         live=False, start=start)
         self.model.playing_id = None
@@ -3256,18 +3275,8 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(f"Finished: {p['title']}", 5000)
 
     def _update_idle(self):
-        """The idle card on the black player while nothing plays."""
-        try:
-            if self.playing or self.fullscreen:
-                self.video.remove_overlay(IDLE_ID)
-                return
-            w, h = self.video.osd_size()
-            if w < 200 or h < 120:
-                return
-            card = idle_card(w, h)
-            self.video.set_overlay(IDLE_ID, card, (w - card.width()) // 2, (h - card.height()) // 2)
-        except (SystemError, AttributeError, TypeError):  # mpv not ready yet
-            pass
+        """The idle card in place of the player while nothing plays."""
+        self.player_stack.setCurrentWidget(self.video if self.playing else self.idle_panel)
 
     def _stop_playback(self):
         self._save_resume()
@@ -3861,7 +3870,10 @@ class MainWindow(QMainWindow):
             save_prefs(self.settings, self.prefs)
 
     def show_help(self):
-        QMessageBox.information(self, f"{APP_NAME} {APP_VERSION} — shortcuts", HELP_TEXT)
+        about = (f"<br><br><span style='color:{THEME.colors['dim']}'>{APP_NAME} {APP_VERSION} · free software under "
+                 "the GNU GPL version 3 or later, with no warranty. See LICENSE and THIRD-PARTY-NOTICES.md next to "
+                 "the app. Only a player: it comes with no channels.</span>")
+        QMessageBox.information(self, f"{APP_NAME} {APP_VERSION} — shortcuts", HELP_TEXT + about)
 
     def closeEvent(self, event):
         self.closing = True

@@ -1,6 +1,6 @@
 # Installing StreamPilot
 
-StreamPilot runs on **Windows 10 and 11, 64-bit**. There are two ways to get it: download the ready-made app, or build it yourself from this source.
+StreamPilot runs on **Windows 10 and 11, 64-bit**: download the ready-made app, or build it yourself from this source. It also runs on **Linux** from source (see [Linux](#linux)). macOS isn't supported yet.
 
 ## Download the app
 
@@ -68,6 +68,40 @@ During development you can run it without building: `.\.venv\Scripts\python.exe 
 ### Why libmpv isn't in the repository
 
 `libmpv-2.dll` is about 115 MB, over GitHub's 100 MB limit for a file in a repository. `tools\update_libmpv.ps1` downloads it from the [shinchiro/mpv-winbuild-cmake](https://github.com/shinchiro/mpv-winbuild-cmake/releases) releases (the `mpv-dev-x86_64` package), checks it against the SHA-256 that GitHub publishes, and puts it in `vendor\`. The ready-made app on the Releases page already includes it.
+
+## Linux
+
+StreamPilot runs from source on Linux desktops (tested on Ubuntu 24.04 under X11). Under Wayland it runs through XWayland automatically, because mpv draws into an X11 window.
+
+1. Install Python 3.12 or newer, venv, and the system's libmpv:
+
+   ```bash
+   sudo apt install python3-venv libmpv2 libxcb-cursor0      # Debian, Ubuntu, Mint
+   sudo dnf install python3 mpv-libs                         # Fedora
+   sudo pacman -S python mpv                                 # Arch
+   ```
+
+2. Create a virtual environment and install the packages:
+
+   ```bash
+   python3 -m venv .venv
+   .venv/bin/pip install -r requirements.txt
+   ```
+
+3. Run it:
+
+   ```bash
+   .venv/bin/python main.py
+   ```
+
+To run the tests: `QT_QPA_PLATFORM=offscreen .venv/bin/python -m unittest discover -s tests -t tests`.
+
+On Linux:
+
+- **Data** (library, caches) is in `~/.local/share/StreamPilot`, or `$XDG_DATA_HOME/StreamPilot`. Settings are in `~/.config/StreamPilot`. `STREAMPILOT_DATA_DIR` points it somewhere else.
+- **Logins** are encrypted with a key kept in your login keyring (GNOME Keyring or KWallet, through the `keyring` package). Without a keyring, for example on a bare server, they're stored as typed, as on 1.12.
+- **Video** uses the graphics card (OpenGL or Vulkan, with VA-API or NVDEC decoding). On a machine without a working graphics driver, such as a virtual machine, it falls back to plain X11 output, which is slower but shows a picture.
+- There's no packaged app yet. Flatpak and AppImage are planned.
 
 ## Keeping libmpv up to date
 

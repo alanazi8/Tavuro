@@ -14,6 +14,7 @@ from PySide6.QtGui import QCursor, QGuiApplication, QImage
 from PySide6.QtWidgets import QWidget
 
 from .banner import VOLUME_MAX
+from .system import MPV_FONT, MPV_GPU_API, MPV_VO
 
 STREAM_SCHEMES = ("http://", "https://")  # anything else from a playlist never reaches mpv
 ALLOWED_PROTOCOLS = "protocol_whitelist=[http,https,tcp,tls,crypto,data]"
@@ -22,8 +23,8 @@ MPV_OPTIONS = dict(
     # Nothing on disk changes how the player behaves.
     config="no",
     load_scripts="no",
-    vo="gpu-next",
-    gpu_api="d3d11",
+    vo=MPV_VO,
+    gpu_api=MPV_GPU_API,
     hwdec="auto-safe",
     idle="yes",
     force_window="yes",
@@ -51,10 +52,10 @@ MPV_OPTIONS = dict(
     cursor_autohide="no",
     audio_display="no",
     sub_auto="no",
-    sub_font="Segoe UI",
+    sub_font=MPV_FONT,
     sub_border_size=2.5,
     volume_max=VOLUME_MAX,  # above 100% mpv amplifies
-    osd_font="Segoe UI",
+    osd_font=MPV_FONT,
     osd_font_size=36,
     osd_border_size=2,
     osd_margin_x=48,

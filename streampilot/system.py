@@ -1,0 +1,56 @@
+"""What differs between Windows, Linux and macOS: where data lives, fonts, and how video is drawn.
+
+No Qt here, so the library code (db, sources) can use it too.
+"""
+import os
+import sys
+from pathlib import Path
+
+WINDOWS = sys.platform == "win32"
+MACOS = sys.platform == "darwin"
+LINUX = sys.platform.startswith("linux")
+
+# The interface font, with fallbacks (Qt and style sheets take the first one that's installed).
+if WINDOWS:
+    UI_FONTS = ["Segoe UI"]
+elif MACOS:
+    UI_FONTS = ["Helvetica Neue", "Helvetica"]
+else:
+    UI_FONTS = ["Noto Sans", "Cantarell", "Ubuntu", "DejaVu Sans", "Liberation Sans"]
+# mpv looks fonts up itself (fontconfig on Linux, which understands the generic "sans-serif").
+MPV_FONT = "Segoe UI" if WINDOWS else "Helvetica Neue" if MACOS else "sans-serif"
+# How mpv draws: Direct3D 11 on Windows; elsewhere it picks (OpenGL or Vulkan).
+MPV_GPU_API = "d3d11" if WINDOWS else "auto"
+# Video outputs to try in order. On Linux the GPU ones refuse a software-only OpenGL (virtual machines, no driver),
+# so plain X11 output is the last resort there: slower, but it shows a picture.
+MPV_VO = "gpu-next" if WINDOWS or MACOS else "gpu-next,gpu,xv,x11"
+
+
+def css_fonts():
+    """UI_FONTS for a style sheet's font-family."""
+    return ", ".join(f"'{name}'" for name in UI_FONTS) + ", sans-serif"
+
+
+def data_dir() -> Path:
+    """Where the library, caches and settings files live:
+    Windows %APPDATA%\\StreamPilot, macOS ~/Library/Application Support/StreamPilot,
+    Linux $XDG_DATA_HOME/StreamPilot (~/.local/share/StreamPilot). STREAMPILOT_DATA_DIR overrides it."""
+    override = os.environ.get("STREAMPILOT_DATA_DIR")
+    if override:
+        path = Path(override)
+    elif WINDOWS:
+        path = Path(os.environ.get("APPDATA") or Path.home()) / "StreamPilot"
+    else:
+        base = (Path.home() / "Library" / "Application Support" if MACOS
+                else Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share"))
+        path = base / "StreamPilot"
+        legacy = Path(os.environ.get("APPDATA") or Path.home()) / "StreamPilot"  # where 1.14 and earlier put it
+        if legacy.is_dir() and not path.exists():
+            path = legacy
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def secret_store_name():
+    """Where logins are protected, for messages: "your Windows account", "your login keyring"."""
+    return "your Windows account" if WINDOWS else "your login keychain" if MACOS else "your login keyring"

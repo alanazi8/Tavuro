@@ -35,7 +35,7 @@ This review compares the app with TiviMate on Google TV, then lists what 1.13.0 
 ## Recommended next steps (not done in this change)
 
 ### Security and robustness
-- **Overall download deadline.** `sources.download()` has a 60 s *per-read* timeout only. A server that trickles bytes can keep the importer running indefinitely, and `closeEvent` waits for the importer, so the app can hang on exit. Add a total deadline and check `stopped()` inside the download loop.
+- ~~**Overall download deadline.**~~ Done in 1.15.0. `sources.download()` has a 60 s *per-read* timeout only. A server that trickles bytes can keep the importer running indefinitely, and `closeEvent` waits for the importer, so the app can hang on exit. Add a total deadline and check `stopped()` inside the download loop.
 - **M3U stream URLs** still hold whatever login the provider embedded. They could use the same placeholder scheme when they match `XTREAM_STREAM_RE`.
 - **Code-sign** the release builds. SmartScreen warnings teach users to click through. Also consider verifying the libmpv download against a pinned hash, not only GitHub's published one.
 - **CI.** The test suite runs on Linux with the distro's `libmpv2` and `QT_QPA_PLATFORM=offscreen`, which is verified. A GitHub Actions job on `windows-latest` plus `ubuntu-latest` would catch regressions on every push.

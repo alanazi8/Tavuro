@@ -1,6 +1,6 @@
 # StreamPilot
 
-A fast, keyboard-friendly IPTV player for Windows. It plays M3U playlists and Xtream Codes accounts, shows an XMLTV TV guide with catch-up, and browses movies and series (VOD) with resume.
+A fast, keyboard-friendly IPTV player for Windows (and Linux, from source). It plays M3U playlists and Xtream Codes accounts, shows an XMLTV TV guide with catch-up, and browses movies and series (VOD) with resume.
 
 > **StreamPilot is only a player.** It comes with no channels, playlists or content of any kind. You add your own playlist or account from a provider you're entitled to use.
 
@@ -153,11 +153,15 @@ Everything stays on your PC. StreamPilot has no account, no telemetry and no ser
 - IMDb's dataset server, if IMDb ratings are on,
 - GitHub, only when you run the libmpv update tool.
 
-Your playlists, logins, favorites, folders, hidden categories, guide and resume points are kept in `%APPDATA%\StreamPilot` (`library.db`, `imdb.db` when IMDb ratings are on, plus logo and poster caches). Settings such as the theme and window layout are in the registry under `HKEY_CURRENT_USER\Software\StreamPilot`. Playlist addresses, logins and guide addresses in `library.db` are encrypted for your Windows account (DPAPI), and Xtream stream addresses are stored without the login. Copying `library.db` to another PC or Windows account therefore means entering the logins again (Playlists › Edit…). M3U playlists' channel addresses are stored as the provider wrote them, which for many providers includes the login, so still don't share that file. The parental-control PIN is kept only as a salted hash, in the registry.
+Your playlists, logins, favorites, folders, hidden categories, guide and resume points are kept in `%APPDATA%\StreamPilot` (on Linux `~/.local/share/StreamPilot`, with settings in `~/.config/StreamPilot`) (`library.db`, `imdb.db` when IMDb ratings are on, plus logo and poster caches). Settings such as the theme and window layout are in the registry under `HKEY_CURRENT_USER\Software\StreamPilot`. Playlist addresses, logins and guide addresses in `library.db` are encrypted for your Windows account (DPAPI), or on Linux with a key in your login keyring, and Xtream stream addresses are stored without the login. Copying `library.db` to another PC or Windows account therefore means entering the logins again (Playlists › Edit…). M3U playlists' channel addresses are stored as the provider wrote them, which for many providers includes the login, so still don't share that file. The parental-control PIN is kept only as a salted hash, in the registry.
 
 ## Building from source
 
 See [INSTALL.md](INSTALL.md#building-from-source).
+
+## License
+
+StreamPilot is free software under the [GNU General Public License, version 3 or later](LICENSE). It comes with no warranty. The Windows build bundles GPL builds of mpv and FFmpeg; see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for every component's license and where its source is.
 
 ## Third-party software
 

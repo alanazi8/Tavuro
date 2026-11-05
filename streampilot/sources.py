@@ -28,6 +28,10 @@ EPG_KEEP_FUTURE = 4 * 86400
 MAX_DOWNLOAD = 2 << 30
 MAX_UNPACKED = 4 << 30
 MAX_API_RESPONSE = 1 << 30
+# Time limits, so a server that sends a trickle of data can't keep a refresh (and closing the app) waiting for ever.
+READ_TIMEOUT = 30              # seconds with no data at all
+DOWNLOAD_DEADLINE = 20 * 60    # a whole playlist or guide: generous even for a slow line
+API_DEADLINE = 5 * 60          # one Xtream API answer
 WEB_SCHEMES = ("http://", "https://")
 GAP_AGE = 20 * 3600  # guides reach back about a day, so a longer break than this can leave a hole
 FILL_PAUSE = 0.05    # seconds between guide requests when filling in: gentle on the provider
@@ -73,7 +77,21 @@ def _year(name, *candidates):
     return (m.group(1) or m.group(2)) if m else ""
 
 
-def download(url, user_agent, progress, label):
+def chunks(resp, label, deadline, stopped=lambda: False):
+    """A response's data as it arrives, ending with SourceError once `deadline` seconds have gone by or `stopped()`
+    says the app is closing. read1 returns what has arrived rather than waiting for a full megabyte, so the checks
+    run even when a server sends a byte at a time."""
+    end = time.monotonic() + deadline
+    read = resp.read1 if hasattr(resp, "read1") else resp.read
+    while chunk := read(1 << 20):
+        if stopped():
+            raise SourceError(f"{label}: stopped")
+        if time.monotonic() > end:
+            raise SourceError(f"{label}: the server took longer than {deadline // 60} minutes, try again later")
+        yield chunk
+
+
+def download(url, user_agent, progress, label, stopped=lambda: False):
     """Fetch url (or copy a local file) into a temp file and return its path."""
     fd, tmp = tempfile.mkstemp(prefix="sp_", suffix=".dl")
     os.close(fd)
@@ -83,9 +101,9 @@ def download(url, user_agent, progress, label):
             shutil.copyfile(path, tmp)
             return tmp
         req = urllib.request.Request(url, headers={"User-Agent": user_agent or DEFAULT_UA})
-        with urllib.request.urlopen(req, timeout=60) as resp, open(tmp, "wb") as out:
+        with urllib.request.urlopen(req, timeout=READ_TIMEOUT) as resp, open(tmp, "wb") as out:
             done, last = 0, 0.0
-            while chunk := resp.read(1 << 20):
+            for chunk in chunks(resp, label, DOWNLOAD_DEADLINE, stopped):
                 out.write(chunk)
                 done += len(chunk)
                 if done > MAX_DOWNLOAD:
@@ -130,9 +148,9 @@ def open_maybe_gzip(path):
     return SizeLimited(gzip.open(path, "rb") if magic == b"\x1f\x8b" else open(path, "rb"))
 
 
-def read_limited(resp, label):
+def read_limited(resp, label, deadline=API_DEADLINE):
     body = bytearray()
-    while chunk := resp.read(1 << 20):
+    for chunk in chunks(resp, label, deadline):
         body += chunk
         if len(body) > MAX_API_RESPONSE:
             raise SourceError(f"{label}: response is larger than {MAX_API_RESPONSE >> 30} GB")
@@ -287,7 +305,7 @@ class Xtream:
             url += "&" + urllib.parse.urlencode(params)
         req = urllib.request.Request(url, headers={"User-Agent": self.src["user_agent"] or DEFAULT_UA})
         try:
-            with urllib.request.urlopen(req, timeout=60) as resp:
+            with urllib.request.urlopen(req, timeout=READ_TIMEOUT) as resp:
                 body = read_limited(resp, label)
         except urllib.error.HTTPError as e:
             raise SourceError(f"{label}: HTTP {e.code} {e.reason}") from None
@@ -815,7 +833,7 @@ def refresh_source(conn, source_id, progress, changed=lambda: None, keep_days=DE
             except Exception as e:  # a VOD failure must not lose live TV
                 failures.append(f"{label} failed: {e}")
     else:
-        tmp = download(src["url"], src["user_agent"], progress, name)
+        tmp = download(src["url"], src["user_agent"], progress, name, stopped)
         try:
             entries, auto_epg = parse_m3u(tmp)
         finally:
@@ -840,7 +858,7 @@ def refresh_source(conn, source_id, progress, changed=lambda: None, keep_days=DE
     if epg_url and channels:
         try:
             progress(f"{name}: loading TV guide")
-            tmp = download(epg_url, src["user_agent"], progress, f"{name} guide")
+            tmp = download(epg_url, src["user_agent"], progress, f"{name} guide", stopped)
             try:
                 count = import_xmltv(conn, source_id, tmp, progress, f"{name} guide", keep_days)
             finally:

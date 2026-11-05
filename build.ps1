@@ -15,4 +15,7 @@ if (-not (Test-Path "assets\streampilot.ico")) { & $py tools\make_icon.py }
     --exclude-module tkinter `
     main.py
 if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed" }
+# The licenses travel with the app (the GPL asks for it).
+Copy-Item LICENSE, THIRD-PARTY-NOTICES.md dist\StreamPilot\
+if (Test-Path "vendor\libmpv-release.txt") { Copy-Item "vendor\libmpv-release.txt" dist\StreamPilot\ }
 Write-Host "Built: $PSScriptRoot\dist\StreamPilot\StreamPilot.exe"

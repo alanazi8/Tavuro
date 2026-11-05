@@ -2,20 +2,17 @@
 
 Everything the UI shows comes from here, so browsing never waits on the network.
 """
-import os
 import re
 import sqlite3
 import time
 import unicodedata
 from pathlib import Path
 
-from . import vault
+from . import system, vault
 
 
 def data_dir() -> Path:
-    base = Path(os.environ.get("APPDATA") or Path.home()) / "StreamPilot"
-    base.mkdir(parents=True, exist_ok=True)
-    return base
+    return system.data_dir()
 
 
 DB_PATH = data_dir() / "library.db"

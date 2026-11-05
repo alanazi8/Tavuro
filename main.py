@@ -10,9 +10,13 @@ def _bundle_dir():
 
 
 def main():
-    dll_dir = _bundle_dir()
-    os.environ["PATH"] = dll_dir + os.pathsep + os.environ.get("PATH", "")
-    os.add_dll_directory(dll_dir)
+    if sys.platform == "win32":
+        dll_dir = _bundle_dir()
+        os.environ["PATH"] = dll_dir + os.pathsep + os.environ.get("PATH", "")
+        os.add_dll_directory(dll_dir)
+    elif sys.platform.startswith("linux") and not os.environ.get("QT_QPA_PLATFORM"):
+        # mpv draws into an X11 window; under Wayland that means XWayland.
+        os.environ["QT_QPA_PLATFORM"] = "xcb"
 
     import locale
     from PySide6.QtGui import QIcon

@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.15.0: license, safer downloads, Linux
+
+- **License**: StreamPilot is now GPL-3.0-or-later (`LICENSE`), with `THIRD-PARTY-NOTICES.md` for mpv, FFmpeg, Qt and the rest. Both, and the name of the libmpv build, ship next to the app. Help shows the license.
+- **Downloads can't hang any more.** Playlist and guide downloads stop after 20 minutes, Xtream API answers after 5, and anything after 30 seconds with no data at all. Closing the app stops a running download instead of waiting for it. Before, a server sending a trickle of data could keep a refresh, and closing the app, waiting indefinitely.
+- **Linux** (from source):
+  - data in `~/.local/share/StreamPilot`;
+  - logins encrypted with a key in the login keyring;
+  - system fonts;
+  - mpv's usual Linux video output, falling back to plain X11 without a GPU driver;
+  - XWayland under Wayland.
+
+  See INSTALL.md.
+- When nothing plays, the how-to card is now a normal panel in front of the player. mpv has nothing to draw on until something plays, so the 1.14.0 card never showed.
+
 ## 1.14.0: UI polish
 
 - **Icons**: a drawn icon set in the theme's colors replaces emoji and symbol characters, which looked different on every PC. The icons are on the tabs, top bar, search box, categories, menus, Settings, the details panel and the TV guide.

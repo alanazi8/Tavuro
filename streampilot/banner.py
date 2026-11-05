@@ -11,6 +11,8 @@ import time
 from PySide6.QtCore import QDateTime, QLocale, QObject, QPointF, QRect, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QImage, QLinearGradient, QPainter, QPainterPath, QPen, QPolygonF
 
+from .system import UI_FONTS
+
 BANNER_ID, CLOCK_ID = 1, 2
 ACCENT = QColor("#3d8bfd")  # replaced by the window when the theme changes
 LIVE_RED = QColor("#e5312f")
@@ -76,7 +78,8 @@ def duration_text(seconds):
 
 
 def _font(px, weight=QFont.Normal):
-    f = QFont("Segoe UI")
+    f = QFont()
+    f.setFamilies(UI_FONTS)
     f.setPixelSize(max(9, int(px)))
     f.setWeight(weight)
     return f

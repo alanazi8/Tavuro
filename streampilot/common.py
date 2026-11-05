@@ -7,6 +7,7 @@ from PySide6.QtGui import QColor, QFont, QFontMetrics, QImage, QPainter, QPen
 
 from .banner import clock_text
 from .db import data_dir
+from .system import UI_FONTS, css_fonts
 
 ROW_ROLE = Qt.UserRole + 1
 
@@ -84,7 +85,8 @@ class Theme:
         return self._cell
 
     def font(self, points, weight=QFont.Normal):
-        f = QFont("Segoe UI")
+        f = QFont()
+        f.setFamilies(UI_FONTS)
         f.setPointSizeF(points * self.scale)
         f.setWeight(weight)
         return f
@@ -98,7 +100,7 @@ class Theme:
         on_accent = "#ffffff"
         box, check = self.px(16), check_image(on_accent)
         return f"""
-QWidget {{ background: {c['bg']}; color: {c['text']}; font-family: 'Segoe UI'; font-size: {pt(10)}; }}
+QWidget {{ background: {c['bg']}; color: {c['text']}; font-family: {css_fonts()}; font-size: {pt(10)}; }}
 QListView, QListWidget {{ background: {c['panel']}; border: none; outline: 0; }}
 QListWidget::item {{ padding: 9px 12px; border-radius: 8px; margin: 1px 6px; }}
 QListWidget::item:hover {{ background: {c['hover']}; }}

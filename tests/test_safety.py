@@ -60,6 +60,34 @@ class SizeLimits(unittest.TestCase):
         self.assertEqual(sources.read_limited(io.BytesIO(b"[1]"), "test"), b"[1]")
 
 
+class Trickle:
+    """A server that sends one byte at a time, for ever."""
+
+    def read1(self, _n):
+        return b"x"
+
+
+class TimeLimits(unittest.TestCase):
+    def test_a_trickling_server_is_given_up_on(self):
+        clock = iter(range(0, 10_000_000, 7))
+        with mock.patch.object(sources.time, "monotonic", lambda: next(clock)):
+            with self.assertRaisesRegex(sources.SourceError, "longer than"):
+                for _chunk in sources.chunks(Trickle(), "guide", 600):
+                    pass
+
+    def test_closing_the_app_stops_a_download(self):
+        calls = iter(range(100))
+        with self.assertRaisesRegex(sources.SourceError, "stopped"):
+            for _chunk in sources.chunks(Trickle(), "guide", 600, lambda: next(calls) > 3):
+                pass
+
+    def test_api_answers_have_a_deadline_too(self):
+        clock = iter(range(0, 10_000_000, 60))
+        with mock.patch.object(sources.time, "monotonic", lambda: next(clock)):
+            with self.assertRaises(sources.SourceError):
+                sources.read_limited(Trickle(), "get_live_streams")
+
+
 class PlaylistGuideAddress(unittest.TestCase):
     """A guide address named inside a playlist must be a web address; the viewer's own may be a file."""
 
