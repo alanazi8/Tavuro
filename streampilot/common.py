@@ -116,6 +116,21 @@ QPushButton:disabled {{ color: {c['dim']}; }}
 QPushButton#Tab {{ background: transparent; border: none; color: {c['dim']}; font-weight: 600; padding: 6px 16px; }}
 QPushButton#Tab:hover {{ color: {c['text']}; }}
 QPushButton#Tab:checked {{ background: {c['hover2']}; color: {c['text']}; }}
+QPushButton#IconButton {{ background: transparent; border: 1px solid transparent; border-radius: 8px;
+    padding: {self.px(6)}px; }}
+QPushButton#IconButton:hover {{ background: {c['hover2']}; border-color: {c['border']}; }}
+QProgressBar#Busy {{ background: {c['hover']}; border: none; border-radius: 2px; }}
+QProgressBar#Busy::chunk {{ background: {c['accent']}; border-radius: 2px; }}
+QPushButton#Primary {{ background: {c['accent']}; border-color: {c['accent']}; color: {on_accent}; font-weight: 600;
+    padding: {self.px(10)}px {self.px(22)}px; }}
+QPushButton#Primary:hover {{ background: {c['accent']}; border-color: {c['text']}; }}
+QPushButton#Secondary {{ padding: {self.px(10)}px {self.px(22)}px; font-weight: 600; }}
+#Hero {{ font-size: {pt(22)}; font-weight: 700; }}
+#Lead {{ font-size: {pt(11.5)}; color: {c['dim']}; }}
+QListWidget#SettingsNav {{ background: {c['panel']}; border-radius: 10px; padding: 6px; }}
+QListWidget#SettingsNav::item {{ padding: {self.px(10)}px {self.px(12)}px; }}
+QListWidget#SettingsNav::item:selected {{ background: {c['accent']}; color: {on_accent}; }}
+#Toast {{ background: {c['input']}; border-radius: 12px; }}
 QPushButton#Flat {{ background: transparent; border: none; padding: 4px 8px; }}
 QPushButton#Flat:hover {{ background: {c['hover2']}; }}
 QPushButton#Flat:disabled {{ color: {c['border']}; }}

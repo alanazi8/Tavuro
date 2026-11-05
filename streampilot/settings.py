@@ -1,11 +1,14 @@
 """Preferences: stored under "prefs/" in the app settings and applied live from the Settings dialog."""
 from PySide6.QtCore import Signal
 from PySide6.QtGui import QColor, QIcon, QPixmap
+from PySide6.QtCore import QSize
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QDialog, QFormLayout, QHBoxLayout, QLabel, QPushButton, QTabWidget, QVBoxLayout, QWidget,
+    QCheckBox, QComboBox, QDialog, QFormLayout, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QPushButton,
+    QScrollArea, QStackedWidget, QVBoxLayout, QWidget,
 )
 
-from .common import ACCENTS, DENSITIES, POSTER_SIZES, TEXT_SIZES, THEMES
+from . import icons
+from .common import ACCENTS, DENSITIES, POSTER_SIZES, THEME, TEXT_SIZES, THEMES
 from .db import DEFAULT_PAST_DAYS, GUIDE_PAST_DAYS
 
 DEFAULTS = dict(
@@ -59,6 +62,46 @@ def _swatch(color):
     pixmap = QPixmap(14, 14)
     pixmap.fill(QColor(color))
     return QIcon(pixmap)
+
+
+PAGE_ICONS = {"Appearance": "all", "Layout": "guide", "Player": "play", "TV guide": "recent", "Ratings": "star",
+              "Parental control": "lock"}
+
+
+class SideTabs(QWidget):
+    """Settings pages listed down the side with icons (tabs across the top ran out of room)."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        row = QHBoxLayout(self)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(14)
+        self.nav = QListWidget(objectName="SettingsNav")
+        self.nav.setFixedWidth(THEME.px(200))
+        self.nav.setIconSize(QSize(THEME.px(18), THEME.px(18)))
+        self.pages = QStackedWidget()
+        self.nav.currentRowChanged.connect(self.pages.setCurrentIndex)
+        row.addWidget(self.nav)
+        row.addWidget(self.pages, 1)
+
+    def addTab(self, widget, label):
+        title = QLabel(label, objectName="Title")
+        title.setContentsMargins(16, 10, 16, 0)
+        holder = QWidget()
+        column = QVBoxLayout(holder)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.addWidget(title)
+        column.addWidget(widget)
+        column.addStretch()
+        scroll = QScrollArea(widgetResizable=True, frameShape=QScrollArea.NoFrame)
+        scroll.setWidget(holder)
+        self.pages.addWidget(scroll)
+        QListWidgetItem(icons.icon(PAGE_ICONS.get(label, "settings")), label, self.nav)
+        if self.nav.count() == 1:
+            self.nav.setCurrentRow(0)
+
+    def count(self):
+        return self.nav.count()
 
 
 def page():
@@ -160,9 +203,10 @@ class SettingsDialog(PrefsDialog):
     def __init__(self, prefs, parent=None):
         super().__init__(prefs, parent)
         self.setWindowTitle("Settings")
-        self.setMinimumWidth(500)
+        self.setMinimumSize(THEME.px(820), THEME.px(560))
         layout = QVBoxLayout(self)
-        tabs = QTabWidget()
+        layout.setContentsMargins(14, 14, 14, 14)
+        tabs = self.tabs = SideTabs()
         layout.addWidget(tabs)
         combo = self.combo
 
@@ -244,6 +288,7 @@ class SettingsDialog(PrefsDialog):
         form.addRow(self.pin_state)
         pin_buttons = QHBoxLayout()
         self.pin_button = QPushButton("Set PIN…", clicked=lambda: self.setPin.emit())
+        self.pin_button.setIcon(icons.icon("lock", selected_color=None))
         self.remove_pin_button = QPushButton("Remove PIN…", clicked=lambda: self.removePin.emit())
         pin_buttons.addWidget(self.pin_button)
         pin_buttons.addWidget(self.remove_pin_button)

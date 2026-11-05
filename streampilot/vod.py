@@ -10,12 +10,12 @@ import queue
 import time
 
 from PySide6.QtCore import QRect, QRectF, QSize, Qt, QThread, Signal
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QLinearGradient, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (
     QAbstractButton, QHBoxLayout, QLabel, QPushButton, QSlider, QStyle, QStyledItemDelegate, QVBoxLayout, QWidget,
 )
 
-from . import db, sources
+from . import db, icons, sources
 from .banner import (
     VOLUME_MAX, draw_fullscreen_icon, draw_next_icon, draw_play_pause, draw_speaker, draw_volume_track, duration_text,
     snap_volume, volume_color,
@@ -51,6 +51,35 @@ def two_lines(fm, text, width):
     return line1, fm.elidedText(" ".join(words[i:]), Qt.ElideRight, width)
 
 
+def paint_placeholder(p, rect, name, kind):
+    """A poster for a title the provider has no picture for: a soft gradient, an icon and the name."""
+    t = THEME
+    grad = QLinearGradient(rect.topLeft(), rect.bottomRight())
+    grad.setColorAt(0, t.ph1)
+    grad.setColorAt(1, t.ph2)
+    p.fillRect(rect, grad)
+    size = max(20, rect.width() // 4)
+    p.drawPixmap(rect.center().x() - size // 2, rect.top() + rect.height() // 3 - size // 2,
+                 icons.pixmap("series" if kind == db.SERIES else "movie", size, t.outline))
+    p.setPen(t.dim)
+    p.setFont(t.font(10, QFont.DemiBold))
+    p.drawText(rect.adjusted(12, rect.height() // 3 + size // 2 + 8, -12, -12), Qt.AlignHCenter | Qt.AlignTop
+               | Qt.TextWordWrap, name)
+
+
+def placeholder_pixmap(size, name, kind):
+    pixmap = QPixmap(size)
+    pixmap.fill(Qt.transparent)
+    p = QPainter(pixmap)
+    p.setRenderHint(QPainter.Antialiasing)
+    clip = QPainterPath()
+    clip.addRoundedRect(QRectF(0, 0, size.width(), size.height()), 8, 8)
+    p.setClipPath(clip)
+    paint_placeholder(p, QRect(0, 0, size.width(), size.height()), name, kind)
+    p.end()
+    return pixmap
+
+
 class PosterDelegate(QStyledItemDelegate):
     def __init__(self, view, model, posters):
         super().__init__(view)
@@ -81,13 +110,7 @@ class PosterDelegate(QStyledItemDelegate):
             p.drawPixmap(poster.x() + (poster.width() - pixmap.width()) // 2,
                          poster.y() + (poster.height() - pixmap.height()) // 2, pixmap)
         else:
-            grad = QLinearGradient(poster.topLeft(), poster.bottomRight())
-            grad.setColorAt(0, t.ph1)
-            grad.setColorAt(1, t.ph2)
-            p.fillRect(poster, grad)
-            p.setPen(t.dim)
-            p.setFont(t.font(10, QFont.DemiBold))
-            p.drawText(poster.adjusted(12, 12, -12, -12), Qt.AlignCenter | Qt.TextWordWrap, row["name"])
+            paint_placeholder(p, poster, row["name"], row["kind"])
         note = field(row, "note")
         frac = watch_fraction(row["position"], row["duration"]) if row["kind"] == db.MOVIE or note else None
         if frac is not None and frac < 1.0:
@@ -259,21 +282,24 @@ class VodDetail(QWidget):
         self.resume = QLabel(objectName="NowTitle", textFormat=Qt.PlainText)
         for w in (self.title, self.meta, self.plot, self.credits, self.resume):
             col.addWidget(w)
-        col.addStretch()
+        col.addSpacing(6)
         buttons = QHBoxLayout()
-        self.play_button = QPushButton("▶  Play", clicked=lambda: self._primary())
-        self.restart_button = QPushButton("Start over", clicked=lambda: self.playRequested.emit(True))
-        self.episodes_button = QPushButton("Episodes  ›", clicked=lambda: self.episodesRequested.emit())
-        self.fav_button = QPushButton("☆  Favorite", clicked=lambda: self.favoriteRequested.emit())
+        buttons.setSpacing(8)
+        self.play_button = QPushButton("  Play", objectName="Primary", clicked=lambda: self._primary())
+        self.restart_button = QPushButton("  Start over", clicked=lambda: self.playRequested.emit(True))
+        self.episodes_button = QPushButton("  Episodes", clicked=lambda: self.episodesRequested.emit())
+        self.fav_button = QPushButton("  Favorite", clicked=lambda: self.favoriteRequested.emit())
         self._buttons = (self.play_button, self.restart_button, self.episodes_button, self.fav_button)
         for b in self._buttons:
             b.setFocusPolicy(Qt.NoFocus)
             buttons.addWidget(b)
         buttons.addStretch()
         col.addLayout(buttons)
+        col.addStretch()  # buttons right under the details, not pinned to the bottom of the panel
         layout.addLayout(col, 1)
         self._kind = None
         self._next_up = None
+        self._placeholder = False
         posters.changed.connect(self._refresh_poster)
         self.apply_theme()
         self.clear()
@@ -282,6 +308,9 @@ class VodDetail(QWidget):
         self.poster.setFixedWidth(THEME.poster.width())
         self.poster.clear()
         self._refresh_poster()
+        self.play_button.setIcon(icons.icon("play", "#ffffff", selected_color=None))
+        self.restart_button.setIcon(icons.icon("refresh", selected_color=None))
+        self.episodes_button.setIcon(icons.icon("series", selected_color=None))
 
     def clear(self):
         self._kind = None
@@ -300,10 +329,15 @@ class VodDetail(QWidget):
             self.playRequested.emit(False)
 
     def _refresh_poster(self):
-        if self._poster_url and self.poster.pixmap().isNull():
-            pixmap = self.posters.get(self._poster_url)
-            if pixmap is not None:
-                self.poster.setPixmap(pixmap)
+        if self._kind is None or not (self.poster.pixmap().isNull() or self._placeholder):
+            return
+        pixmap = self.posters.get(self._poster_url) if self._poster_url else None
+        if pixmap is not None:
+            self.poster.setPixmap(pixmap)
+            self._placeholder = False
+        elif self.poster.pixmap().isNull():
+            self.poster.setPixmap(placeholder_pixmap(THEME.poster, self.title.text(), self._kind))
+            self._placeholder = True
 
     def show_item(self, item, favorite, resume_at=0.0, episodes=None, loading=False, next_up=None):
         """item: a full `vod` row. next_up: (episode row, resume?) from db.up_next for a series."""
@@ -311,9 +345,9 @@ class VodDetail(QWidget):
         self._next_up = next_up
         self._poster_url = item["poster"]
         self.poster.clear()
-        self._refresh_poster()
         info = json.loads(item["info"]) if item["info"] else {}
         self.title.setText(item["name"])
+        self._refresh_poster()
         facts = [html.escape(item["year"] or info.get("released", "")[:4])]
         rating = provider_rating(info.get("rating")) or provider_rating(item["rating"])
         if rating is not None:
@@ -339,7 +373,9 @@ class VodDetail(QWidget):
         if info.get("cast"):
             credits.append(f"Cast: {info['cast']}")
         self.credits.setText("\n".join(credits))
-        self.fav_button.setText("★  Favorite" if favorite else "☆  Favorite")
+        self.fav_button.setText("  Favorite")
+        self.fav_button.setIcon(icons.icon("star" if favorite else "star_outline",
+                                           "#f5c518" if favorite else None, selected_color=None))
         self.fav_button.show()
         self.play_button.show()
         self.episodes_button.hide()
@@ -349,21 +385,21 @@ class VodDetail(QWidget):
                 e, resume = next_up
                 where = f"S{e['season']} E{e['episode']}"
                 if resume:
-                    self.play_button.setText(f"▶  Resume {where}")
+                    self.play_button.setText(f"  Resume {where}")
                     self.resume.setText(f"{where} stopped at {duration_text(e['position'])}")
                 else:
-                    self.play_button.setText(f"▶  Play {where}")
+                    self.play_button.setText(f"  Play {where}")
                     self.resume.setText(f"Up next: {where}  {e['title']}" if e["title"] else f"Up next: {where}")
                 self.episodes_button.show()
             else:
-                self.play_button.setText("Episodes  ›")
+                self.play_button.setText("  Episodes")
                 self.resume.setText("Loading episodes…" if loading and not episodes else "")
         elif resume_at:
-            self.play_button.setText(f"▶  Resume {duration_text(resume_at)}")
+            self.play_button.setText(f"  Resume {duration_text(resume_at)}")
             self.restart_button.show()
             self.resume.setText(f"Stopped at {duration_text(resume_at)}")
         else:
-            self.play_button.setText("▶  Play")
+            self.play_button.setText("  Play")
             self.resume.setText("")
 
 

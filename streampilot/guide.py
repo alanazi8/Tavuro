@@ -9,7 +9,7 @@ from PySide6.QtCore import QPoint, QRect, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPen
 from PySide6.QtWidgets import QAbstractScrollArea
 
-from . import db
+from . import db, icons
 from .common import THEME, day_bounds, day_name, hhmm
 
 SLOT = 1800             # the time ruler marks every half hour
@@ -396,14 +396,22 @@ class GuideView(QAbstractScrollArea):
                 if text_w < 18:
                     continue
                 ink = QColor("#ffffff") if on and self.hasFocus() else (t.dim if q["stop"] <= now else t.text)
-                marks = ("⟲ " if db.catchup_ok(row, q, now) else "") + (
-                    "⏰ " if (row["epg_key"], q["start"]) in self.reminders else "")
+                marks = (["catchup"] if db.catchup_ok(row, q, now) else []) + (
+                    ["bell"] if (row["epg_key"], q["start"]) in self.reminders else [])
                 top = y + (rh - title_h - small_h) // 2
+                title_x, title_w = int(text_x), text_w
+                mark = int(title_h * 0.8)
+                for name in marks:  # drawn, not emoji: the same on every PC
+                    if title_w < mark * 2:
+                        break
+                    color = ink if name == "catchup" else (QColor("#ffffff") if on and self.hasFocus() else t.accent)
+                    p.drawPixmap(title_x, top + (title_h - mark) // 2, icons.pixmap(name, mark, color))
+                    title_x += mark + 4
+                    title_w -= mark + 4
                 p.setPen(ink)
                 p.setFont(title_font)
-                p.drawText(QRect(int(text_x), top, text_w, title_h), Qt.AlignLeft | Qt.AlignVCenter,
-                           QFontMetrics(title_font).elidedText(marks + (q["title"] or "No title"), Qt.ElideRight,
-                                                               text_w))
+                p.drawText(QRect(title_x, top, title_w, title_h), Qt.AlignLeft | Qt.AlignVCenter,
+                           QFontMetrics(title_font).elidedText(q["title"] or "No title", Qt.ElideRight, title_w))
                 p.setFont(small_font)
                 p.setPen(QColor(255, 255, 255, 200) if on and self.hasFocus() else t.dim)
                 p.drawText(QRect(int(text_x), top + title_h, text_w, small_h), Qt.AlignLeft | Qt.AlignVCenter,
