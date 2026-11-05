@@ -23,7 +23,7 @@ Download the zip from the [Releases](../../releases) page, unzip it anywhere and
 
 ## Getting started
 
-On first launch, click **Playlists** to add an M3U URL or file, or an Xtream Codes server with your username and password. To change one later, select it there and press **Edit…** (or double-click it): the form shows what's saved, with **Show** to check the password. Changing the address, login, guide or user agent loads the playlist again; a new name alone doesn't. The channel list and guide download in the background. After that, the app refreshes them automatically every 12 hours, or whenever you press **F5**.
+On first launch a welcome page offers **Add Xtream Codes account** (server, username and password from your provider) and **Add M3U playlist** (a URL or a file). Later, **Playlists** in the top bar lists each playlist as a card with its type, channel, movie and series counts, when it was last updated and, for Xtream accounts, the expiry date and connections in use (amber when expiry is near). To change one, select it there and press **Edit…** (or double-click it): the form shows what's saved, with **Show** to check the password. Changing the address, login, guide or user agent loads the playlist again; a new name alone doesn't. The channel list and guide download in the background. After that, the app refreshes them automatically every 12 hours, or whenever you press **F5**.
 
 ## Using StreamPilot
 
@@ -53,7 +53,7 @@ If a provider call fails, the real error (for example `get_vod_streams: HTTP 500
 
 **Sorting** uses the two buttons next to search, which show the current order, for example "Categories: Custom" and "Channels: A–Z". The **Categories** button orders the category list (provider order, name, prefix, most items, or your custom order). The second button orders the list in each tab: channels by number, name or prefix; movies and series by provider order, name, prefix, recently added, rating or year. **Name** sorts skip provider prefixes such as `4K-TOP - `, `AR| ` or `US| ` and sort by the real name. **Prefix** sorts keep them, so `4K|` and `8K|` come first, then `AFR|`, `AL|`, `AR|`… with each prefix's entries in name order. For categories, **Prefix A–Z** puts names that start with a number first, then every category with Arabic words in its name (Persian, Urdu and Kurdish ones are not counted), then the rest. Numbers sort numerically. Each tab remembers its choice. Continue watching always stays most-recent-first.
 
-**Categories** can be hidden: right-click one and pick **Hide category**. Hidden categories also drop out of All and search. **Show hidden categories** (in the right-click menu and the Categories menu) brings them back, greyed out, so they can be unhidden. To arrange categories yourself, drag them, or right-click one and pick Move to top / up / down / bottom. This switches the categories to **Custom order**, which is saved per tab. Continue watching, Favorites and All stay on top. The tab in the middle of the category list's right edge hides the list, and brings it back.
+**Categories** can be hidden: right-click one and pick **Hide category**. Hidden categories also drop out of All and search. **Show hidden categories** (in the right-click menu and the Categories menu) brings them back, greyed out, so they can be unhidden. To arrange categories yourself, drag them, or right-click one and pick Move to top / up / down / bottom. This switches the categories to **Custom order**, which is saved per tab. Continue watching, Favorites, Recently watched and All stay on top. The tab in the middle of the category list's right edge hides the list, and brings it back.
 
 **Folders** group categories you pick yourself, for example an "Arabic music" folder holding "اغاني طرب كلاسيك" and "اغاني عربية". Right-click a category › **Move to folder** › **New folder…** (or an existing folder). Folders always sit right after Continue watching, Favorites and All, each followed by its categories while it is open; click a folder's arrow (or double-click it) to open or close it. Selecting a folder lists everything in its categories together. Right-click a folder to rename, delete (its categories go back to the list) or reorder it, and a category in a folder › **Take out of** to move it back. Folders are stored on this PC, per playlist and tab, and never change anything at the provider. Categories in folders still appear in All and search.
 
@@ -73,7 +73,7 @@ Audio and subtitle tracks embedded in a stream can be picked from those menus, w
 
 **Video decoding** (Settings › Player) is **Hardware** by default: the graphics card's built-in video decoder (D3D11VA) plays 4K and HEVC smoothly with little CPU use, and falls back to software by itself for codecs the card can't decode. **Software** decodes on the processor; use it only if a stream shows green or broken frames. When a stream starts, the status bar shows how long it took and how much of that was the server opening the file, the download speed and the decoder in use. Right-click the video › **Playback info** shows the same on the video.
 
-**Settings** (Ctrl+,) has the theme (Dark, Midnight, Slate, Light), accent color, text size, player position (left or right), poster size, channel list density, banner hide delay, clock, auto-play of the next episode and the next catch-up programme, preferred audio and subtitle languages, subtitle size, subtitle position (moves them up or down), an optional subtitle background (a black or white box, with its opacity; off by default), video decoding, and how many days of past programmes to keep. Changes apply immediately. The Subtitles menu while watching starts with **Subtitle settings…**, a small window with just the subtitle options that leaves fullscreen as it is.
+**Settings** (Ctrl+, or the gear in the top bar) lists its pages down the side: Appearance, Layout, Player, TV guide, Ratings and Parental control. It has the theme (Dark, Midnight, Slate, Light), accent color, text size, player position (left or right), poster size, channel list density, banner hide delay, clock, auto-play of the next episode and the next catch-up programme, preferred audio and subtitle languages, subtitle size, subtitle position (moves them up or down), an optional subtitle background (a black or white box, with its opacity; off by default), video decoding, whether the last channel plays at startup, how many days of past programmes to keep, and the parental-control PIN. Changes apply immediately. The Subtitles menu while watching starts with **Subtitle settings…**, a small window with just the subtitle options that leaves fullscreen as it is.
 
 ### Search
 
@@ -113,9 +113,18 @@ Search ignores case, accents and invisible marks, and treats Arabic letter varia
 | Ctrl+D | Toggle favorite |
 | Ctrl+F | Search channels, the TV guide, catch-up, movies and series (Esc goes back) |
 | F5 | Refresh playlists and guide |
+| F1 | Shortcuts and help |
 | Ctrl+, | Settings |
 
 Movies, episodes and catch-up in fullscreen: ← → seek 10 s, ↑ ↓ seek 1 minute, click or drag the banner's bar to seek, Home to start over, Enter for the banner (again to pause), PgUp/PgDn (or the ▶| button) for the previous/next episode or programme, carrying on into the next season. The next episode starts automatically (this can be turned off in Settings).
+
+## Look and feel
+
+The app uses its own set of line icons, drawn in the theme's colors, so it looks the same on every PC and stays sharp at any text size. Refresh, Settings and Help are the icon buttons at the right of the top bar; hover one to see its shortcut, and a thin bar shows there while playlists and guides load. Empty lists say how to fill them (for example "No favorite channels yet: press Ctrl+D"), movies and series without a poster get a drawn placeholder, and while nothing plays the player shows a short how-to.
+
+## What's new
+
+See [CHANGELOG.md](CHANGELOG.md). [docs/REVIEW.md](docs/REVIEW.md) and [docs/UI-REVIEW.md](docs/UI-REVIEW.md) explain what was changed and why, and what's planned next.
 
 ## Why it stays smooth
 

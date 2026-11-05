@@ -14,11 +14,13 @@ No installer, administrator rights or extra downloads are needed.
 
 ### First steps
 
-1. Click **Playlists** › **Add Xtream Codes…** (server address, username and password from your provider) or **Add M3U playlist…** (a URL or a local file).
+1. On the welcome page, click **Add Xtream Codes account** (server address, username and password from your provider) or **Add M3U playlist** (a URL or a local file). Later, **Playlists** in the top bar adds more.
 2. The channels, movies, series and TV guide load in the background. The first load of a big playlist can take a minute.
-3. Pick a category and a channel. Enter plays it, Enter again goes fullscreen. F1 shows the shortcuts.
+3. Pick a category and a channel. Enter plays it, Enter again goes fullscreen. **TV Guide** (Ctrl+G) shows every channel on a timeline. F1 shows the shortcuts.
 
 ### Updating
+
+**Before updating to 1.13 or later**, back up `%APPDATA%\StreamPilot\library.db`. On first start these versions encrypt the saved logins in it for your Windows account, and reload Xtream playlists once.
 
 Close StreamPilot, then unzip the new version over the old folder (or into a new folder and delete the old one). Your playlists and settings aren't in that folder, so they're kept.
 
