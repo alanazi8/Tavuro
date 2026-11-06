@@ -359,7 +359,10 @@ class EdgeHandle(QSplitterHandle):
         super().__init__(orientation, parent)
         self.setMouseTracking(True)
         self._press = None
-        self._hover = False
+        self._hover = False   # over the show / hide tab
+        self._over = False    # anywhere over the handle
+        self._dragging = False
+        self.setCursor(Qt.SplitHCursor)
 
     def has_tab(self):
         s = self.splitter()
@@ -376,10 +379,14 @@ class EdgeHandle(QSplitterHandle):
     def mousePressEvent(self, event):
         on = event.button() == Qt.LeftButton and self._on_tab(event.position().toPoint())
         self._press = event.globalPosition().toPoint() if on else None
+        self._dragging = event.button() == Qt.LeftButton
+        self.update()
         super().mousePressEvent(event)
 
     def mouseReleaseEvent(self, event):
         super().mouseReleaseEvent(event)
+        self._dragging = False
+        self.update()
         press, self._press = self._press, None
         if press is not None and (event.globalPosition().toPoint() - press).manhattanLength() < 4:
             self.splitter().toggle_edge()  # a click, not a drag
@@ -387,24 +394,40 @@ class EdgeHandle(QSplitterHandle):
     def mouseMoveEvent(self, event):
         super().mouseMoveEvent(event)
         hover = self._on_tab(event.position().toPoint())
-        if hover != self._hover:
-            self._hover = hover
+        if hover != self._hover or not self._over:
+            self._hover, self._over = hover, True
             self.setCursor(Qt.PointingHandCursor if hover else Qt.SplitHCursor)
             self.setToolTip(("Show" if self.splitter().edge_collapsed() else "Hide") + " the categories"
-                            if hover else "")
+                            if hover else "Drag to resize")
             self.update()
 
     def leaveEvent(self, event):
-        self._hover = False
+        self._hover = self._over = False
         self.update()
         super().leaveEvent(event)
 
     def paintEvent(self, event):
         p = QPainter(self)
         p.fillRect(self.rect(), THEME.bg)
-        if not self.has_tab():
-            return
         p.setRenderHint(QPainter.Antialiasing)
+        active = self._over or self._dragging
+        # A divider down the middle, so it's clear the panels can be resized; it lights up under the mouse.
+        line = QColor(THEME.accent if active else THEME.outline)
+        cx = self.width() / 2
+        p.setPen(QPen(line, 2 if active else 1))
+        p.drawLine(QPointF(cx, 0), QPointF(cx, self.height()))
+        if not self.has_tab():
+            # A grip in the middle: a pill with three dots.
+            h, w = THEME.px(84), max(8.0, self.width() - THEME.px(8))
+            grip = QRectF(cx - w / 2, (self.height() - h) / 2, w, h)
+            p.setPen(Qt.NoPen)
+            p.setBrush(THEME.accent if active else THEME.outline)
+            p.drawRoundedRect(grip, w / 2, w / 2)
+            p.setBrush(QColor("#ffffff") if active else THEME.text)
+            r = max(1.5, w * 0.14)
+            for dy in (-h * 0.22, 0, h * 0.22):
+                p.drawEllipse(QPointF(cx, grip.center().y() + dy), r, r)
+            return
         r = QRectF(self.tab_rect()).adjusted(2, 0, -2, 0)
         collapsed = self.splitter().edge_collapsed()
         p.setPen(Qt.NoPen)
