@@ -17,10 +17,11 @@ from PySide6.QtWidgets import (
     QStyledItemDelegate, QStyleFactory, QVBoxLayout, QWidget,
 )
 
-from . import APP_NAME, APP_VERSION, banner, db, icons, sources, system, vault
+from . import APP_NAME, banner, db, icons, sources, system, vault
 from .banner import AUDIO, EXIT, MUTE, NEXT, PAUSE, SUBS, VOLUME, Banner, badges_for, duration_text
 from .common import ROW_ROLE, THEME, RowModel, day_bounds, day_name, day_offset, field, hhmm, when_text
 from .guide import GuideView
+from .help import HelpDialog
 from .imdb import ImdbWorker
 from .logos import LogoCache
 from .player import VideoView, track_label, track_name
@@ -93,36 +94,6 @@ NAV_KEYS = ("UP", "DOWN", "LEFT", "RIGHT", "PGUP", "PGDWN", "HOME", "ENTER", "ES
 LEAVE_KEYS = ("ESC", "BS", "f", "MBTN_LEFT_DBL")
 BUTTONS = (PAUSE, NEXT, MUTE, AUDIO, SUBS, EXIT)
 
-HELP_TEXT = """<b>Browsing</b><br>
-Ctrl+1 / 2 / 3: Live TV, Movies, Series · Ctrl+G: TV guide · ↑ ↓ ← → move · Ctrl+D favorite<br>
-Ctrl+F: search Live TV, movies, series and the TV guide at once (Esc goes back) · ↑ ↓ between the result rows<br>
-Enter / double-click: play a channel (again for fullscreen), play a movie, open a series<br>
-In Continue watching, Enter on a series plays its next episode<br>
-Next to search: the Categories button orders the category list, the Channels / Movies / Series button orders the list<br>
-Click the search box for recent searches (✕ or Delete removes one)<br>
-Right-click a category to hide it, move it or put it in a folder; drag categories for a custom order<br>
-Folders sit at the top: click the arrow to open or close one, select it to see all its categories together<br>
-The tab in the middle of the list's right edge hides or shows the categories<br>
-Esc / Backspace in a series: back to the posters · Ctrl+, settings<br>
-F5: update what's on show (channels, TV guide, movies or series) · Shift+F5: update everything · when updates
-happen by themselves: Settings › Updates<br><br>
-<b>Live TV</b><br>
-F / F11 / double-click video: fullscreen · Esc / Backspace / double-click / Exit fullscreen button: leave it<br>
-↑ ↓ or PgUp PgDn (fullscreen): previous / next channel · ← → (fullscreen): volume<br>
-Digits: jump to channel number · L: last channel · I / Enter: info banner · G (fullscreen): TV guide<br><br>
-<b>TV guide</b> (Ctrl+G)<br>
-↑ ↓ channels · ← → programmes · Home: now · Enter: play what's on, watch a past programme from the archive (⟲),
-or set a reminder (⏰) for a later one · right-click for more<br>
-When a reminder goes off: Watch in the corner of the screen, or W<br><br>
-<b>Movies and episodes</b> (fullscreen)<br>
-← → seek 10 s · ↑ ↓ seek 1 min · click or drag the bar to seek · Home: start over<br>
-Enter: banner, again to pause · PgUp PgDn or the ▶| button: previous / next episode (on into the next season)<br><br>
-<b>Everywhere</b><br>
-Space, the round ❚❚ button or a click on the fullscreen picture: pause · + − or mouse wheel: volume · right-click the video: menu<br>
-Volume slider: the middle is 100%, the right half boosts up to 200% · click the speaker to mute<br>
-In fullscreen: M mute · A next audio track · S next subtitle track (or off)<br>
-Subtitles menu › Subtitle settings…: size, position and an optional background box · right-click the video › Sleep timer<br>
-Parental control: Settings › Parental control sets a PIN; right-click a category › Lock category"""
 
 
 def key_name(event):
@@ -3951,10 +3922,9 @@ class MainWindow(QMainWindow):
             save_prefs(self.settings, self.prefs)
 
     def show_help(self):
-        about = (f"<br><br><span style='color:{THEME.colors['dim']}'>{APP_NAME} {APP_VERSION} · free software under "
-                 "the GNU GPL version 3 or later, with no warranty. See LICENSE and THIRD-PARTY-NOTICES.md next to "
-                 "the app. Only a player: it comes with no channels.</span>")
-        QMessageBox.information(self, f"{APP_NAME} {APP_VERSION} — shortcuts", HELP_TEXT + about)
+        HelpDialog(self).exec()
+        if self.fullscreen:
+            self.setFocus()
 
     def closeEvent(self, event):
         self.closing = True

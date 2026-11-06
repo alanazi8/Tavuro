@@ -138,6 +138,10 @@ QListWidget#SettingsNav {{ background: {c['panel']}; border-radius: 10px; paddin
 QListWidget#SettingsNav::item {{ padding: {self.px(10)}px {self.px(12)}px; }}
 QListWidget#SettingsNav::item:selected {{ background: {c['accent']}; color: {on_accent}; }}
 #Toast {{ background: {c['input']}; border-radius: 12px; }}
+QFrame#Card {{ background: {c['panel']}; border: 1px solid {c['border']}; border-radius: 12px; }}
+QFrame#Card QLabel, QFrame#Card QWidget {{ background: transparent; }}
+QLabel#Key {{ background: {c['input']}; border: 1px solid {c['outline']}; border-bottom-width: 2px; border-radius: 6px;
+    padding: 1px 7px; font-size: {pt(9)}; font-weight: 600; }}
 QPushButton#Flat {{ background: transparent; border: none; padding: 4px 8px; }}
 QPushButton#Flat:hover {{ background: {c['hover2']}; }}
 QPushButton#Flat:disabled {{ color: {c['border']}; }}

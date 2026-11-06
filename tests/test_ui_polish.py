@@ -71,6 +71,19 @@ class EmptyStates(unittest.TestCase):
 
 
 class Dialogs(unittest.TestCase):
+    def test_help_finds_shortcuts(self):
+        from streampilot.help import HelpDialog
+        dialog = HelpDialog()
+        dialog.show()
+        dialog.filter.setText("subtitle")
+        shown = [card for card in dialog.cards if card.isVisible()]
+        self.assertEqual(len(shown), 1)
+        self.assertFalse(dialog.nothing.isVisible())
+        dialog.filter.setText("no such thing at all")
+        self.assertTrue(dialog.nothing.isVisible())
+        dialog.filter.clear()
+        self.assertTrue(all(card.isVisible() for card in dialog.cards))
+
     def test_settings_pages_are_all_reachable(self):
         dialog = SettingsDialog(dict(DEFAULTS))
         self.assertEqual(dialog.tabs.count(), 7)
