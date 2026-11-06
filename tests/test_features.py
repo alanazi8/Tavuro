@@ -1,6 +1,7 @@
 """1.13: logins kept out of library.db, the TV guide grid, reminders, recently watched and parental control.
 Run: python -m unittest discover tests"""
 import base64
+import importlib.util
 import os
 import tempfile
 import sys
@@ -9,6 +10,8 @@ import unittest
 from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+if os.path.isdir(r"C:\Windows\Fonts"):  # headless Qt on Windows has no fonts of its own
+    os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from PySide6.QtCore import QObject, Qt, Signal  # noqa: E402
@@ -73,6 +76,10 @@ class MemoryKeyring:
         self.saved[(service, name)] = value
 
 
+HAVE_CRYPTOGRAPHY = importlib.util.find_spec("cryptography") is not None  # Linux and macOS only: Windows uses DPAPI
+
+
+@unittest.skipUnless(HAVE_CRYPTOGRAPHY, "cryptography is only installed on Linux and macOS")
 class KeyringBackend(unittest.TestCase):
     """Linux and macOS: AES-GCM under a key kept in the login keyring."""
 
@@ -109,7 +116,7 @@ class DataFolder(unittest.TestCase):
                 mock.patch.multiple(system, WINDOWS=platform == "win32", MACOS=platform == "darwin"):
             for path in existing:
                 (system.Path(home) / path).mkdir(parents=True)
-            return str(system.data_dir().relative_to(home))
+            return system.data_dir().relative_to(home).as_posix()  # "/" on Windows too
 
     def test_each_platform_has_its_usual_place(self):
         self.assertEqual(self.folder("linux", {}), ".local/share/StreamPilot")
