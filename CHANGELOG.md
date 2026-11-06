@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.16.1: smaller touches
+
+- **Fullscreen info can hide sooner.** Settings › Player › Hide fullscreen info adds Instantly when the mouse stops, After 1 second and After 2 seconds.
+  - **Instantly** still gives you 1.5 seconds to read after a channel change.
+  - The banner now always stays up while you're using it: dragging the seek or volume bar, with a menu open, or with the pointer on it.
+- **Help (F1)** is a wide, short window: shortcuts in cards with key caps, and a box to find one.
+- **Panel dividers** are visible: a line and a grip that light up under the mouse.
+
 ## 1.16.0: updates on your schedule, one part at a time
 
 - **Live TV channels, the TV guide, movies and series now update separately**, each on its own schedule. A slow connection never has to download everything at once.

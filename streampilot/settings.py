@@ -19,7 +19,7 @@ DEFAULTS = dict(
     update_live=DEFAULT_UPDATE_DAYS, update_guide=DEFAULT_UPDATE_DAYS, update_movie=DEFAULT_UPDATE_DAYS,
     update_series=DEFAULT_UPDATE_DAYS,
 )
-BANNER_SECS = [3, 5, 8, 12, 20]
+BANNER_SECS = [0, 1, 2, 3, 5, 8, 12, 20]  # 0: as soon as the mouse stops
 SUB_SCALES = [75, 90, 100, 115, 130, 150, 175, 200]
 SUB_OFFSETS = [-4, -2, 0, 3, 6, 10, 15, 20, 30]  # % of the picture height, up from the usual place
 SUB_BACKGROUNDS = [("None  (default)", "none"), ("Black box, white text", "black"), ("White box, black text", "white")]
@@ -233,7 +233,9 @@ class SettingsDialog(PrefsDialog):
         tabs.addTab(layout_page, "Layout")
 
         player, form = page()
-        combo(form, "Hide fullscreen info after", "banner_secs", [(f"{n} seconds", n) for n in BANNER_SECS])
+        combo(form, "Hide fullscreen info", "banner_secs",
+              [("Instantly when the mouse stops" if n == 0 else f"After {n} second{'s' * (n != 1)}"
+                + ("  (default)" if n == DEFAULTS["banner_secs"] else ""), n) for n in BANNER_SECS])
         self.clock = QCheckBox("Show date and time in fullscreen")
         self.clock.toggled.connect(lambda on: self._set("show_clock", on))
         form.addRow("", self.clock)

@@ -17,6 +17,10 @@ BANNER_ID, CLOCK_ID = 1, 2
 ACCENT = QColor("#3d8bfd")  # replaced by the window when the theme changes
 LIVE_RED = QColor("#e5312f")
 HIDE_AFTER_MS = 5000
+# "Hide instantly" (0): gone this soon after the mouse stops (not at once, which would flicker during tiny pauses),
+# but up long enough to read when a key or a channel change brought it up.
+MOUSE_GRACE_MS = 350
+READ_MS = 1500
 REF_WIDTH = 1920
 CLOCK_MIN_WIDTH = 1100  # OSD pixels; below this only the banner shows
 PAUSE, AUDIO, SUBS, EXIT, SEEK = "pause", "audio", "subs", "exit", "seek"
@@ -517,19 +521,19 @@ class Banner(QObject):
         self.hover = None
         self.hits = {}
         self._top = 0
+        self.keep_up = lambda: False  # the window says when not to hide yet: dragging, a menu open, pointer on it
         self._hide_timer = QTimer(self, singleShot=True, interval=HIDE_AFTER_MS, timeout=self.hide)
         self._tick = QTimer(self, interval=1000, timeout=self.render)
         video.osdResized.connect(self._repaint_if_visible)
         video.streamInfo.connect(self._repaint_if_visible)
         video.tracksChanged.connect(self._repaint_if_visible)
 
-    @property
-    def hide_after_ms(self):
-        return self._hide_timer.interval()
+    hide_after_ms = HIDE_AFTER_MS  # the viewer's setting; 0 = hide as soon as the mouse stops
 
-    @hide_after_ms.setter
-    def hide_after_ms(self, ms):
-        self._hide_timer.setInterval(int(ms))
+    def _delay(self, by_mouse):
+        if self.hide_after_ms:
+            return self.hide_after_ms
+        return MOUSE_GRACE_MS if by_mouse else READ_MS
 
     def set_enabled(self, on):
         self.enabled = on
@@ -540,21 +544,21 @@ class Banner(QObject):
         if not self.enabled:
             return
         self.visible = True
-        self._hide_timer.start(timeout or self._hide_timer.interval())
+        self._hide_timer.start(timeout or self._delay(by_mouse=False))
         self._tick.start()
         self.render()
 
     def poke(self):
         """Mouse movement: show if hidden, otherwise just keep it up."""
-        if self.visible:
-            self._hide_timer.start()
-        else:
+        if not self.visible:
             self.show()
+        self._hide_timer.start(self._delay(by_mouse=True))
 
     def hide(self):
         data = self.content() if self.visible else None
-        if data and data.get("paused"):
-            self._hide_timer.start()  # keep the controls up while a movie is paused
+        if data and (data.get("paused") or self.keep_up()):
+            # Up while paused, and while the viewer is using it: try again shortly.
+            self._hide_timer.start(max(MOUSE_GRACE_MS, min(self._delay(by_mouse=True), 1000)))
             return
         self.clear()
 

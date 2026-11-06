@@ -510,6 +510,9 @@ class VideoView(QWidget):
         self.unsetCursor()
         self._cursor_timer.start()
 
+    def cursor_hidden(self):
+        return self.cursor().shape() == Qt.BlankCursor
+
     def _hide_cursor(self):
         if not QGuiApplication.mouseButtons():  # never mid-drag
             self.setCursor(Qt.BlankCursor)

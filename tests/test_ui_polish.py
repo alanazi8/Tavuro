@@ -11,11 +11,11 @@ if os.path.isdir(r"C:\Windows\Fonts"):  # headless Qt on Windows has no fonts of
     os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from PySide6.QtCore import QSize  # noqa: E402
+from PySide6.QtCore import QObject, QSize, Signal  # noqa: E402
 from PySide6.QtGui import QStandardItemModel  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from streampilot import db, icons  # noqa: E402
+from streampilot import banner, db, icons  # noqa: E402
 from streampilot.settings import DEFAULTS, SettingsDialog  # noqa: E402
 from streampilot.ui import CARD_ROLE, HintListView, SourcesDialog, WelcomePage, idle_card  # noqa: E402
 from streampilot.vod import placeholder_pixmap  # noqa: E402
@@ -68,6 +68,69 @@ class EmptyStates(unittest.TestCase):
 
     def test_placeholder_poster(self):
         self.assertEqual(placeholder_pixmap(QSize(150, 225), "Up", db.MOVIE).size(), QSize(150, 225))
+
+
+class FakeVideo(QObject):
+    osdResized = Signal()
+    streamInfo = Signal(dict)
+    tracksChanged = Signal()
+    stream_info = {}
+
+    def osd_size(self):
+        return 10, 10  # too small to draw: the timing is what's tested
+
+    def remove_overlay(self, _id):
+        pass
+
+    def lift_subtitles(self, _fraction):
+        pass
+
+
+class BannerTiming(unittest.TestCase):
+    def banner(self, seconds, data=None):
+        b = banner.Banner(FakeVideo(), None, lambda: data if data is not None else {"live": True})
+        b.enabled = True
+        b.hide_after_ms = seconds * 1000
+        return b
+
+    def test_instant_hides_soon_after_the_mouse_stops(self):
+        b = self.banner(0)
+        b.poke()
+        self.assertTrue(b.visible)
+        self.assertEqual(b._hide_timer.interval(), banner.MOUSE_GRACE_MS)
+
+    def test_instant_still_leaves_time_to_read_after_a_channel_change(self):
+        b = self.banner(0)
+        b.show()
+        self.assertEqual(b._hide_timer.interval(), banner.READ_MS)
+
+    def test_a_set_delay_is_kept_for_mouse_and_keys(self):
+        b = self.banner(2)
+        b.show()
+        self.assertEqual(b._hide_timer.interval(), 2000)
+        b.poke()
+        self.assertEqual(b._hide_timer.interval(), 2000)
+
+    def test_not_hidden_while_in_use_or_paused(self):
+        b = self.banner(0)
+        b.show()
+        b.keep_up = lambda: True  # dragging, a menu open, or the pointer on the banner
+        b.hide()
+        self.assertTrue(b.visible)
+        b.keep_up = lambda: False
+        b.hide()
+        self.assertFalse(b.visible)
+        paused = self.banner(0, {"live": False, "paused": True})
+        paused.show()
+        paused.hide()
+        self.assertTrue(paused.visible)
+
+    def test_settings_offer_instant_and_short_delays(self):
+        dialog = SettingsDialog(dict(DEFAULTS))
+        box = dialog.combos["banner_secs"]
+        self.assertEqual([box.itemData(i) for i in range(4)], [0, 1, 2, 3])
+        self.assertIn("Instantly", box.itemText(0))
+        self.assertEqual(box.currentData(), 5)  # the default is unchanged
 
 
 class Dialogs(unittest.TestCase):

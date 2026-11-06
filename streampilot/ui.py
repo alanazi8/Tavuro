@@ -1099,6 +1099,7 @@ class MainWindow(QMainWindow):
         self._build_ui()
         self._build_shortcuts()
         self.banner = Banner(self.video, self.posters, self._banner_content, self)
+        self.banner.keep_up = self._banner_in_use
         self.fetcher = InfoFetcher(self)
         self._drag = None  # seek-bar fraction while the banner's bar is being dragged
         self._pressed = None  # banner button under the left button press (acts on release)
@@ -3597,6 +3598,13 @@ class MainWindow(QMainWindow):
         if self.fullscreen and self.playing and name not in LEAVE_KEYS + ("i", "ENTER", "F1", "MBTN_LEFT", "g", "w"):
             self.banner.show()
         return bool(action)
+
+    def _banner_in_use(self):
+        """Not the moment to hide the banner: a bar being dragged, a menu open, or the pointer on the banner (until
+        the pointer itself hides for being still)."""
+        if self._drag is not None or self._vol_drag or QApplication.activePopupWidget() is not None:
+            return True
+        return not self.video.cursor_hidden() and self.banner.covers(*self.video.mouse_pos())
 
     def _click_video(self):
         """Fullscreen: a click on the picture pauses or resumes at once; on the banner it only keeps it up."""
