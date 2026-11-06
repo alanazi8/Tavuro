@@ -19,7 +19,7 @@ LIVE_RED = QColor("#e5312f")
 HIDE_AFTER_MS = 5000
 # "Hide instantly" (0): gone this soon after the mouse stops (not at once, which would flicker during tiny pauses),
 # but up long enough to read when a key or a channel change brought it up.
-MOUSE_GRACE_MS = 350
+MOUSE_GRACE_MS = 500
 READ_MS = 1500
 REF_WIDTH = 1920
 CLOCK_MIN_WIDTH = 1100  # OSD pixels; below this only the banner shows
