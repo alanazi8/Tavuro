@@ -13,7 +13,7 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import (
     QAbstractItemView, QButtonGroup, QComboBox, QCompleter, QDialog, QDialogButtonBox, QFileDialog, QFormLayout,
     QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListView, QListWidget, QListWidgetItem, QMainWindow, QMenu,
-    QApplication, QMessageBox, QProgressBar, QProxyStyle, QPushButton, QSplitter, QSplitterHandle, QStackedWidget, QStyle,
+    QApplication, QMessageBox, QProgressBar, QProxyStyle, QPushButton, QToolButton, QSplitter, QSplitterHandle, QStackedWidget, QStyle,
     QStyledItemDelegate, QStyleFactory, QVBoxLayout, QWidget,
 )
 
@@ -28,7 +28,9 @@ from .search import SearchPage
 from .settings import SUB_KEYS, SettingsDialog, SubtitleDialog, load_prefs, save_prefs
 from .vod import EpisodeDelegate, InfoFetcher, PosterDelegate, Transport, VodDetail, needs_info
 
-AUTO_REFRESH_AGE = 12 * 3600
+UPDATE_CHECK_MS = 3600_000  # how often the update schedule is checked while the app runs
+PART_ICONS = {"live": "live", "guide": "guide", "movie": "movie", "series": "series"}
+PART_LABELS = {"live": "Live TV channels", "guide": "TV guide", "movie": "movies", "series": "series"}
 NOW_REFRESH_MS = 60_000
 RESUME_SAVE_TICKS = 20  # position ticks (500 ms each) between resume saves
 LIVE, EPISODE, CATCHUP = "live", "episode", db.CATCHUP
@@ -101,7 +103,9 @@ Click the search box for recent searches (✕ or Delete removes one)<br>
 Right-click a category to hide it, move it or put it in a folder; drag categories for a custom order<br>
 Folders sit at the top: click the arrow to open or close one, select it to see all its categories together<br>
 The tab in the middle of the list's right edge hides or shows the categories<br>
-Esc / Backspace in a series: back to the posters · F5 refresh playlists and guide · Ctrl+, settings<br><br>
+Esc / Backspace in a series: back to the posters · Ctrl+, settings<br>
+F5: update what's on show (channels, TV guide, movies or series) · Shift+F5: update everything · when updates
+happen by themselves: Settings › Updates<br><br>
 <b>Live TV</b><br>
 F / F11 / double-click video: fullscreen · Esc / Backspace / double-click / Exit fullscreen button: leave it<br>
 ↑ ↓ or PgUp PgDn (fullscreen): previous / next channel · ← → (fullscreen): volume<br>
@@ -626,20 +630,23 @@ class Importer(QThread):
     stage = Signal(int)   # a source's channels / movies / series were stored
     done = Signal(list)
 
-    def __init__(self, source_ids, keep_days, parent=None):
+    def __init__(self, jobs, keep_days, parent=None):
+        """jobs: {source id: {parts}} (db.PARTS)."""
         super().__init__(parent)
-        self.source_ids = list(source_ids)
+        self.jobs = {sid: set(parts) for sid, parts in jobs.items()}
         self.keep_days = keep_days
 
     def run(self):
         conn = db.connect()
         messages = []
         try:
-            for sid in self.source_ids:
+            for sid, parts in self.jobs.items():
+                if self.isInterruptionRequested():
+                    break
                 try:
                     messages.append(sources.refresh_source(
                         conn, sid, self.progress.emit, lambda sid=sid: self.stage.emit(sid), self.keep_days,
-                        self.isInterruptionRequested))
+                        self.isInterruptionRequested, parts))
                 except Exception as e:
                     messages.append(f"Refresh failed: {e}")
         finally:
@@ -926,6 +933,7 @@ class SourceCardDelegate(QStyledItemDelegate):
 
 
 class SourcesDialog(QDialog):
+    updateRequested = Signal(int)  # everything in this playlist, now
     added = Signal(int)
     edited = Signal(int, bool)  # source id, whether it needs loading again
     removed = Signal(int)
@@ -960,6 +968,10 @@ class SourcesDialog(QDialog):
         row.addStretch()
         self.edit_button = QPushButton("Edit…", clicked=self._edit)
         self.remove_button = QPushButton("Remove", clicked=self._remove)
+        self.update_now = QPushButton(GAP + "Update now", clicked=self._update_now)
+        self.update_now.setIcon(icons.icon("refresh", selected_color=None))
+        self.update_now.setToolTip("Download this playlist's channels, TV guide, movies and series again now")
+        row.addWidget(self.update_now)
         row.addWidget(self.edit_button)
         row.addWidget(self.remove_button)
         row.addWidget(QPushButton("Close", clicked=self.accept))
@@ -989,6 +1001,7 @@ class SourcesDialog(QDialog):
         has = self.list.count() > 0
         self.edit_button.setEnabled(has)
         self.remove_button.setEnabled(has)
+        self.update_now.setEnabled(has)
         self.empty.setVisible(not has)
 
     def _edit(self):
@@ -1011,6 +1024,12 @@ class SourcesDialog(QDialog):
             sid = self.lib.add_source(**form.values())
             self._reload()
             self.added.emit(sid)
+
+    def _update_now(self):
+        item = self.list.currentItem()
+        if item is not None:
+            self.updateRequested.emit(item.data(Qt.UserRole))
+            self.update_now.setText(GAP + "Updating…")
 
     def _remove(self):
         item = self.list.currentItem()
@@ -1066,7 +1085,7 @@ class MainWindow(QMainWindow):
         self.picked_programme = None  # the picked programme when the archive holds it
         self.fullscreen = False
         self.importer = None
-        self.queued_refresh = set()
+        self.queued_refresh = {}   # {source id: {parts}} asked for while an update was running
         self.digits = ""
         self._resume_ticks = 0
         self.searching = False      # the Search view is showing (self.tab stays the tab underneath)
@@ -1102,6 +1121,8 @@ class MainWindow(QMainWindow):
         self.seek_timer = QTimer(self, singleShot=True, interval=SEEK_DELAY_MS, timeout=self._seek_catchup)
         self.now_timer = QTimer(self, interval=NOW_REFRESH_MS, timeout=self._refresh_now)
         self.now_timer.start()
+        self.update_timer = QTimer(self, interval=UPDATE_CHECK_MS, timeout=self._auto_update)
+        self.update_timer.start()
         self.reminder_timer = QTimer(self, interval=REMINDER_CHECK_MS, timeout=self._check_reminders)
         self.reminder_timer.start()
         self.toast = ReminderToast(self)
@@ -1223,8 +1244,21 @@ class MainWindow(QMainWindow):
         playlists.setToolTip("Add, edit or remove playlists and provider accounts")
         self._icon_buttons.append((playlists, "playlists"))
         top.addWidget(playlists)
-        for name, tip, slot in (("refresh", "Refresh playlists and TV guide  (F5)", self.refresh_all),
-                                ("settings", "Settings  (Ctrl+,)", self.open_settings),
+        # Updates the view on show (one part of the playlist at a time, for slow lines); the arrow has the others.
+        self.update_button = QToolButton(objectName="IconButton", popupMode=QToolButton.MenuButtonPopup)
+        self.update_button.setAccessibleName("Update")
+        self.update_button.clicked.connect(lambda: self.refresh_part(self._current_part()))
+        menu = QMenu(self.update_button)
+        for part in db.PARTS:
+            menu.addAction(icons.icon(PART_ICONS[part]), f"Update {PART_LABELS[part]}",
+                           lambda p=part: self.refresh_part(p))
+        menu.addSeparator()
+        menu.addAction("Update everything  (Shift+F5)", self.refresh_all)
+        menu.addAction("Update settings…", lambda: self.open_settings("Updates"))
+        self.update_button.setMenu(menu)
+        self._icon_buttons.append((self.update_button, "refresh"))
+        top.addWidget(self.update_button)
+        for name, tip, slot in (("settings", "Settings  (Ctrl+,)", self.open_settings),
                                 ("help", "Shortcuts and help  (F1)", self.show_help)):
             button = QPushButton(objectName="IconButton", clicked=slot, toolTip=tip)
             button.setAccessibleName(tip.split("  ")[0])
@@ -1417,7 +1451,8 @@ class MainWindow(QMainWindow):
 
     def _build_shortcuts(self):
         QShortcut(QKeySequence("Ctrl+F"), self, activated=self._focus_search)
-        QShortcut(QKeySequence("F5"), self, activated=self.refresh_all)
+        QShortcut(QKeySequence("F5"), self, activated=lambda: self.refresh_part(self._current_part()))
+        QShortcut(QKeySequence("Shift+F5"), self, activated=self.refresh_all)
         QShortcut(QKeySequence("Ctrl+,"), self, activated=self.open_settings)
         for i, (key, _label) in enumerate(TABS, 1):
             QShortcut(QKeySequence(f"Ctrl+{i}"), self, activated=lambda k=key: (
@@ -1462,6 +1497,7 @@ class MainWindow(QMainWindow):
         return self.guide_view if self.live_view == GUIDE else self.channels_view
 
     def _check_tab_button(self):
+        self._update_refresh_tip()
         if self.searching:
             self.search_tab.setChecked(True)
         elif self.tab == LIVE and self.live_view == GUIDE:
@@ -1508,9 +1544,7 @@ class MainWindow(QMainWindow):
         if not self.lib.sources():
             self.open_sources()
             return
-        due = sources.sources_due(self.lib.conn, AUTO_REFRESH_AGE)
-        if due:
-            self.refresh(due)
+        self._auto_update(opening=True)
         last = self.settings.value("channel")
         if last and self.source_id is not None and self.prefs["play_last_channel"]:
             rows = self.model.rows if self.tab == LIVE else self.lib.channels(
@@ -1551,7 +1585,7 @@ class MainWindow(QMainWindow):
         if form.exec() == QDialog.Accepted:
             sid = self.lib.add_source(**form.values())
             self._reload_sources()
-            self.refresh([sid])
+            self.refresh({sid: set(db.PARTS)})  # a new playlist loads in full once
 
     def _on_source_changed(self):
         self.source_id = self.source_combo.currentData()
@@ -2269,17 +2303,49 @@ class MainWindow(QMainWindow):
             self._load_current()
 
     # Refresh
-    def refresh_all(self):
-        self.refresh([s["id"] for s in self.lib.sources()])
+    def _current_part(self):
+        """The part of the playlist the view on show comes from: what its update button updates."""
+        if self.tab == LIVE:
+            return db.GUIDE if self.live_view == GUIDE else "live"
+        return self.tab
 
-    def refresh(self, source_ids):
-        if self.importer and self.importer.isRunning():
-            self.queued_refresh.update(source_ids)
+    def _update_refresh_tip(self):
+        name = db.PART_NAMES[self._current_part()]
+        self.update_button.setToolTip(f"Update {name} now  (F5)\nThe arrow: other parts, everything (Shift+F5), "
+                                      "and when updates happen by themselves")
+
+    def _update_policies(self):
+        return {part: self.prefs[f"update_{part}"] for part in db.PARTS}
+
+    def _auto_update(self, opening=False):
+        """Whatever the schedule in Settings › Updates says is due."""
+        due = db.parts_due(self.lib.conn, self._update_policies(), opening)
+        if due:
+            self.refresh(due)
+
+    def refresh_part(self, part):
+        """Update one part (channels, guide, movies or series) of the playlist on show."""
+        if self.source_id is None:
+            self.open_sources()
             return
-        if not source_ids:
+        self.statusBar().showMessage(f"Updating {db.PART_NAMES[part]}…", 5000)
+        self.refresh({self.source_id: {part}})
+
+    def refresh_all(self):
+        """Everything, for every playlist."""
+        self.refresh({s["id"]: set(db.PARTS) for s in self.lib.sources()})
+
+    def refresh(self, jobs):
+        """jobs: {source id: {parts}}."""
+        jobs = {sid: set(parts) for sid, parts in jobs.items() if parts}
+        if not jobs:
+            return
+        if self.importer and self.importer.isRunning():
+            for sid, parts in jobs.items():
+                self.queued_refresh.setdefault(sid, set()).update(parts)
             return
         self.busy.show()
-        self.importer = Importer(source_ids, self.prefs["guide_past_days"], self)
+        self.importer = Importer(jobs, self.prefs["guide_past_days"], self)
         self.importer.progress.connect(lambda m: self.statusBar().showMessage(m))
         self.importer.stage.connect(self._on_import_stage)
         self.importer.done.connect(self._on_import_done)
@@ -2300,16 +2366,19 @@ class MainWindow(QMainWindow):
         self._reload_sources()
         if self.settings_dialog:
             self.settings_dialog.set_guide_info(self._guide_summary())
+            self.settings_dialog.set_update_times(self._update_times())
         if self.prefs["imdb"]:
             self.imdb_worker.request(download=False)  # match the refreshed movies and series
         if self.queued_refresh:
-            pending, self.queued_refresh = list(self.queued_refresh), set()
+            pending, self.queued_refresh = self.queued_refresh, {}
             self.refresh(pending)
 
     def open_sources(self):
         dialog = SourcesDialog(self.lib, self)
-        dialog.added.connect(lambda sid: (self._reload_sources(), self.refresh([sid])))
-        dialog.edited.connect(lambda sid, changed: (self._reload_sources(), changed and self.refresh([sid])))
+        everything = lambda sid: self.refresh({sid: set(db.PARTS)})
+        dialog.added.connect(lambda sid: (self._reload_sources(), everything(sid)))
+        dialog.edited.connect(lambda sid, changed: (self._reload_sources(), changed and everything(sid)))
+        dialog.updateRequested.connect(everything)
         dialog.removed.connect(self._on_source_removed)
         dialog.exec()
 
@@ -3763,10 +3832,14 @@ class MainWindow(QMainWindow):
         self.video.set_sub_offset(self.prefs["sub_offset"])
         self.video.set_sub_background(self.prefs["sub_bg"], self.prefs["sub_bg_opacity"])
 
-    def open_settings(self):
+    def open_settings(self, page=None):
         if self.fullscreen:
             self.set_fullscreen(False)
         dialog = SettingsDialog(self.prefs, self)
+        if isinstance(page, str):  # a button's clicked(bool) passes False
+            dialog.tabs.show_page(page)
+        dialog.updateNow.connect(lambda part: self.refresh_all() if part == "all" else self.refresh_part(part))
+        dialog.set_update_times(self._update_times())
         dialog.changed.connect(self.apply_prefs)
         dialog.clearGuide.connect(lambda: self._clear_guide(dialog))
         dialog.setPin.connect(lambda: (self.set_pin(), dialog.set_pin_state(bool(self._pin_hash()))))
@@ -3792,7 +3865,15 @@ class MainWindow(QMainWindow):
         dialog.set_guide_info("TV guide cleared. Downloading the current guide…")
         self.statusBar().showMessage("TV guide cleared. Downloading the current guide…")
         self._load_current()
-        self.refresh_all()
+        self.refresh({s["id"]: {db.GUIDE} for s in self.lib.sources()})
+
+    def _update_times(self):
+        """For Settings › Updates: when each part of the playlist on show was last updated."""
+        if self.source_id is None:
+            return {}
+        times = db.part_times(self.lib.conn, self.source_id)
+        return {part: datetime.fromtimestamp(t).strftime("%a %d %b, %H:%M") if t else "not yet"
+                for part, t in times.items()}
 
     def _default_splitter_sizes(self, layout):
         sizes = list(DEFAULT_SPLITS[layout])

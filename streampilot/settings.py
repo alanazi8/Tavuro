@@ -9,12 +9,15 @@ from PySide6.QtWidgets import (
 
 from . import icons
 from .common import ACCENTS, DENSITIES, POSTER_SIZES, THEME, TEXT_SIZES, THEMES
-from .db import DEFAULT_PAST_DAYS, GUIDE_PAST_DAYS
+from .db import DEFAULT_PAST_DAYS, DEFAULT_UPDATE_DAYS, GUIDE_PAST_DAYS, PART_NAMES, PARTS, UPDATE_CHOICES
 
 DEFAULTS = dict(
     theme="dark", accent="blue", text_size=100, poster="medium", density="comfortable", player_side="right",
     banner_secs=5, show_clock=True, autoplay_next=True, audio_lang="", subs_lang="", sub_scale=100, sub_offset=0, sub_bg="none", sub_bg_opacity=75, imdb=True,
     decoder="hardware", guide_past_days=DEFAULT_PAST_DAYS, autoplay_catchup=True, play_last_channel=True,
+    # Settings › Updates: each part on its own schedule (UPDATE_CHOICES), so a slow line isn't asked for everything
+    update_live=DEFAULT_UPDATE_DAYS, update_guide=DEFAULT_UPDATE_DAYS, update_movie=DEFAULT_UPDATE_DAYS,
+    update_series=DEFAULT_UPDATE_DAYS,
 )
 BANNER_SECS = [3, 5, 8, 12, 20]
 SUB_SCALES = [75, 90, 100, 115, 130, 150, 175, 200]
@@ -64,8 +67,9 @@ def _swatch(color):
     return QIcon(pixmap)
 
 
-PAGE_ICONS = {"Appearance": "all", "Layout": "guide", "Player": "play", "TV guide": "recent", "Ratings": "star",
-              "Parental control": "lock"}
+PAGE_ICONS = {"Appearance": "all", "Layout": "guide", "Player": "play", "Updates": "refresh", "TV guide": "recent",
+              "Ratings": "star", "Parental control": "lock"}
+PART_ICONS = {"live": "live", "guide": "guide", "movie": "movie", "series": "series"}
 
 
 class SideTabs(QWidget):
@@ -102,6 +106,11 @@ class SideTabs(QWidget):
 
     def count(self):
         return self.nav.count()
+
+    def show_page(self, label):
+        for i in range(self.nav.count()):
+            if self.nav.item(i).text() == label:
+                self.nav.setCurrentRow(i)
 
 
 def page():
@@ -197,6 +206,7 @@ class SubtitleDialog(PrefsDialog):
 class SettingsDialog(PrefsDialog):
 
     clearGuide = Signal()
+    updateNow = Signal(str)   # a part (db.PARTS), or "all"
     setPin = Signal()
     removePin = Signal()
 
@@ -253,6 +263,32 @@ class SettingsDialog(PrefsDialog):
                       "Playback info shows which one is in use.", objectName="Dim", wordWrap=True)
         form.addRow(note)
         tabs.addTab(player, "Player")
+
+        updates, form = page()
+        self.update_times = {}
+        intro = QLabel("Each part of your playlists updates on its own, so a slow connection never has to download "
+                       "everything at once. Choose how often each one updates by itself, or update it now.",
+                       objectName="Dim", wordWrap=True)
+        form.addRow(intro)
+        for part in PARTS:
+            combo(form, PART_NAMES[part], f"update_{part}", UPDATE_CHOICES)
+            row = QHBoxLayout()
+            when = self.update_times[part] = QLabel(objectName="Dim")
+            now = QPushButton("  Update now", clicked=lambda _=False, p=part: self.updateNow.emit(p))
+            now.setIcon(icons.icon(PART_ICONS[part], selected_color=None))
+            row.addWidget(when, 1)
+            row.addWidget(now)
+            form.addRow("", row)
+        everything = QPushButton("  Update everything now", clicked=lambda: self.updateNow.emit("all"))
+        everything.setIcon(icons.icon("refresh", selected_color=None))
+        form.addRow(everything)
+        note = QLabel("\"Every time the app opens\" updates that part at each start. \"Never\" leaves it to you: "
+                      "the update button in the top bar (F5) updates what's on show, and its arrow has the other "
+                      "parts and Update everything (Shift+F5). A new playlist always loads in full once.\n\n"
+                      "For M3U playlists, channels, movies and series come in one file, so updating any of them "
+                      "updates all three.", objectName="Dim", wordWrap=True)
+        form.addRow(note)
+        tabs.addTab(updates, "Updates")
 
         guide, form = page()
         combo(form, "Keep past programmes", "guide_past_days",
@@ -316,6 +352,11 @@ class SettingsDialog(PrefsDialog):
         self.pin_state.setText("A PIN is set." if has_pin else "No PIN is set: nothing is locked.")
         self.pin_button.setText("Change PIN…" if has_pin else "Set PIN…")
         self.remove_pin_button.setEnabled(has_pin)
+
+    def set_update_times(self, times):
+        """{part: "Thu 05 Nov, 07:43" or "not yet"} for the playlist on show."""
+        for part, label in self.update_times.items():
+            label.setText(f"Last updated: {times.get(part, '–')}")
 
     def set_guide_info(self, text):
         self.guide_info.setText(text)

@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.16.0: updates on your schedule, one part at a time
+
+- **Live TV channels, the TV guide, movies and series now update separately**, each on its own schedule. A slow connection never has to download everything at once.
+- **Settings › Updates** has a schedule for each part: every time the app opens, every day (the default), every 2 to 7 days, or never (manual only). Each part shows when it was last updated and has an Update now button. There's also Update everything now.
+- **The top-bar update button (F5)** updates the part you're looking at. Its arrow menu has the other parts and Update everything (Shift+F5).
+- **Playlists › Update now** updates everything in the selected playlist.
+- The schedule is checked every hour while the app runs. Before, everything updated together every 12 hours, and only when the app started.
+- M3U playlists remember the TV-guide address they give, so the guide can update without downloading the playlist again.
+
 ## 1.15.0: license, safer downloads, Linux
 
 - **License**: StreamPilot is now GPL-3.0-or-later (`LICENSE`), with `THIRD-PARTY-NOTICES.md` for mpv, FFmpeg, Qt and the rest. Both, and the name of the libmpv build, ship next to the app. Help shows the license.

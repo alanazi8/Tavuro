@@ -23,7 +23,17 @@ Download the zip from the [Releases](../../releases) page, unzip it anywhere and
 
 ## Getting started
 
-On first launch a welcome page offers **Add Xtream Codes account** (server, username and password from your provider) and **Add M3U playlist** (a URL or a file). Later, **Playlists** in the top bar lists each playlist as a card with its type, channel, movie and series counts, when it was last updated and, for Xtream accounts, the expiry date and connections in use (amber when expiry is near). To change one, select it there and press **Edit…** (or double-click it): the form shows what's saved, with **Show** to check the password. Changing the address, login, guide or user agent loads the playlist again; a new name alone doesn't. The channel list and guide download in the background. After that, the app refreshes them automatically every 12 hours, or whenever you press **F5**.
+On first launch a welcome page offers **Add Xtream Codes account** (server, username and password from your provider) and **Add M3U playlist** (a URL or a file). Later, **Playlists** in the top bar lists each playlist as a card with its type, channel, movie and series counts, when it was last updated and, for Xtream accounts, the expiry date and connections in use (amber when expiry is near). To change one, select it there and press **Edit…** (or double-click it): the form shows what's saved, with **Show** to check the password. Changing the address, login, guide or user agent loads the playlist again; a new name alone doesn't. A new playlist loads in full once, in the background. After that, see **Updates** below.
+
+### Updates
+
+A playlist has four parts that update separately: **Live TV channels**, the **TV guide**, **Movies** and **Series**. On a slow connection you never have to download everything at once.
+
+- **The update button** (the circular arrow in the top bar, or **F5**) updates the part you're looking at: the channels on Live TV, the guide on TV Guide, and the movies or series on those tabs. Its arrow lists the other parts and **Update everything** (**Shift+F5**).
+- **Settings › Updates** sets how often each part updates by itself: every time the app opens, every day (the default), every 2 to 7 days, or **never** (manual updates only). It shows when each part was last updated, with an **Update now** button for each and **Update everything now**.
+- **Playlists › Update now** updates everything in the selected playlist.
+
+While the app is open, the schedule is checked every hour. M3U playlists keep channels, movies and series in one file, so updating any of those three updates all of them. The guide updates on its own either way.
 
 ## Using StreamPilot
 
@@ -45,7 +55,7 @@ When a reminded programme is about to start, a small window appears in the corne
 
 **Xtream accounts** show their expiry date and connections in use in **Playlists**, and the status bar warns a week before an account expires.
 
-**Movies** and **Series** tabs sit next to Live TV. For Xtream accounts they come from `get_vod_streams` / `get_series` and sync in the background with the channel list. Episodes (`get_series_info`) and movie details (`get_vod_info`) load the first time you open them and are cached. For M3U playlists, entries tagged `tvg-type="movie"`/`"series"`, or with `/movie/` / `/series/` URLs or video-file URLs, go to the same tabs. Movies and episodes remember where you stopped.
+**Movies** and **Series** tabs sit next to Live TV. For Xtream accounts they come from `get_vod_streams` / `get_series`, each updating on its own schedule (see Updates). Episodes (`get_series_info`) and movie details (`get_vod_info`) load the first time you open them and are cached. For M3U playlists, entries tagged `tvg-type="movie"`/`"series"`, or with `/movie/` / `/series/` URLs or video-file URLs, go to the same tabs. Movies and episodes remember where you stopped.
 
 If a provider call fails, the real error (for example `get_vod_streams: HTTP 500 Internal Server Error`) is shown in the status bar.
 
@@ -112,7 +122,8 @@ Search ignores case, accents and invisible marks, and treats Arabic letter varia
 | + − or mouse wheel | Volume |
 | Ctrl+D | Toggle favorite |
 | Ctrl+F | Search channels, the TV guide, catch-up, movies and series (Esc goes back) |
-| F5 | Refresh playlists and guide |
+| F5 | Update what's on show: channels, TV guide, movies or series |
+| Shift+F5 | Update everything |
 | F1 | Shortcuts and help |
 | Ctrl+, | Settings |
 

@@ -121,6 +121,11 @@ QPushButton#Tab:checked {{ background: {c['hover2']}; color: {c['text']}; }}
 QPushButton#IconButton {{ background: transparent; border: 1px solid transparent; border-radius: 8px;
     padding: {self.px(6)}px; }}
 QPushButton#IconButton:hover {{ background: {c['hover2']}; border-color: {c['border']}; }}
+QToolButton#IconButton {{ background: transparent; border: 1px solid transparent; border-radius: 8px;
+    padding: {self.px(6)}px; padding-right: {self.px(18)}px; }}
+QToolButton#IconButton:hover {{ background: {c['hover2']}; border-color: {c['border']}; }}
+QToolButton#IconButton::menu-button {{ border: none; width: {self.px(16)}px; }}
+QToolButton#IconButton::menu-arrow {{ width: {self.px(8)}px; height: {self.px(8)}px; }}
 QProgressBar#Busy {{ background: {c['hover']}; border: none; border-radius: 2px; }}
 QProgressBar#Busy::chunk {{ background: {c['accent']}; border-radius: 2px; }}
 QPushButton#Primary {{ background: {c['accent']}; border-color: {c['accent']}; color: {on_accent}; font-weight: 600;

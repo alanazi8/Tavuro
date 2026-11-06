@@ -71,9 +71,9 @@ class EmptyStates(unittest.TestCase):
 class Dialogs(unittest.TestCase):
     def test_settings_pages_are_all_reachable(self):
         dialog = SettingsDialog(dict(DEFAULTS))
-        self.assertEqual(dialog.tabs.count(), 6)
-        dialog.tabs.nav.setCurrentRow(5)
-        self.assertEqual(dialog.tabs.pages.currentIndex(), 5)
+        self.assertEqual(dialog.tabs.count(), 7)
+        dialog.tabs.show_page("Parental control")
+        self.assertEqual(dialog.tabs.pages.currentIndex(), 6)
 
     def test_playlist_cards(self):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder, \

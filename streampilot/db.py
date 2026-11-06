@@ -172,6 +172,12 @@ CREATE TABLE IF NOT EXISTS reminders(  -- programmes the viewer asked to be remi
     channel TEXT NOT NULL,           -- channel name: ids change with every refresh
     PRIMARY KEY(source_id, epg_key, start)
 );
+CREATE TABLE IF NOT EXISTS source_state(  -- per playlist: when each part was last updated, and the like
+    source_id INTEGER NOT NULL,
+    key TEXT NOT NULL,
+    value TEXT NOT NULL,
+    PRIMARY KEY(source_id, key)
+);
 CREATE TABLE IF NOT EXISTS imdb(     -- IMDb rating matched to a movie or series by imdb.py
     source_id INTEGER NOT NULL,
     kind TEXT NOT NULL,
@@ -222,6 +228,17 @@ REMINDER_LEAD = 60     # seconds before the start a reminder goes off
 REMINDER_GRACE = 600   # a reminder missed while the app was closed still shows this long after the start
 SECRET_FIELDS = ("url", "username", "password", "epg_url")  # encrypted at rest (vault)
 SCHEMA_VERSION = 13
+# The parts of a playlist that update on their own, each on its own schedule (Settings › Updates).
+GUIDE = "guide"
+PARTS = ("live", GUIDE, "movie", "series")   # "live" and "movie" / "series" match LIVE, MOVIE and SERIES below
+PART_NAMES = {"live": "Live TV channels", GUIDE: "TV guide", "movie": "Movies", "series": "Series"}
+UPDATE_ON_OPEN, UPDATE_NEVER = 0, -1   # otherwise a number of days
+UPDATE_CHOICES = [("Every time the app opens", UPDATE_ON_OPEN), ("Every day", 1)] + [
+    (f"Every {n} days", n) for n in range(2, 8)] + [("Never (update manually)", UPDATE_NEVER)]
+DEFAULT_UPDATE_DAYS = 1
+UPDATE_SLACK = 600  # seconds: "every day" shouldn't skip a day because yesterday's update finished a little later
+STATE_TABLE = ("CREATE TABLE IF NOT EXISTS source_state(source_id INTEGER NOT NULL, key TEXT NOT NULL,"
+               " value TEXT NOT NULL, PRIMARY KEY(source_id, key))")
 CONTINUE = "__continue__"
 FOLDER = "__folder__:"  # + folder name: a category-list key for one of the viewer's folders
 
@@ -464,6 +481,57 @@ def connect() -> sqlite3.Connection:
     return conn
 
 
+def get_state(conn, source_id, key, default=""):
+    conn.execute(STATE_TABLE)
+    row = conn.execute("SELECT value FROM source_state WHERE source_id=? AND key=?", (source_id, key)).fetchone()
+    return row[0] if row else default
+
+
+def set_state(conn, source_id, key, value):
+    with conn:
+        conn.execute(STATE_TABLE)
+        conn.execute("INSERT OR REPLACE INTO source_state(source_id, key, value) VALUES(?,?,?)",
+                     (source_id, key, str(value)))
+
+
+def mark_updated(conn, source_id, part, when=None):
+    set_state(conn, source_id, f"updated:{part}", int(time.time() if when is None else when))
+
+
+def part_times(conn, source_id):
+    """{part: when it was last updated (epoch, 0 = never)}. Libraries from before 1.16 kept only the channel list's
+    and the guide's times, which stand in until each part has its own."""
+    row = conn.execute("SELECT * FROM sources WHERE id=?", (source_id,)).fetchone()
+    keys = row.keys() if row is not None else []
+    old = {"live": row["updated_at"] if "updated_at" in keys else 0,
+           GUIDE: row["epg_updated_at"] if "epg_updated_at" in keys else 0}
+    old["movie"] = old["series"] = old["live"]
+    return {part: int(get_state(conn, source_id, f"updated:{part}", old[part]) or 0) for part in PARTS}
+
+
+def parts_due(conn, policies, opening, now=None):
+    """{source id: {parts to update}} by the viewer's schedule. policies: {part: UPDATE_ON_OPEN, a number of days, or
+    UPDATE_NEVER}; opening: the app is starting (UPDATE_ON_OPEN parts are due then, and only then). A part never
+    loaded is due unless it's set to never, and so is a guide whose filling in of past programmes was cut short."""
+    now = time.time() if now is None else now
+    due = {}
+    for source in conn.execute("SELECT id, history_from FROM sources").fetchall():
+        times = part_times(conn, source["id"])
+        for part in PARTS:
+            policy = policies.get(part, DEFAULT_UPDATE_DAYS)
+            if policy == UPDATE_NEVER:
+                continue
+            if not times[part] or (part == GUIDE and source["history_from"]):
+                hit = True
+            elif policy == UPDATE_ON_OPEN:
+                hit = opening
+            else:
+                hit = now - times[part] >= policy * 86400 - UPDATE_SLACK
+            if hit:
+                due.setdefault(source["id"], set()).add(part)
+    return due
+
+
 def decrypted(row):
     """A sources row as a dict with its address and login readable."""
     if row is None:
@@ -551,7 +619,7 @@ class Library:
         with self.conn:
             for table in ("channels", "programmes", "epg_titles", "favorites", "vod", "episodes", "vod_favorites",
                           "resume", "continue_hidden", "group_prefs", "imdb", "folders", "folder_groups", "recent",
-                          "reminders"):
+                          "reminders", "source_state"):
                 self.conn.execute(f"DELETE FROM {table} WHERE source_id=?", (source_id,))
             self.conn.execute("DELETE FROM sources WHERE id=?", (source_id,))
 

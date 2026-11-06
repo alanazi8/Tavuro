@@ -98,6 +98,8 @@ class PlaylistGuideAddress(unittest.TestCase):
         conn.execute("CREATE TABLE sources(id, name, kind, url, user_agent, epg_url, history_at, history_from,"
                      " epg_updated_at)")
         conn.execute("INSERT INTO sources VALUES(1, 'x', 'm3u', 'http://a/p.m3u', '', ?, 0, '', 0)", (own_epg,))
+        conn.execute("CREATE TABLE channels(source_id, name)")  # store_channels is mocked: the guide needs one
+        conn.execute("INSERT INTO channels VALUES(1, 'One')")
         entries = [{"name": "One", "grp": "G", "logo": "", "tvg_id": "", "type": "", "url": "http://a/1"}]
         fetched = []
 

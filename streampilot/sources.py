@@ -20,7 +20,8 @@ from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
 from . import APP_NAME, APP_VERSION
-from .db import DEFAULT_PAST_DAYS, MOVIE, SERIES, load_source, purge_guide, search_key
+from .db import (DEFAULT_PAST_DAYS, GUIDE, MOVIE, PARTS, SERIES, get_state, load_source, mark_updated, purge_guide,
+                 search_key, set_state)
 
 DEFAULT_UA = f"{APP_NAME}/{APP_VERSION}"
 EPG_KEEP_FUTURE = 4 * 86400
@@ -449,8 +450,13 @@ def fetch_xtream(src, progress, account=None):
         }
         for s in streams
     ]
-    q = urllib.parse.urlencode({"username": x.user, "password": x.password})
-    return channels, f"{x.base}/xmltv.php?{q}", clock
+    return channels, xtream_epg_url(src), clock
+
+
+def xtream_epg_url(src):
+    """An Xtream account's own XMLTV guide."""
+    x = Xtream(src)
+    return f"{x.base}/xmltv.php?" + urllib.parse.urlencode({"username": x.user, "password": x.password})
 
 
 def link_xtream_channels(src, channels):
@@ -803,36 +809,46 @@ def store_m3u_episodes(conn, source_id, episodes):
         )
 
 
-def refresh_source(conn, source_id, progress, changed=lambda: None, keep_days=DEFAULT_PAST_DAYS, stopped=lambda: False):
-    """Reload channels, movies, series and the EPG for one source. Returns a short status message.
+def refresh_source(conn, source_id, progress, changed=lambda: None, keep_days=DEFAULT_PAST_DAYS, stopped=lambda: False,
+                   parts=PARTS):
+    """Update some or all of one playlist: "live" (channels), "guide", "movie", "series" (db.PARTS). Each part is
+    fetched on its own, so a slow line can take one at a time. Returns a short status message.
 
+    An M3U playlist is one file holding channels, movies and series alike, so updating any of those loads all three.
     `changed` is called after each stage is stored so the UI can show it right away.
     """
     src = load_source(conn, source_id)
     if src is None:
         return "source removed"
-    name = src["name"]
-    progress(f"{name}: loading playlist")
-    parts, failures = [], []
+    name, parts = src["name"], set(parts)
+    lines, failures = [], []
     missed_days = not src["history_at"] or src["history_from"] or time.time() - src["epg_updated_at"] > GAP_AGE
     if src["kind"] == "xtream":
-        account = {}
-        channels, auto_epg, clock = fetch_xtream(src, progress, account)
-        store_channels(conn, source_id, channels)
-        store_clock(conn, source_id, clock)
-        with conn:
-            conn.execute("UPDATE sources SET account=? WHERE id=?", (json.dumps(account), source_id))
-        parts.append(f"{len(channels):,} channels")
-        changed()
+        auto_epg = xtream_epg_url(src)
+        if "live" in parts:
+            progress(f"{name}: loading channels")
+            account = {}
+            channels, _epg, clock = fetch_xtream(src, progress, account)
+            store_channels(conn, source_id, channels)
+            store_clock(conn, source_id, clock)
+            with conn:
+                conn.execute("UPDATE sources SET account=? WHERE id=?", (json.dumps(account), source_id))
+            mark_updated(conn, source_id, "live")
+            lines.append(f"{len(channels):,} channels")
+            changed()
         for label, kind, fetch in (("movies", MOVIE, fetch_xtream_movies), ("series", SERIES, fetch_xtream_series)):
+            if kind not in parts or stopped():
+                continue
             try:
                 items = fetch(src, progress)
                 store_vod(conn, source_id, kind, items)
-                parts.append(f"{len(items):,} {label}")
+                mark_updated(conn, source_id, kind)
+                lines.append(f"{len(items):,} {label}")
                 changed()
             except Exception as e:  # a VOD failure must not lose live TV
                 failures.append(f"{label} failed: {e}")
-    else:
+    elif parts & {"live", MOVIE, SERIES}:
+        progress(f"{name}: loading playlist")
         tmp = download(src["url"], src["user_agent"], progress, name, stopped)
         try:
             entries, auto_epg = parse_m3u(tmp)
@@ -846,39 +862,43 @@ def refresh_source(conn, source_id, progress, changed=lambda: None, keep_days=DE
         store_vod(conn, source_id, MOVIE, movies)
         store_vod(conn, source_id, SERIES, series)
         store_m3u_episodes(conn, source_id, episodes)
-        parts.append(f"{len(channels):,} channels")
+        set_state(conn, source_id, "auto_epg", auto_epg)
+        for part in ("live", MOVIE, SERIES):
+            mark_updated(conn, source_id, part)
+        lines.append(f"{len(channels):,} channels")
         if movies:
-            parts.append(f"{len(movies):,} movies")
+            lines.append(f"{len(movies):,} movies")
         if series:
-            parts.append(f"{len(series):,} series")
+            lines.append(f"{len(series):,} series")
         changed()
+    else:
+        auto_epg = get_state(conn, source_id, "auto_epg")  # named by the playlist when it was last loaded
 
-    # The viewer's own guide address may be a file; one named by a playlist must be a web address.
-    epg_url = src["epg_url"] or (auto_epg if auto_epg.lower().startswith(WEB_SCHEMES) else "")
-    if epg_url and channels:
-        try:
-            progress(f"{name}: loading TV guide")
-            tmp = download(epg_url, src["user_agent"], progress, f"{name} guide", stopped)
+    if GUIDE in parts and not stopped():
+        has_channels = conn.execute("SELECT 1 FROM channels WHERE source_id=? LIMIT 1", (source_id,)).fetchone()
+        # The viewer's own guide address may be a file; one named by a playlist must be a web address.
+        epg_url = src["epg_url"] or (auto_epg if auto_epg.lower().startswith(WEB_SCHEMES) else "")
+        if not epg_url:
+            if parts == {GUIDE}:
+                failures.append("no TV guide address: add one in Playlists › Edit…")
+        elif has_channels:
             try:
-                count = import_xmltv(conn, source_id, tmp, progress, f"{name} guide", keep_days)
-            finally:
-                os.remove(tmp)
-            parts.append(f"{count:,} programmes")
-        except Exception as e:  # guide failure must not lose the channel list
-            failures.append(f"guide failed: {e}")
-    if src["kind"] == "xtream" and missed_days and channels and not stopped():
-        changed()  # this can take minutes: show the new guide first
-        try:
-            added = fill_gaps(conn, load_source(conn, source_id),
-                              progress, keep_days, stopped)
-            if added:
-                parts.append(f"{added:,} past programmes filled in")
-        except Exception as e:  # the guide itself is already in; the next refresh can try again
-            failures.append(f"filling in past programmes failed: {e}")
-    return f"{name}: " + ", ".join(parts) + "".join(f"  ·  {f}" for f in failures)
-
-
-def sources_due(conn, max_age):
-    """Sources to refresh: out of date, or with filling in past programmes left unfinished."""
-    cutoff = int(time.time()) - max_age
-    return [r["id"] for r in conn.execute("SELECT id FROM sources WHERE updated_at<? OR history_from<>''", (cutoff,))]
+                progress(f"{name}: loading TV guide")
+                tmp = download(epg_url, src["user_agent"], progress, f"{name} guide", stopped)
+                try:
+                    count = import_xmltv(conn, source_id, tmp, progress, f"{name} guide", keep_days)
+                finally:
+                    os.remove(tmp)
+                mark_updated(conn, source_id, GUIDE)
+                lines.append(f"{count:,} programmes")
+            except Exception as e:  # guide failure must not lose the channel list
+                failures.append(f"guide failed: {e}")
+        if src["kind"] == "xtream" and missed_days and has_channels and not stopped():
+            changed()  # this can take minutes: show the new guide first
+            try:
+                added = fill_gaps(conn, load_source(conn, source_id), progress, keep_days, stopped)
+                if added:
+                    lines.append(f"{added:,} past programmes filled in")
+            except Exception as e:  # the guide itself is already in; the next refresh can try again
+                failures.append(f"filling in past programmes failed: {e}")
+    return f"{name}: " + (", ".join(lines) or "nothing new") + "".join(f"  ·  {f}" for f in failures)
