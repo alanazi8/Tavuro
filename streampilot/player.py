@@ -6,37 +6,19 @@ episodes (VOD) end normally at EOF and reconnect from the last position.
 """
 import ctypes
 import os
+import queue
 import re
+import threading
 import time
 from functools import partial
 
 import mpv
-from PySide6.QtCore import QLocale, QPointF, Qt, QTimer, Signal
+from PySide6.QtCore import QCoreApplication, QEventLoop, QLocale, QPointF, Qt, QTimer, Signal
 from PySide6.QtGui import QCursor, QGuiApplication, QImage
 from PySide6.QtWidgets import QWidget
 
 from .banner import VOLUME_MAX
 from .system import MACOS, MPV_FONT, MPV_GPU_API, MPV_VO
-
-# How the picture reaches the screen. Windows and Linux hand mpv a native window to draw into (wid). On macOS
-# libmpv can't draw into another app's window (creating the player with wid never returns), so there mpv renders
-# each frame through its render API into a Qt OpenGL widget instead.
-if MACOS:
-    from PySide6.QtOpenGLWidgets import QOpenGLWidget as _Surface
-else:
-    _Surface = QWidget
-_GL_LIB = None
-
-
-def _gl_proc_address(_ctx, name):
-    """OpenGL function addresses for mpv's renderer, from macOS's OpenGL framework."""
-    global _GL_LIB
-    if _GL_LIB is None:
-        _GL_LIB = ctypes.CDLL("/System/Library/Frameworks/OpenGL.framework/OpenGL")
-    try:
-        return ctypes.cast(getattr(_GL_LIB, name.decode()), ctypes.c_void_p).value
-    except AttributeError:
-        return None
 
 STREAM_SCHEMES = ("http://", "https://")  # anything else from a playlist never reaches mpv
 ALLOWED_PROTOCOLS = "protocol_whitelist=[http,https,tcp,tls,crypto,data]"
@@ -159,9 +141,82 @@ def track_label(track):
 # What the subtitle background changes (put back to mpv's own values for "no background").
 SUB_STYLE_KEYS = ("sub-border-style", "sub-outline-color", "sub-outline-size", "sub-shadow-offset", "sub-color")
 SUB_BOX_PADDING = 8  # in mpv's subtitle units (scaled with the picture)
+# mpv's own subtitle look with MPV_OPTIONS, for when its current values haven't been reported yet (macOS)
+SUB_STYLE_DEFAULTS = {"sub-border-style": "outline-and-shadow", "sub-outline-color": "#000000",
+                      "sub-outline-size": 2.5, "sub-shadow-offset": 0, "sub-color": "#FFFFFF"}
 
 
-class VideoView(_Surface):
+class _MacMpv:
+    """macOS: libmpv on a thread of its own, so the GUI thread never waits for it.
+
+    On macOS mpv's video output (its Vulkan view embedded with wid, which handles HDR and Dolby Vision the way
+    Windows does) has to run steps on the application's main thread, for example when a video starts. A main thread
+    sitting in a libmpv call at that moment waits for ever (the app hangs). So every call is handed to a worker
+    thread and returns at once, and what VideoView reads is the latest value mpv reported (observed properties).
+    Calls keep their order; one that fails (nothing loaded yet, ...) is dropped, as VideoView ignores those anyway."""
+    CACHED = ("pause", "volume", "mute", "time-pos", "duration", "osd-dimensions", "demuxer-cache-state",
+              "demuxer-cache-duration", "video-params", "audio-params", "container-fps", "estimated-vf-fps",
+              "hwdec-current", "video-format", *SUB_STYLE_KEYS)
+
+    def __init__(self, register, **options):
+        self._calls = queue.Queue()
+        self._values = {}
+        self._thread = threading.Thread(target=self._run, args=(register, options), name="mpv-macos", daemon=True)
+        self._thread.start()
+
+    def _run(self, register, options):
+        player = mpv.MPV(**options)
+        for name in self.CACHED:
+            player.observe_property(name, self._observed)
+        register(player)  # key bindings, event callbacks, observed properties: VideoView's own
+        while (call := self._calls.get()) is not None:
+            try:
+                call(player)
+            except Exception:
+                pass
+        player.terminate()
+
+    def _observed(self, name, value):
+        self._values[name] = value
+
+    # What VideoView uses of mpv.MPV
+    def command(self, *args):
+        self._calls.put(lambda p: p.command(*args))
+
+    def loadfile(self, url, **options):
+        self._calls.put(lambda p: p.loadfile(url, **options))
+
+    def seek(self, *args):
+        self._calls.put(lambda p: p.seek(*args))
+
+    def __getitem__(self, name):
+        return self._values.get(name)
+
+    def __setitem__(self, name, value):
+        self._values[name] = value  # read back at once (toggle_pause), before mpv confirms it
+        self._calls.put(lambda p: p.__setitem__(name, value))
+
+    def __getattr__(self, attr):  # time_pos, duration, ...: the latest value mpv reported
+        if attr.startswith("_"):
+            raise AttributeError(attr)
+        return self._values.get(attr.replace("_", "-"))
+
+    def __setattr__(self, attr, value):
+        if attr.startswith("_"):
+            object.__setattr__(self, attr, value)
+        else:
+            self[attr.replace("_", "-")] = value
+
+    def terminate(self):
+        """Stop mpv, keeping the main thread's events running: closing its video output needs them too."""
+        self._calls.put(None)
+        deadline = time.monotonic() + 5
+        while self._thread.is_alive() and time.monotonic() < deadline:
+            QCoreApplication.processEvents(QEventLoop.AllEvents, 50)
+            self._thread.join(0.02)
+
+
+class VideoView(QWidget):
     keyPressed = Signal(str)
     status = Signal(str)
     finished = Signal()                 # a movie/episode reached its end
@@ -179,13 +234,11 @@ class VideoView(_Surface):
     _params = Signal()
     _tracks = Signal(object)
     _volume = Signal()
-    _frame = Signal()                   # macOS: mpv has a new frame to draw
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        if not MACOS:
-            self.setAttribute(Qt.WA_DontCreateNativeAncestors)
-            self.setAttribute(Qt.WA_NativeWindow)
+        self.setAttribute(Qt.WA_DontCreateNativeAncestors)
+        self.setAttribute(Qt.WA_NativeWindow)
         self.setAttribute(Qt.WA_OpaquePaintEvent)
         self.setStyleSheet("background: #000;")
         self.setMinimumSize(320, 180)
@@ -221,20 +274,6 @@ class VideoView(_Surface):
         self._timing = {}
         self._speed_timer = QTimer(self, singleShot=True, interval=SPEED_SAMPLE_MS, timeout=self._report_start)
 
-        self._render = None          # macOS: mpv's OpenGL render context, made once the widget has a GL context
-        self._pending_load = False   # macOS: a file to open once that exists
-        options = dict(MPV_OPTIONS)
-        if os.environ.get("STREAMPILOT_MPV_LOG"):  # troubleshooting: mpv's own log, e.g. to see which renderer runs
-            options.update(log_file=os.environ["STREAMPILOT_MPV_LOG"], msg_level="all=v")
-        if MACOS:
-            options.pop("gpu_api", None)
-            self._mpv = mpv.MPV(**dict(options, vo="libmpv"))
-            self._frame.connect(self.update)
-        else:
-            self._mpv = mpv.MPV(wid=str(int(self.winId())), **options)
-        for key in FORWARDED_KEYS:
-            self._mpv.register_key_binding(key, partial(self._on_mpv_key, KEY_ALIASES.get(key, key)))
-
         # mpv callbacks arrive on its event thread; re-emit to the GUI thread.
         self._ended.connect(self._on_end_file)
         self._loaded.connect(self._on_file_loaded)
@@ -243,16 +282,33 @@ class VideoView(_Surface):
         self._params.connect(self._read_stream_info)
         self._tracks.connect(self._on_tracks)
         self._volume.connect(lambda: self.volumeChanged.emit(self.volume, self.muted))
-        self._mpv.event_callback("end-file")(lambda ev: self._ended.emit(ev.data.reason))
-        self._mpv.event_callback("file-loaded")(lambda ev: self._loaded.emit(time.monotonic()))
-        self._mpv.event_callback("playback-restart")(lambda ev: self._restarted.emit(time.monotonic()))
-        self._mpv.observe_property("paused-for-cache", lambda _n, v: self._stalled.emit(bool(v)))
+
+        options = dict(MPV_OPTIONS, wid=str(int(self.winId())))
+        if os.environ.get("STREAMPILOT_MPV_LOG"):  # troubleshooting: mpv's own log, e.g. to see which renderer runs
+            options.update(log_file=os.environ["STREAMPILOT_MPV_LOG"], msg_level="all=v")
+        if MACOS:
+            # mpv's Vulkan output (MoltenVK): gpu-next, so HDR and Dolby Vision look as they do on Windows.
+            options.pop("gpu_api", None)
+            options.update(vo="gpu-next", gpu_context="macvk")
+            self._mpv = _MacMpv(self._register, **options)
+        else:
+            self._mpv = mpv.MPV(**options)
+            self._register(self._mpv)
+
+    def _register(self, player):
+        """Key bindings, events and watched properties (on macOS this runs on mpv's own thread)."""
+        for key in FORWARDED_KEYS:
+            player.register_key_binding(key, partial(self._on_mpv_key, KEY_ALIASES.get(key, key)))
+        player.event_callback("end-file")(lambda ev: self._ended.emit(ev.data.reason))
+        player.event_callback("file-loaded")(lambda ev: self._loaded.emit(time.monotonic()))
+        player.event_callback("playback-restart")(lambda ev: self._restarted.emit(time.monotonic()))
+        player.observe_property("paused-for-cache", lambda _n, v: self._stalled.emit(bool(v)))
         for prop in ("video-params", "container-fps", "audio-params"):
-            self._mpv.observe_property(prop, lambda _n, _v: self._params.emit())
-        self._mpv.observe_property("osd-dimensions", lambda _n, _v: self.osdResized.emit())
-        self._mpv.observe_property("track-list", lambda _n, v: self._tracks.emit(v or []))
+            player.observe_property(prop, lambda _n, _v: self._params.emit())
+        player.observe_property("osd-dimensions", lambda _n, _v: self.osdResized.emit())
+        player.observe_property("track-list", lambda _n, v: self._tracks.emit(v or []))
         for prop in ("volume", "mute"):
-            self._mpv.observe_property(prop, lambda _n, _v: self._volume.emit())
+            player.observe_property(prop, lambda _n, _v: self._volume.emit())
 
     # Public API
     def play(self, url, user_agent="", live=True, start=0.0, window=0.0, reopen=None, retries=0):
@@ -328,9 +384,11 @@ class VideoView(_Surface):
         a white box); opacity: the box's, in %. Styled (ASS) subtitles keep their own look."""
         if self._sub_style_defaults is None:  # mpv's own look, to go back to
             try:
-                self._sub_style_defaults = {k: self._mpv[k] for k in SUB_STYLE_KEYS}
+                current = {k: self._mpv[k] for k in SUB_STYLE_KEYS}
             except (AttributeError, SystemError):
                 return
+            # macOS reads reported values, which may not have arrived yet: mpv's defaults stand in
+            self._sub_style_defaults = {k: SUB_STYLE_DEFAULTS[k] if v is None else v for k, v in current.items()}
         values = dict(self._sub_style_defaults)
         if style in ("black", "white"):
             # An opaque box is drawn in the outline color, the outline size being its padding (no text outline).
@@ -481,38 +539,7 @@ class VideoView(_Surface):
         self._stall_timer.stop()
         self._pos_timer.stop()
         self._fps_timer.stop()
-        self._free_render()
         self._mpv.terminate()
-
-    # macOS drawing (QOpenGLWidget); never called on Windows and Linux, where mpv draws into the window itself
-    def initializeGL(self):
-        self._free_render()
-        self._gl_proc = mpv.MpvGlGetProcAddressFn(_gl_proc_address)  # kept: mpv calls it later
-        self._render = mpv.MpvRenderContext(self._mpv, "opengl",
-                                            opengl_init_params={"get_proc_address": self._gl_proc})
-        self._render.update_cb = self._frame.emit  # from mpv's thread: the signal hands it to the GUI thread
-        self.context().aboutToBeDestroyed.connect(self._free_render)
-        if self._pending_load:
-            self._pending_load = False
-            self._load()
-
-    def paintGL(self):
-        if self._render is None:
-            return
-        dpr = self.devicePixelRatioF()
-        self._render.render(flip_y=True, opengl_fbo={"w": round(self.width() * dpr), "h": round(self.height() * dpr),
-                                                     "fbo": self.defaultFramebufferObject()})
-
-    def _free_render(self):
-        if self._render is None:
-            return
-        if MACOS:
-            self.makeCurrent()
-        self._render.update_cb = None
-        self._render.free()
-        self._render = None
-        if MACOS:
-            self.doneCurrent()
 
     # Internals
     def _track_options(self):
@@ -531,9 +558,6 @@ class VideoView(_Surface):
         return options
 
     def _load(self):
-        if MACOS and self._render is None:  # the picture has nowhere to go yet: open it once the widget is set up
-            self._pending_load = True
-            return
         self._mpv["user-agent"] = self._user_agent or "Mozilla/5.0"
         self._mpv.pause = False
         if self._live:

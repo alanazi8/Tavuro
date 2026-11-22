@@ -240,6 +240,31 @@ class PlaylistNamedLogins(unittest.TestCase):
         X.assert_not_called()
 
 
+class MacPlayerThread(unittest.TestCase):
+    """macOS runs libmpv on its own thread (player._MacMpv); checked here with a real, headless libmpv."""
+
+    def test_calls_return_at_once_and_values_come_from_mpv(self):
+        from PySide6.QtWidgets import QApplication
+        from streampilot import player
+        QApplication.instance() or QApplication([])  # the same kind the UI tests use
+        registered = []
+        m = player._MacMpv(registered.append, vo="null", ao="null", idle="yes", volume_max=200)
+        t = time.monotonic()
+        m.volume = 37
+        m["sub-pos"] = 90
+        m.command("show-text", "hello", "100")
+        m.seek(5, "absolute", "keyframes")  # nothing loaded: mpv refuses, the worker drops it
+        self.assertLess(time.monotonic() - t, 0.1)
+        self.assertEqual(m.volume, 37)  # read back at once
+        deadline = time.monotonic() + 5
+        while (not registered or m["volume"] != 37.0) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        self.assertEqual(len(registered), 1)  # VideoView's registrations ran on mpv's thread
+        self.assertEqual(m.volume, 37.0)  # now as mpv reports it
+        m.terminate()
+        self.assertFalse(m._thread.is_alive())
+
+
 class PortableCopy(unittest.TestCase):
     """The portable zip keeps its data in its own folder; the installed app and source runs don't."""
 

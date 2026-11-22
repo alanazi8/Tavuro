@@ -19,16 +19,8 @@ def main():
         os.environ["QT_QPA_PLATFORM"] = "xcb"
 
     import locale
-    from PySide6.QtGui import QIcon, QSurfaceFormat
+    from PySide6.QtGui import QIcon
     from PySide6.QtWidgets import QApplication
-
-    if sys.platform == "darwin":
-        # macOS draws video through OpenGL (see player.py); mpv's renderer needs a modern core profile,
-        # which has to be asked for before the application starts.
-        fmt = QSurfaceFormat()
-        fmt.setVersion(4, 1)
-        fmt.setProfile(QSurfaceFormat.CoreProfile)
-        QSurfaceFormat.setDefaultFormat(fmt)
 
     from streampilot import APP_NAME
     from streampilot.ui import MainWindow
