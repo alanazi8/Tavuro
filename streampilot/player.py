@@ -15,7 +15,27 @@ from PySide6.QtGui import QCursor, QGuiApplication, QImage
 from PySide6.QtWidgets import QWidget
 
 from .banner import VOLUME_MAX
-from .system import MPV_FONT, MPV_GPU_API, MPV_VO
+from .system import MACOS, MPV_FONT, MPV_GPU_API, MPV_VO
+
+# How the picture reaches the screen. Windows and Linux hand mpv a native window to draw into (wid). On macOS
+# libmpv can't draw into another app's window (creating the player with wid never returns), so there mpv renders
+# each frame through its render API into a Qt OpenGL widget instead.
+if MACOS:
+    from PySide6.QtOpenGLWidgets import QOpenGLWidget as _Surface
+else:
+    _Surface = QWidget
+_GL_LIB = None
+
+
+def _gl_proc_address(_ctx, name):
+    """OpenGL function addresses for mpv's renderer, from macOS's OpenGL framework."""
+    global _GL_LIB
+    if _GL_LIB is None:
+        _GL_LIB = ctypes.CDLL("/System/Library/Frameworks/OpenGL.framework/OpenGL")
+    try:
+        return ctypes.cast(getattr(_GL_LIB, name.decode()), ctypes.c_void_p).value
+    except AttributeError:
+        return None
 
 STREAM_SCHEMES = ("http://", "https://")  # anything else from a playlist never reaches mpv
 ALLOWED_PROTOCOLS = "protocol_whitelist=[http,https,tcp,tls,crypto,data]"
@@ -140,7 +160,7 @@ SUB_STYLE_KEYS = ("sub-border-style", "sub-outline-color", "sub-outline-size", "
 SUB_BOX_PADDING = 8  # in mpv's subtitle units (scaled with the picture)
 
 
-class VideoView(QWidget):
+class VideoView(_Surface):
     keyPressed = Signal(str)
     status = Signal(str)
     finished = Signal()                 # a movie/episode reached its end
@@ -158,11 +178,13 @@ class VideoView(QWidget):
     _params = Signal()
     _tracks = Signal(object)
     _volume = Signal()
+    _frame = Signal()                   # macOS: mpv has a new frame to draw
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setAttribute(Qt.WA_DontCreateNativeAncestors)
-        self.setAttribute(Qt.WA_NativeWindow)
+        if not MACOS:
+            self.setAttribute(Qt.WA_DontCreateNativeAncestors)
+            self.setAttribute(Qt.WA_NativeWindow)
         self.setAttribute(Qt.WA_OpaquePaintEvent)
         self.setStyleSheet("background: #000;")
         self.setMinimumSize(320, 180)
@@ -198,7 +220,14 @@ class VideoView(QWidget):
         self._timing = {}
         self._speed_timer = QTimer(self, singleShot=True, interval=SPEED_SAMPLE_MS, timeout=self._report_start)
 
-        self._mpv = mpv.MPV(wid=str(int(self.winId())), **MPV_OPTIONS)
+        self._render = None          # macOS: mpv's OpenGL render context, made once the widget has a GL context
+        self._pending_load = False   # macOS: a file to open once that exists
+        if MACOS:
+            options = {k: v for k, v in MPV_OPTIONS.items() if k != "gpu_api"}
+            self._mpv = mpv.MPV(**dict(options, vo="libmpv"))
+            self._frame.connect(self.update)
+        else:
+            self._mpv = mpv.MPV(wid=str(int(self.winId())), **MPV_OPTIONS)
         for key in FORWARDED_KEYS:
             self._mpv.register_key_binding(key, partial(self._on_mpv_key, KEY_ALIASES.get(key, key)))
 
@@ -448,7 +477,38 @@ class VideoView(QWidget):
         self._stall_timer.stop()
         self._pos_timer.stop()
         self._fps_timer.stop()
+        self._free_render()
         self._mpv.terminate()
+
+    # macOS drawing (QOpenGLWidget); never called on Windows and Linux, where mpv draws into the window itself
+    def initializeGL(self):
+        self._free_render()
+        self._gl_proc = mpv.MpvGlGetProcAddressFn(_gl_proc_address)  # kept: mpv calls it later
+        self._render = mpv.MpvRenderContext(self._mpv, "opengl",
+                                            opengl_init_params={"get_proc_address": self._gl_proc})
+        self._render.update_cb = self._frame.emit  # from mpv's thread: the signal hands it to the GUI thread
+        self.context().aboutToBeDestroyed.connect(self._free_render)
+        if self._pending_load:
+            self._pending_load = False
+            self._load()
+
+    def paintGL(self):
+        if self._render is None:
+            return
+        dpr = self.devicePixelRatioF()
+        self._render.render(flip_y=True, opengl_fbo={"w": round(self.width() * dpr), "h": round(self.height() * dpr),
+                                                     "fbo": self.defaultFramebufferObject()})
+
+    def _free_render(self):
+        if self._render is None:
+            return
+        if MACOS:
+            self.makeCurrent()
+        self._render.update_cb = None
+        self._render.free()
+        self._render = None
+        if MACOS:
+            self.doneCurrent()
 
     # Internals
     def _track_options(self):
@@ -467,6 +527,9 @@ class VideoView(QWidget):
         return options
 
     def _load(self):
+        if MACOS and self._render is None:  # the picture has nowhere to go yet: open it once the widget is set up
+            self._pending_load = True
+            return
         self._mpv["user-agent"] = self._user_agent or "Mozilla/5.0"
         self._mpv.pause = False
         if self._live:
