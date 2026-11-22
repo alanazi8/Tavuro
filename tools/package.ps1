@@ -1,5 +1,6 @@
-# Builds the app and makes both release files in release\:
-#   StreamPilot-<version>-setup.exe              installer (Inno Setup 6, per user, no admin)
+# Builds the app and makes the three release files in release\:
+#   StreamPilot-<version>-setup.exe                  installer (Inno Setup 6, per user, no admin)
+#   StreamPilot-<version>-windows-x64.zip            the app to unzip anywhere (data in %APPDATA%\StreamPilot)
 #   StreamPilot-<version>-portable-windows-x64.zip   portable copy (keeps its data in its own folder)
 # Needs Inno Setup 6: winget install --id JRSoftware.InnoSetup -e --scope user
 $ErrorActionPreference = "Stop"
@@ -16,6 +17,11 @@ New-Item -ItemType Directory -Force release | Out-Null
 # Installer
 & $iscc /Q "/DAppVersion=$version" installer\StreamPilot.iss
 if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed" }
+
+# Plain zip: the built app as it is
+$plain = "release\StreamPilot-$version-windows-x64.zip"
+if (Test-Path $plain) { Remove-Item $plain }
+Compress-Archive -Path dist\StreamPilot -DestinationPath $plain -CompressionLevel Optimal
 
 # Portable zip: the same app plus portable.txt, which keeps its data next to it
 $stage = Join-Path $env:TEMP "sp-portable-$version"

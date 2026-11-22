@@ -4,13 +4,17 @@ StreamPilot runs on **Windows 10 and 11, 64-bit**: download the ready-made app, 
 
 ## Download the app
 
-The [Releases](../../releases) page has two downloads. Neither needs administrator rights.
+The [Releases](../../releases) page has three downloads. None needs administrator rights.
 
 **Installer (recommended): `StreamPilot-<version>-setup.exe`**
 
 1. Run it. It installs for your Windows account only, into `%LOCALAPPDATA%\Programs\StreamPilot`, and adds StreamPilot to the Start menu (and, if you tick it, the desktop).
 2. To update, run a newer installer: it replaces the app and keeps your playlists and settings.
 3. To uninstall: Windows Settings › Apps › StreamPilot.
+
+**Zip: `StreamPilot-<version>-windows-x64.zip`**
+
+The same app without an installer. Unzip it to a folder in your own user folder (for example `%LOCALAPPDATA%\Programs\StreamPilot`), keep everything in the `StreamPilot` folder together, and run `StreamPilot.exe`. Your playlists and settings go to `%APPDATA%\StreamPilot`, like the installed app, so you can replace the folder with a newer zip and keep them.
 
 **Portable: `StreamPilot-<version>-portable-windows-x64.zip`**
 
@@ -67,7 +71,7 @@ $env:PATH = "$PWD\vendor;$env:PATH"
 
 The app is then in `dist\StreamPilot\StreamPilot.exe`.
 
-To make the release files, install [Inno Setup 6](https://jrsoftware.org/isinfo.php) (`winget install --id JRSoftware.InnoSetup -e --scope user`) and run `.\tools\package.ps1`. It builds the app and writes the installer and the portable zip to `release\`.
+To make the release files, install [Inno Setup 6](https://jrsoftware.org/isinfo.php) (`winget install --id JRSoftware.InnoSetup -e --scope user`) and run `.\tools\package.ps1`. It builds the app and writes the installer, the zip and the portable zip to `release\`.
 
 If PowerShell refuses to run the scripts ("running scripts is disabled on this system"), allow them for this window only, then run the step again:
 
