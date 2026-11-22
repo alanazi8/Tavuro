@@ -454,7 +454,7 @@ def connect() -> sqlite3.Connection:
         conn.execute("UPDATE sources SET updated_at=0")  # refresh soon: only a refresh can fill these in
         conn.commit()
     if "title" in {r[1] for r in conn.execute("PRAGMA table_info(programmes)")}:  # libraries created before 1.9
-        backup = sqlite3.connect(DB_PATH.with_name("library-before-1.9.db"))
+        backup = sqlite3.connect(DB_PATH.with_name(BACKUP_NAME))
         conn.backup(backup)
         backup.close()
         conn.execute("DROP INDEX IF EXISTS ix_programmes")
@@ -471,6 +471,7 @@ def connect() -> sqlite3.Connection:
             conn.execute("UPDATE sources SET updated_at=0 WHERE kind='xtream'")
             conn.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
     protect_sources(conn)
+    scrub_backup(DB_PATH.with_name(BACKUP_NAME))
     if conn.execute("SELECT 1 FROM sqlite_master WHERE name='programmes_old'").fetchone():
         _move_programmes(conn)
     if unkeyed:
@@ -545,6 +546,40 @@ def decrypted(row):
 
 def load_source(conn, source_id):
     return decrypted(conn.execute("SELECT * FROM sources WHERE id=?", (source_id,)).fetchone())
+
+
+BACKUP_NAME = "library-before-1.9.db"  # the copy made when the 1.9 upgrade reshaped the guide
+
+
+def scrub_backup(path):
+    """The pre-1.9 backup is kept for its guide; it never needs a login. Before 1.13 logins and Xtream stream
+    addresses (which carried the login) were stored as typed, so blank them in the copy and compact it, so no
+    readable password is left in the data folder. Does nothing once done, and never stops the app starting."""
+    if not path.exists():
+        return
+    try:
+        b = sqlite3.connect(path)
+        try:
+            tables = {r[0] for r in b.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            blank = []
+            if "sources" in tables:
+                cols = {r[1] for r in b.execute("PRAGMA table_info(sources)")} & set(SECRET_FIELDS)
+                if cols:
+                    blank.append(("sources", cols))
+            for table in ("channels", "vod", "episodes"):
+                if table in tables and "url" in {r[1] for r in b.execute(f"PRAGMA table_info({table})")}:
+                    blank.append((table, {"url"}))
+            pending = any(b.execute(f"SELECT 1 FROM {t} WHERE " + " OR ".join(f"{c}<>''" for c in cols)
+                                    + " LIMIT 1").fetchone() for t, cols in blank)
+            if pending:
+                with b:
+                    for table, cols in blank:
+                        b.execute(f"UPDATE {table} SET " + ", ".join(f"{c}=''" for c in cols))
+                b.execute("VACUUM")  # rewrite the file so the old values aren't left in free pages
+        finally:
+            b.close()
+    except sqlite3.Error:
+        pass
 
 
 def protect_sources(conn):

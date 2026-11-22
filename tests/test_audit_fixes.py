@@ -189,5 +189,56 @@ class ImpossibleDates(GuideCase):
             self.assertIn("unknown", ui.account_text(json.dumps({"expires": bad})))
 
 
+class OldBackupHoldsNoLogin(unittest.TestCase):
+    """Finding 4: the pre-1.9 backup keeps its guide but no readable login."""
+
+    def test_logins_and_addresses_are_blanked_and_the_file_compacted(self):
+        import sqlite3
+        import tempfile
+        from streampilot import db
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
+            path = Path(d) / db.BACKUP_NAME
+            b = sqlite3.connect(path)
+            b.execute("CREATE TABLE sources(id INTEGER, url TEXT, username TEXT, password TEXT, epg_url TEXT)")
+            b.execute("CREATE TABLE channels(id INTEGER, url TEXT)")
+            b.execute("CREATE TABLE programmes(title TEXT)")
+            b.execute("INSERT INTO sources VALUES(1, 'http://p.test', 'me', 'Secret-4410', 'http://g/?password=Secret-4410')")
+            b.execute("INSERT INTO channels VALUES(1, 'http://p.test/live/me/Secret-4410/1.ts')")
+            b.execute("INSERT INTO programmes VALUES('News')")
+            b.commit()
+            b.close()
+            db.scrub_backup(path)
+            db.scrub_backup(path)  # a second start: nothing left to do
+            self.assertNotIn(b"Secret-4410", path.read_bytes())
+            b = sqlite3.connect(path)
+            self.assertEqual(b.execute("SELECT url, username, password, epg_url FROM sources").fetchone(), ("", "", "", ""))
+            self.assertEqual(b.execute("SELECT title FROM programmes").fetchone(), ("News",))
+            b.close()
+
+    def test_no_backup_is_fine(self):
+        from streampilot import db
+        db.scrub_backup(Path("does-not-exist") / db.BACKUP_NAME)
+
+
+class PlaylistNamedLogins(unittest.TestCase):
+    """Finding 9: a playlist can only send the app to a few servers, and closing the app stops it."""
+
+    def channels(self, n):
+        return [{"url": f"http://h{i}.test/u{i}/p{i}/{i}.ts"} for i in range(n)]
+
+    def test_only_a_few_servers_are_asked(self):
+        with mock.patch.object(sources, "Xtream") as X:
+            X.return_value.login.return_value = {}
+            X.return_value.items.return_value = []
+            sources.link_xtream_channels({"user_agent": ""}, self.channels(10))
+        self.assertEqual(X.call_count, sources.MAX_LINKED_LOGINS)
+
+    def test_closing_stops_it(self):
+        with mock.patch.object(sources, "Xtream") as X:
+            with self.assertRaisesRegex(sources.SourceError, "stopped"):
+                sources.link_xtream_channels({"user_agent": ""}, self.channels(5), stopped=lambda: True)
+        X.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()

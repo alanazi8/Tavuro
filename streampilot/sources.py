@@ -36,6 +36,7 @@ MAX_M3U_ENTRIES = 1_000_000    # channels, movies and episodes in one playlist
 MAX_M3U_LINE = 64 << 10        # longer #EXTINF / #EXTM3U lines are cut: real ones are a few hundred characters
 MAX_M3U_FIELD = 4096           # one name, group, logo or address
 MAX_GUIDE_CHANNELS = 200_000
+MAX_LINKED_LOGINS = 3          # Xtream servers a plain playlist's addresses may send the app to (see link_xtream_channels)
 MAX_GUIDE_ITEM = 1000          # elements inside one <programme> or <channel>
 MAX_GUIDE_TEXT = 256 << 10     # text inside one <programme> or <channel>
 # Guide times and account expiry come from the provider as moments in time. Anything outside 1970-3000 is impossible
@@ -171,9 +172,9 @@ def open_maybe_gzip(path):
     return SizeLimited(gzip.open(path, "rb") if magic == b"\x1f\x8b" else open(path, "rb"))
 
 
-def read_limited(resp, label, deadline=API_DEADLINE):
+def read_limited(resp, label, deadline=API_DEADLINE, stopped=lambda: False):
     body = bytearray()
-    for chunk in chunks(resp, label, deadline):
+    for chunk in chunks(resp, label, deadline, stopped):
         body += chunk
         if len(body) > MAX_API_RESPONSE:
             raise SourceError(f"{label}: response is larger than {MAX_API_RESPONSE >> 20} MB")
@@ -319,8 +320,8 @@ def xtream_base(server):
 class Xtream:
     """player_api.php client. Errors become SourceError with the real cause and no credentials."""
 
-    def __init__(self, src):
-        self.src = src
+    def __init__(self, src, stopped=lambda: False):
+        self.src, self.stopped = src, stopped
         self.base = xtream_base(src["url"])
         self.user, self.password = src["username"], src["password"]
         self.api = f"{self.base}/player_api.php?" + urllib.parse.urlencode(
@@ -342,7 +343,7 @@ class Xtream:
         req = urllib.request.Request(url, headers={"User-Agent": self.src["user_agent"] or DEFAULT_UA})
         try:
             with urllib.request.urlopen(req, timeout=READ_TIMEOUT) as resp:
-                body = read_limited(resp, label)
+                body = read_limited(resp, label, stopped=self.stopped)
         except urllib.error.HTTPError as e:
             raise SourceError(f"{label}: HTTP {e.code} {e.reason}") from None
         except urllib.error.URLError as e:
@@ -508,18 +509,24 @@ def xtream_epg_url(src):
     return f"{x.base}/xmltv.php?" + urllib.parse.urlencode({"username": x.user, "password": x.password})
 
 
-def link_xtream_channels(src, channels):
+def link_xtream_channels(src, channels, stopped=lambda: False):
     """A plain M3U from an Xtream panel has no catch-up tags, but its URLs name the server, the login and the stream,
-    so that server can be asked. Returns its clock, or None. A login whose playlist has tags of its own is left alone."""
+    so that server can be asked. Returns its clock, or None. A login whose playlist has tags of its own is left alone.
+    A real panel playlist names one login (a few with mirrors), so only the MAX_LINKED_LOGINS with the most channels
+    are asked: a playlist can't send the app to any number of servers. Closing the app stops it at once."""
     accounts, clock = {}, None
     for channel in channels:
         m = XTREAM_STREAM_RE.match(channel["url"])
         if m:
             accounts.setdefault(m.group(1, 2, 3), []).append((channel, m[4]))
-    for (base, user, password), found in accounts.items():
+    busiest = sorted(accounts.items(), key=lambda kv: len(kv[1]), reverse=True)[:MAX_LINKED_LOGINS]
+    for (base, user, password), found in busiest:
+        if stopped():
+            raise SourceError("stopped")
         if any(channel.get("archive_days") for channel, _id in found):
             continue
-        x = Xtream(dict(src, url=base, username=urllib.parse.unquote(user), password=urllib.parse.unquote(password)))
+        x = Xtream(dict(src, url=base, username=urllib.parse.unquote(user), password=urllib.parse.unquote(password)),
+                   stopped)
         try:
             clock = server_clock(x.login())
             streams = {str(s.get("stream_id")): s for s in x.items("get_live_streams")}
@@ -929,7 +936,7 @@ def refresh_source(conn, source_id, progress, changed=lambda: None, keep_days=DE
         if not entries:
             raise SourceError(f"{name}: playlist has no channels")
         channels, movies, series, episodes = split_m3u(entries)
-        store_clock(conn, source_id, link_xtream_channels(src, channels))
+        store_clock(conn, source_id, link_xtream_channels(src, channels, stopped))
         store_channels(conn, source_id, channels)
         store_vod(conn, source_id, MOVIE, movies)
         store_vod(conn, source_id, SERIES, series)

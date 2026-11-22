@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.16.3: two more security fixes
+
+- **The old upgrade backup no longer holds your logins.** `library-before-1.9.db`, made when a library from before 1.9 was upgraded, kept playlist addresses, usernames and passwords as typed, next to the encrypted library. They're now removed from it (the old TV guide it keeps is untouched), including from backups older versions already made, the next time the app starts.
+- **A playlist can't send the app to any number of servers.** When a plain M3U playlist uses Xtream-style addresses, the app asks those servers about catch-up. It now asks at most the 3 with the most channels, and closing the app stops it straight away (it used to finish every one first).
+
 ## 1.16.2: security fixes
 
 - **A login only goes to its own server.** If you switched playlists while something was playing, last channel (L), changing channel, episode autoplay or going back to live from catch-up could send the newly selected Xtream account's username and password to the other provider's server. Each of these now uses the login of the playlist the channel came from. A login is also only ever put into addresses on that account's own server, so a playlist that copies the address format, or rows left from before you edited an account's address, get no login.
