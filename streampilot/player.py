@@ -5,6 +5,7 @@ watchdog and automatic retry with backoff when a stream drops. Movies and
 episodes (VOD) end normally at EOF and reconnect from the last position.
 """
 import ctypes
+import os
 import re
 import time
 from functools import partial
@@ -222,12 +223,15 @@ class VideoView(_Surface):
 
         self._render = None          # macOS: mpv's OpenGL render context, made once the widget has a GL context
         self._pending_load = False   # macOS: a file to open once that exists
+        options = dict(MPV_OPTIONS)
+        if os.environ.get("STREAMPILOT_MPV_LOG"):  # troubleshooting: mpv's own log, e.g. to see which renderer runs
+            options.update(log_file=os.environ["STREAMPILOT_MPV_LOG"], msg_level="all=v")
         if MACOS:
-            options = {k: v for k, v in MPV_OPTIONS.items() if k != "gpu_api"}
+            options.pop("gpu_api", None)
             self._mpv = mpv.MPV(**dict(options, vo="libmpv"))
             self._frame.connect(self.update)
         else:
-            self._mpv = mpv.MPV(wid=str(int(self.winId())), **MPV_OPTIONS)
+            self._mpv = mpv.MPV(wid=str(int(self.winId())), **options)
         for key in FORWARDED_KEYS:
             self._mpv.register_key_binding(key, partial(self._on_mpv_key, KEY_ALIASES.get(key, key)))
 
