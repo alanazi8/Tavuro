@@ -19,7 +19,8 @@ from PySide6.QtWidgets import (
 
 from . import APP_NAME, banner, db, icons, sources, system, vault
 from .banner import AUDIO, EXIT, MUTE, NEXT, PAUSE, SUBS, VOLUME, Banner, badges_for, duration_text
-from .common import ROW_ROLE, THEME, RowModel, day_bounds, day_name, day_offset, field, hhmm, when_text
+from .common import (ROW_ROLE, THEME, RowModel, date_text, day_bounds, day_name, day_offset, field, hhmm, local_dt,
+                     when_text)
 from .guide import GuideView
 from .help import HelpDialog
 from .imdb import ImdbWorker
@@ -767,7 +768,7 @@ def account_text(raw):
     expires = a.get("expires") or 0
     if expires:
         days = (expires - time.time()) / 86400
-        when = datetime.fromtimestamp(expires).strftime("%d %b %Y")
+        when = date_text(expires, "%d %b %Y", "an unknown date")
         parts.append(f"expired {when}" if days < 0 else f"expires {when}" + (
             f" ({int(days)} day{'s' * (int(days) != 1)} left)" if days < 30 else ""))
     if a.get("max_connections"):
@@ -3861,7 +3862,7 @@ class MainWindow(QMainWindow):
 
     def _guide_summary(self):
         count, oldest = self.lib.guide_stats()
-        since = f", back to {datetime.fromtimestamp(oldest):%d %b}" if oldest else ""
+        since = f", back to {date_text(oldest, '%d %b')}" if oldest and local_dt(oldest) else ""
         return f"Stored now: {count:,} programmes{since}. The whole library is {db.DB_PATH.stat().st_size / 1e6:,.0f} MB."
 
     def _clear_guide(self, dialog):

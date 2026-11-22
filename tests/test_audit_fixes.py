@@ -1,5 +1,6 @@
 """Regression tests for the security audit fixes (run-1, findings 1, 2 and 5-8). Run: python -m unittest discover tests"""
 import gzip
+import json
 import os
 import sys
 import time
@@ -161,6 +162,31 @@ class ParsedSizeIsCapped(GuideCase):
                 mock.patch.object(sources.urllib.request, "urlopen", return_value=resp):
             with self.assertRaisesRegex(sources.SourceError, "more than 40 entries"):
                 x.items("get_live_streams")
+
+
+class ImpossibleDates(GuideCase):
+    """Finding 10: an impossible provider time is dropped or unknown, and showing a date never raises."""
+
+    def test_impossible_programme_times_are_skipped(self):
+        lib = self.library()
+        now = self.now
+        text = ('<tv><channel id="one"><display-name>One</display-name></channel>'
+                '<programme start="00010101000000 +2359" stop="99991231235959 -2359" channel="one"><title>Bad</title>'
+                '</programme></tv>')
+        self.assertEqual(self.load(lib, text), 0)
+        self.assertEqual(self.load(lib, xmltv(("one", now, now + 3600, "Good"))), 1)
+
+    def test_impossible_expiry_is_unknown(self):
+        for value in ("1e15", "inf", "-5", "1e999"):
+            self.assertEqual(sources.account_summary({"user_info": {"exp_date": value}})["expires"], 0, value)
+        self.assertEqual(sources.account_summary({"user_info": {"exp_date": "1900000000"}})["expires"], 1900000000)
+
+    def test_showing_a_stored_bad_value_never_raises(self):
+        from streampilot import common, ui
+        for bad in (-62135683140, 253402387139, 10 ** 15):
+            self.assertEqual(common.day_name(bad), "")
+            self.assertEqual(common.day_offset(bad), 0)
+            self.assertIn("unknown", ui.account_text(json.dumps({"expires": bad})))
 
 
 if __name__ == "__main__":

@@ -202,9 +202,24 @@ def hhmm(ts):
     return clock_text(ts)
 
 
+def local_dt(ts):
+    """This moment as a local datetime, or None when it can't be one (a stored value outside what the system can
+    show: before 1970 or after 3000 on Windows). Date display uses this so a bad value never stops a window opening."""
+    try:
+        return datetime.fromtimestamp(ts)
+    except (ValueError, OSError, OverflowError, TypeError):
+        return None
+
+
+def date_text(ts, fmt, default=""):
+    dt = local_dt(ts)
+    return f"{dt:{fmt}}" if dt else default
+
+
 def day_offset(ts):
-    """Calendar days from today to this moment, negative in the past."""
-    return (datetime.fromtimestamp(ts).date() - date.today()).days
+    """Calendar days from today to this moment, negative in the past (0 when the moment can't be shown)."""
+    dt = local_dt(ts)
+    return (dt.date() - date.today()).days if dt else 0
 
 
 def day_bounds(offset):
@@ -214,8 +229,10 @@ def day_bounds(offset):
 
 
 def day_name(ts):
+    if local_dt(ts) is None:
+        return ""
     named = {-1: "Yesterday", 0: "Today", 1: "Tomorrow"}.get(day_offset(ts))
-    return named or f"{datetime.fromtimestamp(ts):%a %d %b}"
+    return named or date_text(ts, "%a %d %b")
 
 
 def when_text(start, stop):

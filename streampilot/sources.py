@@ -38,6 +38,10 @@ MAX_M3U_FIELD = 4096           # one name, group, logo or address
 MAX_GUIDE_CHANNELS = 200_000
 MAX_GUIDE_ITEM = 1000          # elements inside one <programme> or <channel>
 MAX_GUIDE_TEXT = 256 << 10     # text inside one <programme> or <channel>
+# Guide times and account expiry come from the provider as moments in time. Anything outside 1970-3000 is impossible
+# and would also break date display (Windows can't show dates outside that range), so it's dropped or treated as
+# unknown. Times that are merely wrong (an hour off, wrong time zone) are kept as they are.
+MAX_EPOCH = 32503680000        # 1 January 3000
 # Time limits, so a server that sends a trickle of data can't keep a refresh (and closing the app) waiting for ever.
 READ_TIMEOUT = 30              # seconds with no data at all
 DOWNLOAD_DEADLINE = 20 * 60    # a whole playlist or guide: generous even for a slow line
@@ -78,8 +82,14 @@ def _is_local(path):
 def _int(value):
     try:
         return int(float(value))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):  # OverflowError: "inf", "1e999"
         return 0
+
+
+def _epoch(value):
+    """A provider's moment in time (seconds), or 0 when it's missing or impossible (before 1970, after 3000)."""
+    t = _int(value)
+    return t if 0 < t <= MAX_EPOCH else 0
 
 
 def _year(name, *candidates):
@@ -400,7 +410,7 @@ def account_summary(info):
     """What the panel says about the account: expiry (epoch, 0 = never or unknown), connections, status, trial."""
     user = info.get("user_info") if isinstance(info, dict) else None
     user = user if isinstance(user, dict) else {}
-    return {"expires": _int(user.get("exp_date")), "max_connections": _int(user.get("max_connections")),
+    return {"expires": _epoch(user.get("exp_date")), "max_connections": _int(user.get("max_connections")),
             "active_connections": _int(user.get("active_cons")), "status": str(user.get("status") or ""),
             "trial": str(user.get("is_trial")) == "1", "checked": int(time.time())}
 
@@ -420,8 +430,11 @@ def server_time(epoch, zone, offset):
     """This moment on the server's clock. The zone name also gets clock changes right; a fixed offset can't."""
     try:
         return datetime.fromtimestamp(epoch, ZoneInfo(zone))
-    except (KeyError, ValueError, OSError):  # no zone given, or one we have no data for
-        return datetime.fromtimestamp(epoch + offset, timezone.utc)
+    except (KeyError, ValueError, OSError, OverflowError):  # no zone given, or one we have no data for
+        try:
+            return datetime.fromtimestamp(epoch + offset, timezone.utc)
+        except (ValueError, OSError, OverflowError):  # an impossible clock offset from the panel: use UTC
+            return datetime.fromtimestamp(epoch, timezone.utc)
 
 
 def fill_catchup_template(template, start, minutes):
@@ -765,6 +778,9 @@ def import_xmltv(conn, source_id, path, progress, label, keep_days=DEFAULT_PAST_
                         start = parse_xmltv_time(el.get("start", ""))
                         stop = parse_xmltv_time(el.get("stop", "")) if el.get("stop") else start + 1800
                     except ValueError:
+                        root.clear()
+                        continue
+                    if not (0 < start <= MAX_EPOCH and 0 < stop <= MAX_EPOCH):  # an impossible time: skip it
                         root.clear()
                         continue
                     if stop >= keep_from and start <= keep_to:

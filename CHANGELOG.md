@@ -4,6 +4,7 @@
 
 - **A login only goes to its own server.** If you switched playlists while something was playing, last channel (L), changing channel, episode autoplay or going back to live from catch-up could send the newly selected Xtream account's username and password to the other provider's server. Each of these now uses the login of the playlist the channel came from. A login is also only ever put into addresses on that account's own server, so a playlist that copies the address format, or rows left from before you edited an account's address, get no login.
 - **Audio and subtitle languages from a stream can't change player settings.** Only real language codes (such as `en`, `eng`, `pt-BR`) are remembered from a track. A preferred audio language plus a picked one now both work; before, mpv dropped the subtitle preference.
+- **Impossible dates from a provider are ignored.** A TV-guide programme timed before 1970 or after the year 3000 is skipped, and such an account expiry date counts as unknown. Merely wrong times (an hour off, wrong time zone) are kept as before, and film or series years aren't affected. Dates are also shown in a way that can't fail, so a bad value can no longer stop Settings or Playlists from opening.
 - **A crafted playlist, TV guide or Xtream answer can't freeze the app or fill memory:**
   - Playlist lines are read in time proportional to their length (a long line used to freeze the app for minutes or hours).
   - Playlists are capped at 1,000,000 entries, and Xtream answers at 1,000,000 entries and 512 MB (was 1 GB).
