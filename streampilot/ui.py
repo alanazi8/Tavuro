@@ -2249,13 +2249,14 @@ class MainWindow(QMainWindow):
         else:
             self._open_series(row)
 
-    def _play_channel_of(self, row):
-        """Play a programme's channel, zapping through the channel list when it's in there."""
-        i = self.model.row_of(lambda r: r["id"] == row["id"])
+    def _play_channel_of(self, row, sid=None):
+        """Play a programme's channel, zapping through the channel list when it's in there. `sid` is the playlist
+        the channel belongs to when it isn't the one shown (back to live from another playlist's catch-up)."""
+        i = self.model.row_of(lambda r: r["id"] == row["id"]) if sid in (None, self.source_id) else -1
         if i >= 0:
             self.play_row(self.model.rows[i], list(self.model.rows), i)
         else:
-            self.play_row(row, [row], 0)
+            self.play_row(row, [row], 0, sid=sid)
 
     def _search_menu(self, kind, row, pos):
         menu = QMenu(self)
@@ -2412,12 +2413,14 @@ class MainWindow(QMainWindow):
     def _play_index_in_model(self, i):
         self.play_row(self.model.rows[i], list(self.model.rows), i)
 
-    def play_row(self, row, play_list, index):
+    def play_row(self, row, play_list, index, sid=None):
+        """Play a channel. `sid` is the playlist it came from when that isn't the one shown: last channel and zapping
+        replay rows taken before the playlist box changed, and each row's login must come from its own playlist."""
         self._save_resume()
         self.seek_timer.stop()
         if self._playing_kind() == LIVE and self.playing["id"] != row["id"]:
-            self.previous = (self.playing, self.play_list, self.play_index)
-        sid = self.source_id
+            self.previous = (self.playing, self.play_list, self.play_index, self.play_source)
+        sid = self.source_id if sid is None else sid
         source = self.lib.source(sid)
         self.playing = dict(row) | {"kind": LIVE}
         self.play_list, self.play_index = play_list, index
@@ -2489,19 +2492,20 @@ class MainWindow(QMainWindow):
         i = self.play_index + step
         if self._playing_vod():
             if 0 <= i < len(self.play_list):
-                self._play_vod_entry(self.play_list[i], self.play_list, i, fullscreen=self.fullscreen)
+                self._play_vod_entry(self.play_list[i], self.play_list, i, fullscreen=self.fullscreen,
+                                     sid=self.play_source)
             else:
                 self.video.osd("No more episodes" if step > 0 else "First episode", 1500)
             return
         i %= len(self.play_list)
-        self.play_row(self.play_list[i], self.play_list, i)
+        self.play_row(self.play_list[i], self.play_list, i, sid=self.play_source)
 
     def last_channel(self):
         if self._playing_kind() == CATCHUP:
             self._go_live()
         elif self.previous:
-            row, play_list, index = self.previous
-            self.play_row(row, play_list, index)
+            row, play_list, index, sid = self.previous
+            self.play_row(row, play_list, index, sid=sid)
 
     def _banner_content(self):
         p = self.playing
@@ -3223,7 +3227,7 @@ class MainWindow(QMainWindow):
 
     def _go_live(self):
         if self._playing_kind() == CATCHUP:
-            self._play_channel_of(self.playing["channel"])
+            self._play_channel_of(self.playing["channel"], sid=self.play_source)
 
     def _seek_catchup(self):
         if self._playing_kind() == CATCHUP:
@@ -3252,11 +3256,12 @@ class MainWindow(QMainWindow):
             self.set_fullscreen(False)
             self.statusBar().showMessage(f"Couldn't play “{p['title']}”: it may have left the provider's archive", 15000)
 
-    def _play_vod_entry(self, entry, play_list, index, start_over=False, fullscreen=True):
-        """Play a movie or episode; fullscreen=False keeps a windowed player windowed (Next, autoplay)."""
+    def _play_vod_entry(self, entry, play_list, index, start_over=False, fullscreen=True, sid=None):
+        """Play a movie or episode; fullscreen=False keeps a windowed player windowed (Next, autoplay). `sid` is the
+        playlist the entry came from when that isn't the one shown (Next and autoplay after the playlist box changed)."""
         self._save_resume()
         self.seek_timer.stop()
-        sid = self.source_id
+        sid = self.source_id if sid is None else sid
         key = f"{entry['kind']}:{entry['xid']}"
         start = 0.0 if start_over else self.lib.resume_position(sid, key)
         source = self.lib.source(sid)
@@ -3330,7 +3335,8 @@ class MainWindow(QMainWindow):
         self._save_resume(finished=True)
         if p["kind"] == EPISODE and self.prefs["autoplay_next"] and self.play_index + 1 < len(self.play_list):
             nxt = self.play_list[self.play_index + 1]
-            self._play_vod_entry(nxt, self.play_list, self.play_index + 1, start_over=True, fullscreen=self.fullscreen)
+            self._play_vod_entry(nxt, self.play_list, self.play_index + 1, start_over=True, fullscreen=self.fullscreen,
+                                 sid=self.play_source)
             where = f"S{nxt['season']} E{nxt['episode']}" if nxt.get("season") is not None else ""
             self.video.osd("  ·  ".join(x for x in (f"Next: {where}".strip(), nxt["subtitle"]) if x), 3000)
             return

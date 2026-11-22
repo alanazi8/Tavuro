@@ -28,7 +28,16 @@ EPG_KEEP_FUTURE = 4 * 86400
 # Far above any real provider, so a broken or hostile server can't fill the disk or memory.
 MAX_DOWNLOAD = 2 << 30
 MAX_UNPACKED = 4 << 30
-MAX_API_RESPONSE = 1 << 30
+MAX_API_RESPONSE = 512 << 20
+# Bytes alone don't bound memory: a few bytes of JSON or playlist each become a Python object of hundreds of bytes,
+# so the number of things a server can make the app build is capped too (still well above real providers).
+MAX_API_OBJECTS = 1_000_000    # JSON objects and arrays in one Xtream answer
+MAX_M3U_ENTRIES = 1_000_000    # channels, movies and episodes in one playlist
+MAX_M3U_LINE = 64 << 10        # longer #EXTINF / #EXTM3U lines are cut: real ones are a few hundred characters
+MAX_M3U_FIELD = 4096           # one name, group, logo or address
+MAX_GUIDE_CHANNELS = 200_000
+MAX_GUIDE_ITEM = 1000          # elements inside one <programme> or <channel>
+MAX_GUIDE_TEXT = 256 << 10     # text inside one <programme> or <channel>
 # Time limits, so a server that sends a trickle of data can't keep a refresh (and closing the app) waiting for ever.
 READ_TIMEOUT = 30              # seconds with no data at all
 DOWNLOAD_DEADLINE = 20 * 60    # a whole playlist or guide: generous even for a slow line
@@ -46,9 +55,12 @@ CATCHUP_MODES = {
 XTREAM_STREAM_RE = re.compile(r"^(https?://[^/]+)/(?:live/)?([^/]+)/([^/]+)/(\d+)(?:\.\w+)?$")
 FLUSSONIC_HLS_RE = re.compile(r"^(.+)/(index|video|mono|playlist)\.m3u8(\?.*)?$")
 CATCHUP_FIELD_RE = re.compile(r"\$?\{(\w+)(?::(\d+))?\}")
-ATTR_RE = re.compile(r'([\w-]+)="([^"]*)"')
+# Both patterns run on text a provider writes, so they're built to take time linear in its length: the attribute
+# name can't start inside another name, and the episode marker is searched for instead of reached through a lazy prefix.
+ATTR_RE = re.compile(r'(?<![\w-])([\w-]+)="([^"]*)"')
 YEAR_RE = re.compile(r"[(\[]((?:19|20)\d\d)[)\]]|\s-\s((?:19|20)\d\d)\s*$")
-EPISODE_RE = re.compile(r"^(?P<show>.*?)[\s._|:-]*\bS(?P<season>\d{1,3})\s*[._-]?\s*E(?P<episode>\d{1,4})", re.I)
+EPISODE_RE = re.compile(r"\bS(?P<season>\d{1,3})\s*(?:[._-]\s*)?E(?P<episode>\d{1,4})", re.I)
+MAX_NAME_SCAN = 1024  # an episode marker further into a name than this isn't looked for
 # Xtream stream addresses are stored with these in place of the login, so library.db holds no password in its
 # channel, movie and episode rows; stream_address() puts the login back just before playing.
 USER_TOKEN, PASS_TOKEN = "{sp-user}", "{sp-pass}"
@@ -154,8 +166,8 @@ def read_limited(resp, label, deadline=API_DEADLINE):
     for chunk in chunks(resp, label, deadline):
         body += chunk
         if len(body) > MAX_API_RESPONSE:
-            raise SourceError(f"{label}: response is larger than {MAX_API_RESPONSE >> 30} GB")
-    return bytes(body)
+            raise SourceError(f"{label}: response is larger than {MAX_API_RESPONSE >> 20} MB")
+    return body
 
 
 # M3U
@@ -184,41 +196,54 @@ def catchup_fields(attrs, header):
     return {"catchup_mode": mode, "archive_days": days or DEFAULT_CATCHUP_DAYS, "catchup_source": source}
 
 
-def parse_m3u(path):
+def parse_m3u(path, stopped=lambda: False):
     channels, header_epg, header = [], "", {}
     current, group_tag = None, ""
+    cut = lambda text: text[:MAX_M3U_FIELD]
     with open_maybe_gzip(path) as f:
-        for raw in f:
+        for n, raw in enumerate(f):
+            if n % 10000 == 0 and stopped():
+                raise SourceError("stopped")
             line = raw.decode("utf-8", "replace").strip().lstrip("﻿")
             if not line:
                 continue
+            if line.startswith("#"):
+                line = line[:MAX_M3U_LINE]
             if line.startswith("#EXTM3U"):
-                header = dict(ATTR_RE.findall(line))
+                header = {k: cut(v) for k, v in ATTR_RE.findall(line)}
                 header_epg = header.get("url-tvg") or header.get("x-tvg-url") or ""
                 header_epg = header_epg.split(",")[0].strip()
             elif line.startswith("#EXTINF"):
                 head, name = _split_extinf(line)
                 attrs = dict(ATTR_RE.findall(head))
                 current = {
-                    "name": name or attrs.get("tvg-name") or "Unnamed",
-                    "grp": attrs.get("group-title", ""),
-                    "logo": attrs.get("tvg-logo", ""),
-                    "tvg_id": attrs.get("tvg-id", ""),
-                    "type": (attrs.get("tvg-type") or attrs.get("type") or "").lower(),
+                    "name": cut(name or attrs.get("tvg-name") or "Unnamed"),
+                    "grp": cut(attrs.get("group-title", "")),
+                    "logo": cut(attrs.get("tvg-logo", "")),
+                    "tvg_id": cut(attrs.get("tvg-id", "")),
+                    "type": cut(attrs.get("tvg-type") or attrs.get("type") or "").lower(),
                     **catchup_fields(attrs, header),
                 }
                 group_tag = ""
             elif line.startswith("#EXTGRP:"):
-                group_tag = line[8:].strip()
+                group_tag = cut(line[8:].strip())
             elif line.startswith("#"):
                 continue
             elif current is not None:
-                current["url"] = line
+                current["url"] = cut(line)
                 if not current["grp"]:
                     current["grp"] = group_tag or "Uncategorized"
                 channels.append(current)
                 current = None
+                if len(channels) > MAX_M3U_ENTRIES:
+                    raise SourceError(f"playlist has more than {MAX_M3U_ENTRIES:,} entries")
     return channels, header_epg
+
+
+def episode_of(name):
+    """(match, show name) for an 'S01E02'-style name; match is None when it has no episode marker."""
+    m = EPISODE_RE.search(name[:MAX_NAME_SCAN])
+    return m, (name[:m.start()].strip(" \t._|:-") if m else "")
 
 
 def classify_entry(entry):
@@ -236,7 +261,7 @@ def classify_entry(entry):
     if "/series/" in path:
         return SERIES
     if path.endswith(VOD_EXTENSIONS):
-        return SERIES if EPISODE_RE.match(entry["name"]) else MOVIE
+        return SERIES if episode_of(entry["name"])[0] else MOVIE
     return "live"
 
 
@@ -253,8 +278,8 @@ def split_m3u(entries):
                 "year": _year(e["name"]), "rating": "", "url": e["url"], "plot": "",
             })
         else:
-            m = EPISODE_RE.match(e["name"])
-            show = (m.group("show").strip(" -|:") if m else "") or e["name"]
+            m, show = episode_of(e["name"])
+            show = show or e["name"]
             key = "m3u:" + show.lower()
             show_row = series.get(key)
             if show_row is None:
@@ -314,7 +339,11 @@ class Xtream:
             raise SourceError(self._redact(f"{label}: {e.reason}")) from None
         except OSError as e:  # timeouts, resets
             raise SourceError(self._redact(f"{label}: {e or type(e).__name__}")) from None
+        if body.count(b"{") + body.count(b"[") > MAX_API_OBJECTS:
+            # Checked before parsing: json.loads alone builds ~24 bytes of objects per byte of '{},{},...'.
+            raise SourceError(f"{label}: the server sent more than {MAX_API_OBJECTS:,} entries")
         text = body.decode("utf-8", "replace").strip()
+        del body  # don't hold the bytes and the text at once while parsing
         if not text:
             raise SourceError(f"{label}: empty response from server")
         try:
@@ -355,10 +384,14 @@ class Xtream:
 
 
 def stream_address(src, url):
-    """A stored stream address made playable: an Xtream account's login put back in. Others come back as they are."""
+    """A stored stream address made playable: an Xtream account's login put back in, but only on that account's own
+    server. A row from another playlist, or one stored for the server an edited account used before, gets no login
+    (it fails to play rather than handing this account's password to someone else). Others come back as they are."""
     if not url or USER_TOKEN not in url and PASS_TOKEN not in url:
         return url
     src = src or {}
+    if src.get("kind") != "xtream" or not src.get("url") or not url.startswith(xtream_base(src["url"]) + "/"):
+        return url.replace(USER_TOKEN, "").replace(PASS_TOKEN, "")
     return (url.replace(USER_TOKEN, urllib.parse.quote(src.get("username") or "", safe=""))
             .replace(PASS_TOKEN, urllib.parse.quote(src.get("password") or "", safe="")))
 
@@ -412,7 +445,10 @@ def catchup_url(src, channel, start, minutes):
     """One channel's archive from `start` (epoch, to the minute) for `minutes`."""
     mode, url = channel["catchup_mode"], stream_address(src, channel["url"])
     if mode == "xc":
-        base, user, password, stream_id = XTREAM_STREAM_RE.match(url).groups()
+        m = XTREAM_STREAM_RE.match(url)
+        if not m:
+            raise SourceError("this channel's catch-up address isn't one the app understands")
+        base, user, password, stream_id = m.groups()
         when = server_time(start, src["server_tz"], src["server_offset"])
         return f"{base}/timeshift/{user}/{password}/{minutes}/{when:%Y-%m-%d:%H-%M}/{stream_id}.ts"
     if mode == "append":
@@ -448,7 +484,7 @@ def fetch_xtream(src, progress, account=None):
             "stream_id": _int(s.get("stream_id")),
             **archive_of(s),
         }
-        for s in streams
+        for s in streams if s.get("stream_id") is not None  # like movies and series: no id, nothing to play
     ]
     return channels, xtream_epg_url(src), clock
 
@@ -690,7 +726,10 @@ def _title_ids(conn, source_id):
     return title_id
 
 
-def import_xmltv(conn, source_id, path, progress, label, keep_days=DEFAULT_PAST_DAYS):
+def import_xmltv(conn, source_id, path, progress, label, keep_days=DEFAULT_PAST_DAYS, stopped=lambda: False):
+    """Stream a guide into the library. Memory stays flat whatever the layout: every element directly under <tv> is
+    dropped once it ends (not only programmes and channels), and what one entry and the channel list can hold is
+    capped, so a small gzip can't build an unbounded tree."""
     now = int(time.time())
     keep_from, keep_to = now - keep_days * 86400, now + EPG_KEEP_FUTURE
     display_names = {}  # lowercased display-name -> xmltv channel id
@@ -705,9 +744,22 @@ def import_xmltv(conn, source_id, path, progress, label, keep_days=DEFAULT_PAST_
         with open_maybe_gzip(path) as f:
             events = ET.iterparse(f, events=("start", "end"))
             _, root = next(events)
+            depth, inner, text, seen = 1, 0, 0, 0
             for event, el in events:
-                if event != "end":
+                if event == "start":
+                    depth += 1
                     continue
+                depth -= 1
+                if depth > 1:  # inside one entry: bound what it can hold
+                    inner += 1
+                    text += len(el.text or "") + len(el.tail or "")
+                    if inner > MAX_GUIDE_ITEM or text > MAX_GUIDE_TEXT:
+                        raise SourceError(f"{label}: guide entry is too large")
+                    continue
+                inner = text = 0
+                seen += 1
+                if seen % 10000 == 0 and stopped():
+                    raise SourceError(f"{label}: stopped")
                 if el.tag == "programme":
                     try:
                         start = parse_xmltv_time(el.get("start", ""))
@@ -728,12 +780,16 @@ def import_xmltv(conn, source_id, path, progress, label, keep_days=DEFAULT_PAST_
                             progress(f"{label}: {total:,} programmes")
                     root.clear()
                 elif el.tag == "channel":
+                    if len(xml_ids) >= MAX_GUIDE_CHANNELS:
+                        raise SourceError(f"{label}: guide has more than {MAX_GUIDE_CHANNELS:,} channels")
                     cid = el.get("id", "")
                     xml_ids.add(cid)
                     for dn in el.findall("display-name"):
                         if dn.text:
                             display_names.setdefault(dn.text.strip().lower(), cid)
                     root.clear()
+                else:
+                    root.clear()  # anything else under <tv>: nothing to keep
         if batch:
             conn.executemany(insert, batch)
             total += len(batch)
@@ -851,7 +907,7 @@ def refresh_source(conn, source_id, progress, changed=lambda: None, keep_days=DE
         progress(f"{name}: loading playlist")
         tmp = download(src["url"], src["user_agent"], progress, name, stopped)
         try:
-            entries, auto_epg = parse_m3u(tmp)
+            entries, auto_epg = parse_m3u(tmp, stopped)
         finally:
             os.remove(tmp)
         if not entries:
@@ -886,7 +942,7 @@ def refresh_source(conn, source_id, progress, changed=lambda: None, keep_days=DE
                 progress(f"{name}: loading TV guide")
                 tmp = download(epg_url, src["user_agent"], progress, f"{name} guide", stopped)
                 try:
-                    count = import_xmltv(conn, source_id, tmp, progress, f"{name} guide", keep_days)
+                    count = import_xmltv(conn, source_id, tmp, progress, f"{name} guide", keep_days, stopped)
                 finally:
                     os.remove(tmp)
                 mark_updated(conn, source_id, GUIDE)

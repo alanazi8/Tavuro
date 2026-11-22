@@ -1,0 +1,167 @@
+"""Regression tests for the security audit fixes (run-1, findings 1, 2 and 5-8). Run: python -m unittest discover tests"""
+import gzip
+import os
+import sys
+import time
+import tracemalloc
+import types
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from streampilot import sources  # noqa: E402
+from streampilot.player import VideoView, safe_lang  # noqa: E402
+from test_guide import GuideCase, xmltv  # noqa: E402
+
+U, P = sources.USER_TOKEN, sources.PASS_TOKEN
+
+
+class LoginGoesOnlyToItsOwnServer(unittest.TestCase):
+    """Finding 1: one account's login must never be put into another server's address."""
+    A = {"kind": "xtream", "url": "prov-a.test:8080", "username": "alice", "password": "pw-A"}
+    B = {"kind": "xtream", "url": "http://prov-b.test:8080", "username": "bob", "password": "pw-B"}
+
+    def test_own_server_gets_the_login(self):
+        self.assertEqual(sources.stream_address(self.A, f"http://prov-a.test:8080/live/{U}/{P}/11.ts"),
+                         "http://prov-a.test:8080/live/alice/pw-A/11.ts")
+
+    def test_another_server_gets_no_login(self):
+        url = sources.stream_address(self.B, f"http://prov-a.test:8080/live/{U}/{P}/11.ts")
+        self.assertNotIn("bob", url)
+        self.assertNotIn("pw-B", url)
+
+    def test_a_lookalike_host_gets_no_login(self):
+        url = sources.stream_address(self.A, f"http://prov-a.test:8080.evil.test/live/{U}/{P}/1.ts")
+        self.assertNotIn("pw-A", url)
+
+    def test_a_playlist_that_writes_the_placeholders_gets_no_login(self):
+        m3u = {"kind": "m3u", "url": "http://lists.test/p.m3u", "username": "alice", "password": "pw-A"}
+        self.assertNotIn("pw-A", sources.stream_address(m3u, f"http://lists.test/{U}/{P}/1.ts"))
+
+    def test_replays_use_the_playlist_the_row_came_from(self):
+        from streampilot import ui
+        win = mock.MagicMock()
+        win._playing_kind.return_value = ui.LIVE
+        row = {"id": 1, "name": "A one", "url": "x"}
+        win.previous = (row, [row], 0, 7)
+        win.play_source = 7
+        win.play_list, win.play_index = [row, row], 0
+        win._playing_vod.return_value = False
+        ui.MainWindow.last_channel(win)
+        self.assertEqual(win.play_row.call_args.kwargs["sid"], 7)
+        win.play_row.reset_mock()
+        win._playing_kind.return_value = "other"
+        ui.MainWindow.zap(win, 1)
+        self.assertEqual(win.play_row.call_args.kwargs["sid"], 7)
+
+
+class TrackLanguagesStayLanguages(unittest.TestCase):
+    """Finding 2: a stream's track language can't add mpv options."""
+
+    def test_only_language_codes_are_kept(self):
+        for good in ("en", "eng", "pt-BR", "zh_Hant"):
+            self.assertEqual(safe_lang(good), good)
+        for bad in ("fr,stream-record=/tmp/x.mkv", "en=1", "e", "", None, "eng]"):
+            self.assertEqual(safe_lang(bad), "")
+
+    def options(self, session_audio=None, session_subs=None, audio="", subs=""):
+        view = types.SimpleNamespace(_session_audio=session_audio, _session_subs=session_subs,
+                                     preferred_audio=audio, preferred_subs=subs, _chosen={})
+        return VideoView._track_options(view)
+
+    def test_values_are_quoted_so_a_comma_cant_start_an_option(self):
+        opts = self.options(session_audio="eng", audio="deu", subs="fra")
+        self.assertEqual(opts["alang"], "[eng,deu]")
+        self.assertEqual(opts["slang"], "[fra]")
+        joined = ",".join(f"{k}={v}" for k, v in opts.items())  # how python-mpv builds the option string
+        self.assertEqual(joined.count("="), len(opts))
+
+    def test_a_poisoned_language_never_reaches_mpv(self):
+        opts = self.options(session_audio="fr,stream-record=/tmp/x.mkv", session_subs="en,stream-record=/tmp/y")
+        self.assertFalse(any("stream-record" in v for v in opts.values()))
+
+    def test_subtitles_off_still_works(self):
+        opts = self.options(subs="off")
+        self.assertEqual((opts["slang"], opts["sid"]), ("", "no"))
+
+
+class PlaylistParsingIsLinear(unittest.TestCase):
+    """Finding 5: long provider lines can't make the parsers take quadratic time."""
+
+    def test_long_attribute_and_name_runs_are_fast(self):
+        t = time.monotonic()
+        sources.ATTR_RE.findall("#EXTINF:" + "a" * 200_000)
+        sources.episode_of("a" + "-" * 200_000 + "x")
+        sources.episode_of("Show S1" + " " * 200_000 + "x")
+        self.assertLess(time.monotonic() - t, 1.0)
+
+    def test_episode_names_still_split(self):
+        for name, show, season, episode in (
+                ("The Show S01E02", "The Show", 1, 2), ("The.Show.S1.E12.1080p", "The.Show", 1, 12),
+                ("Show - s03 e04", "Show", 3, 4), ("Show | S10E100", "Show", 10, 100)):
+            m, got = sources.episode_of(name)
+            self.assertEqual((got, int(m["season"]), int(m["episode"])), (show, season, episode), name)
+        self.assertIsNone(sources.episode_of("Movie (2020)")[0])
+
+    def test_attributes_still_parse(self):
+        line = '#EXTINF:-1 tvg-id="a.b" tvg-logo="http://l/x.png" group-title="News",Name'
+        head, _name = sources._split_extinf(line)
+        self.assertEqual(dict(sources.ATTR_RE.findall(head)),
+                         {"tvg-id": "a.b", "tvg-logo": "http://l/x.png", "group-title": "News"})
+
+
+class ParsedSizeIsCapped(GuideCase):
+    """Findings 6-8: what a server can make the app build is capped, not just the bytes it sends."""
+
+    def gz(self, name, text):
+        path = Path(self.dir.name) / name
+        path.write_bytes(gzip.compress(text.encode()))
+        return str(path)
+
+    def test_playlist_entry_count_is_capped(self):
+        path = self.gz("p.m3u", "#EXTM3U\n" + "#EXTINF:,\nh\n" * 101)
+        with mock.patch.object(sources, "MAX_M3U_ENTRIES", 100):
+            with self.assertRaisesRegex(sources.SourceError, "more than 100 entries"):
+                sources.parse_m3u(path)
+
+    def test_playlist_parse_stops_when_asked(self):
+        path = self.gz("p.m3u", "#EXTM3U\n" + "#EXTINF:,\nh\n" * 30_000)
+        with self.assertRaisesRegex(sources.SourceError, "stopped"):
+            sources.parse_m3u(path, stopped=lambda: True)
+
+    def test_guide_junk_is_released(self):
+        lib = self.library()
+        path = self.gz("junk.xml", "<tv>" + "<x/>" * 200_000 + "</tv>")
+        tracemalloc.start()
+        sources.import_xmltv(lib.conn, 1, path, lambda _m: None, "guide")
+        peak = tracemalloc.get_traced_memory()[1]
+        tracemalloc.stop()
+        self.assertLess(peak, 8 << 20)  # it grew ~20 bytes per byte before
+
+    def test_wrapped_guide_entries_are_refused(self):
+        lib = self.library()
+        body = "".join("<programme start='20300101000000 +0000' channel='one'><title>T</title></programme>"
+                       for _ in range(sources.MAX_GUIDE_ITEM))
+        with self.assertRaisesRegex(sources.SourceError, "too large"):
+            sources.import_xmltv(lib.conn, 1, self.gz("w.xml", f"<tv><w>{body}</w></tv>"), lambda _m: None, "guide")
+
+    def test_normal_guide_still_loads(self):
+        lib = self.library()
+        now = self.now
+        self.assertEqual(self.load(lib, xmltv(("one", now, now + 3600, "News"))), 1)
+
+    def test_xtream_answer_object_count_is_capped(self):
+        x = sources.Xtream({"url": "h", "username": "u", "password": "p", "user_agent": ""})
+        resp = mock.MagicMock()
+        resp.__enter__.return_value = resp
+        resp.read1.side_effect = [("[" + "{}," * 50 + "{}]").encode(), b""]
+        with mock.patch.object(sources, "MAX_API_OBJECTS", 40), \
+                mock.patch.object(sources.urllib.request, "urlopen", return_value=resp):
+            with self.assertRaisesRegex(sources.SourceError, "more than 40 entries"):
+                x.items("get_live_streams")
+
+
+if __name__ == "__main__":
+    unittest.main()

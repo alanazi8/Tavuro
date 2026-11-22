@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.16.2: security fixes
+
+- **A login only goes to its own server.** If you switched playlists while something was playing, last channel (L), changing channel, episode autoplay or going back to live from catch-up could send the newly selected Xtream account's username and password to the other provider's server. Each of these now uses the login of the playlist the channel came from. A login is also only ever put into addresses on that account's own server, so a playlist that copies the address format, or rows left from before you edited an account's address, get no login.
+- **Audio and subtitle languages from a stream can't change player settings.** Only real language codes (such as `en`, `eng`, `pt-BR`) are remembered from a track. A preferred audio language plus a picked one now both work; before, mpv dropped the subtitle preference.
+- **A crafted playlist, TV guide or Xtream answer can't freeze the app or fill memory:**
+  - Playlist lines are read in time proportional to their length (a long line used to freeze the app for minutes or hours).
+  - Playlists are capped at 1,000,000 entries, and Xtream answers at 1,000,000 entries and 512 MB (was 1 GB).
+  - TV guides are read with flat memory whatever their layout, up to 200,000 channels.
+  - Closing the app stops a playlist or guide that is still being read.
+
 ## 1.16.1: smaller touches
 
 - **Fullscreen info can hide sooner.** Settings › Player › Hide fullscreen info adds Instantly when the mouse stops, After 1 second and After 2 seconds.

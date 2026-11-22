@@ -132,7 +132,7 @@ class DataFolder(unittest.TestCase):
 
 
 class StreamAddresses(unittest.TestCase):
-    SRC = {"username": "me@x", "password": "p/w&1"}
+    SRC = {"kind": "xtream", "url": "host:8080", "username": "me@x", "password": "p/w&1"}
 
     def test_login_goes_back_in_just_before_playing(self):
         x = sources.Xtream(dict(self.SRC, url="host:8080", user_agent=""))
@@ -147,7 +147,7 @@ class StreamAddresses(unittest.TestCase):
     def test_catchup_works_from_a_stored_address(self):
         channel = {"catchup_mode": "xc", "catchup_source": "",
                    "url": f"http://h:80/live/{sources.USER_TOKEN}/{sources.PASS_TOKEN}/7.ts"}
-        src = dict(self.SRC, server_tz="UTC", server_offset=0)
+        src = dict(self.SRC, url="h:80", server_tz="UTC", server_offset=0)
         url = sources.catchup_url(src, channel, 1_800_000_000, 30)
         self.assertTrue(url.startswith("http://h:80/timeshift/me%40x/p%2Fw%261/30/"), url)
 

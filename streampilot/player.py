@@ -5,6 +5,7 @@ watchdog and automatic retry with backoff when a stream drops. Movies and
 episodes (VOD) end normally at EOF and reconnect from the last position.
 """
 import ctypes
+import re
 import time
 from functools import partial
 
@@ -18,6 +19,14 @@ from .system import MPV_FONT, MPV_GPU_API, MPV_VO
 
 STREAM_SCHEMES = ("http://", "https://")  # anything else from a playlist never reaches mpv
 ALLOWED_PROTOCOLS = "protocol_whitelist=[http,https,tcp,tls,crypto,data]"
+LANG_CODE_RE = re.compile(r"[A-Za-z]{2,3}(?:[-_][A-Za-z0-9]{1,8})*")
+
+
+def safe_lang(code):
+    """A track's language as the stream states it, kept only when it looks like a language code ('en', 'eng',
+    'pt-BR'). The value goes into mpv's options, so anything else a stream claims (commas, '=') is dropped."""
+    code = (code or "").strip()
+    return code if LANG_CODE_RE.fullmatch(code) else ""
 
 MPV_OPTIONS = dict(
     # Nothing on disk changes how the player behaves.
@@ -264,7 +273,7 @@ class VideoView(QWidget):
             return
         self._chosen[prop] = value
         track = next((t for t in self.tracks(kind) if t["id"] == track_id), None)
-        lang = (track.get("lang") or "") if track else ""
+        lang = safe_lang(track.get("lang")) if track else ""
         if kind == "audio":
             if lang:
                 self._session_audio = lang
@@ -444,11 +453,13 @@ class VideoView(QWidget):
     # Internals
     def _track_options(self):
         """Per-file track selection: a reconnect keeps the picked tracks, a new file follows the languages."""
-        audio = ",".join(x for x in (self._session_audio, self.preferred_audio) if x)
+        audio = ",".join(x for x in (safe_lang(self._session_audio), safe_lang(self.preferred_audio)) if x)
         subs = self._session_subs if self._session_subs is not None else self.preferred_subs
-        if subs == "off":  # the "Off" preference; a picked language this session wins over it
-            subs = ""
-        options = {"alang": audio, "slang": subs}
+        # The "Off" preference means no language; a picked language this session wins over it.
+        subs = "" if subs == "off" else safe_lang(subs)
+        # python-mpv joins per-file options as "k=v,k=v" without escaping, so each list value is bracket-quoted:
+        # its commas then separate languages instead of starting another option.
+        options = {"alang": f"[{audio}]" if audio else "", "slang": f"[{subs}]" if subs else ""}
         if self._session_subs == "" or (self._session_subs is None and self.preferred_subs == "off"):
             options["sid"] = "no"
         for prop, value in self._chosen.items():
