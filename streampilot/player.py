@@ -259,7 +259,7 @@ class VideoView(_Surface):
     _volume = Signal()
     handedBack = Signal()               # macOS: the Dolby Vision window was closed before the end
     _frame = Signal()                   # macOS: mpv has a new frame to draw
-    _dv_shutdown = Signal()             # macOS: the Dolby Vision window's player stopped
+    _dv_shutdown = Signal()             # macOS: the Dolby Vision window's player stopped, or Q was pressed
     _dv_ended = Signal(int)
 
     def __init__(self, parent=None):
@@ -631,6 +631,9 @@ class VideoView(_Surface):
         def register(player):
             player.event_callback("end-file")(lambda ev: self._dv_ended.emit(ev.data.reason))
             player.event_callback("shutdown")(lambda _ev: self._dv_shutdown.emit())
+            # mpv's own Q (quit) doesn't close a libmpv window, so Q comes back here like closing the window does.
+            for key in ("q", "Q"):
+                player.register_key_binding(key, lambda state, *_: state[:1] == "d" and self._dv_shutdown.emit())
 
         self._dv = _MacMpv(register, **options)
         self._dv.loadfile(url, **(file_options if self._live else dict(VOD_FILE_OPTIONS, **file_options)))
