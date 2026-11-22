@@ -1,6 +1,9 @@
 # Changelog
 
-## 1.16.3: two more security fixes
+## 1.16.3: an installer, a portable copy, and two more security fixes
+
+- **Installer**: `StreamPilot-<version>-setup.exe` installs for your Windows account only (no administrator prompt) into `%LOCALAPPDATA%\Programs\StreamPilot`, with a Start-menu entry, an optional desktop shortcut and an uninstaller. Updating keeps your playlists and settings.
+- **Portable copy**: the zip now keeps everything it saves, settings included, in a `data` folder next to `StreamPilot.exe`, and writes nothing to the PC. It runs from any folder or a USB stick. The `portable.txt` file inside switches this on.
 
 - **The old upgrade backup no longer holds your logins.** `library-before-1.9.db`, made when a library from before 1.9 was upgraded, kept playlist addresses, usernames and passwords as typed, next to the encrypted library. They're now removed from it (the old TV guide it keeps is untouched), including from backups older versions already made, the next time the app starts.
 - **A playlist can't send the app to any number of servers.** When a plain M3U playlist uses Xtream-style addresses, the app asks those servers about catch-up. It now asks at most the 3 with the most channels, and closing the app stops it straight away (it used to finish every one first).

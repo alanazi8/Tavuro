@@ -8,6 +8,7 @@ build/
 dist/
 *.spec
 *.zip
+release/
 
 # libmpv is downloaded by tools/update_libmpv.ps1: too big for a repository
 vendor/*

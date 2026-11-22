@@ -240,5 +240,26 @@ class PlaylistNamedLogins(unittest.TestCase):
         X.assert_not_called()
 
 
+class PortableCopy(unittest.TestCase):
+    """The portable zip keeps its data in its own folder; the installed app and source runs don't."""
+
+    def test_marker_next_to_the_exe_selects_its_data_folder(self):
+        import tempfile
+        from streampilot import system
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
+            exe = Path(d) / "StreamPilot.exe"
+            with mock.patch.object(sys, "frozen", True, create=True), mock.patch.object(sys, "executable", str(exe)):
+                self.assertIsNone(system.portable_dir())  # installed: no marker
+                (Path(d) / system.PORTABLE_MARKER).write_text("portable")
+                self.assertEqual(system.portable_dir(), Path(d).resolve() / "data")
+                with mock.patch.dict(os.environ, {}, clear=False):
+                    os.environ.pop("STREAMPILOT_DATA_DIR", None)
+                    self.assertEqual(system.data_dir(), Path(d).resolve() / "data")
+
+    def test_running_from_source_is_never_portable(self):
+        from streampilot import system
+        self.assertIsNone(system.portable_dir())
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -31,13 +31,28 @@ def css_fonts():
     return ", ".join(f"'{name}'" for name in UI_FONTS) + ", sans-serif"
 
 
+PORTABLE_MARKER = "portable.txt"
+
+
+def portable_dir():
+    """The portable copy's data folder: 'data' next to StreamPilot.exe when portable.txt is there too (the portable
+    zip ships it; the installer doesn't). None for an installed app or one run from source."""
+    if not getattr(sys, "frozen", False):
+        return None
+    app_dir = Path(sys.executable).resolve().parent
+    return app_dir / "data" if (app_dir / PORTABLE_MARKER).is_file() else None
+
+
 def data_dir() -> Path:
     """Where the library, caches and settings files live:
     Windows %APPDATA%\\StreamPilot, macOS ~/Library/Application Support/StreamPilot,
-    Linux $XDG_DATA_HOME/StreamPilot (~/.local/share/StreamPilot). STREAMPILOT_DATA_DIR overrides it."""
+    Linux $XDG_DATA_HOME/StreamPilot (~/.local/share/StreamPilot), or the portable copy's own 'data' folder.
+    STREAMPILOT_DATA_DIR overrides it."""
     override = os.environ.get("STREAMPILOT_DATA_DIR")
     if override:
         path = Path(override)
+    elif portable_dir() is not None:
+        path = portable_dir()
     elif WINDOWS:
         path = Path(os.environ.get("APPDATA") or Path.home()) / "StreamPilot"
     else:

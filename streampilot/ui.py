@@ -1048,8 +1048,12 @@ class MainWindow(QMainWindow):
         self.resize(DEFAULT_WINDOW.boundedTo(area))
         self.setFocusPolicy(Qt.StrongFocus)
         self.lib = db.Library()
-        # Native format (registry) normally; tests can redirect it with QSettings.setDefaultFormat.
-        self.settings = QSettings(QSettings.defaultFormat(), QSettings.UserScope, APP_NAME, APP_NAME)
+        # Native format (registry) normally; tests can redirect it with QSettings.setDefaultFormat. The portable copy
+        # keeps its settings in its own data folder, so nothing is left on the PC.
+        if system.portable_dir() is not None:
+            self.settings = QSettings(str(system.data_dir() / "settings.ini"), QSettings.IniFormat)
+        else:
+            self.settings = QSettings(QSettings.defaultFormat(), QSettings.UserScope, APP_NAME, APP_NAME)
         self.prefs = load_prefs(self.settings)
         self.sorts = {}  # tab -> {"items": ITEM_SORTS key, "groups": db.GROUP_SORTS key}
         for tab, _label in TABS:

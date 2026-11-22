@@ -4,13 +4,23 @@ StreamPilot runs on **Windows 10 and 11, 64-bit**: download the ready-made app, 
 
 ## Download the app
 
-1. Open the [Releases](../../releases) page and download `StreamPilot-<version>-windows-x64.zip`.
-2. Unzip it to a folder of your choice, for example `C:\Apps\StreamPilot`. Keep everything in the `StreamPilot` folder together: the `.exe` needs the `_internal` folder next to it.
-3. Run `StreamPilot.exe`. You can pin it to the taskbar or make a desktop shortcut to it.
+The [Releases](../../releases) page has two downloads. Neither needs administrator rights.
 
-No installer, administrator rights or extra downloads are needed.
+**Installer (recommended): `StreamPilot-<version>-setup.exe`**
 
-**"Windows protected your PC"**: the app isn't code-signed, so Windows SmartScreen may warn the first time. Click **More info** › **Run anyway**. If you'd rather not, build it from source instead.
+1. Run it. It installs for your Windows account only, into `%LOCALAPPDATA%\Programs\StreamPilot`, and adds StreamPilot to the Start menu (and, if you tick it, the desktop).
+2. To update, run a newer installer: it replaces the app and keeps your playlists and settings.
+3. To uninstall: Windows Settings › Apps › StreamPilot.
+
+**Portable: `StreamPilot-<version>-portable-windows-x64.zip`**
+
+1. Unzip it anywhere, even a USB stick. Keep everything in the `StreamPilot` folder together: the `.exe` needs the `_internal` folder next to it.
+2. Run `StreamPilot.exe`. Everything it saves goes into a `data` folder beside it, and nothing is written to the PC. To remove it, delete the folder.
+3. The `portable.txt` file is what makes it portable. Delete it and the copy keeps its data in `%APPDATA%\StreamPilot`, like the installed app.
+
+Saved logins are encrypted for your Windows account, so a portable copy taken to another PC asks for them again.
+
+**"Windows protected your PC"**: the app isn't code-signed, so Windows SmartScreen warns the first time. Click **More info** › **Run anyway**. If you'd rather not, build it from source instead.
 
 ### First steps
 
@@ -26,8 +36,8 @@ Close StreamPilot, then unzip the new version over the old folder (or into a new
 
 ### Uninstalling
 
-1. Delete the `StreamPilot` folder.
-2. To remove your data too, delete `%APPDATA%\StreamPilot` (paste it into the Explorer address bar) and the registry key `HKEY_CURRENT_USER\Software\StreamPilot` (with `regedit`).
+1. Installed: Windows Settings › Apps › StreamPilot › Uninstall. Portable: delete the `StreamPilot` folder (its data goes with it).
+2. The installed app keeps your data when uninstalled. To remove it too, delete `%APPDATA%\StreamPilot` (paste it into the Explorer address bar) and the registry key `HKEY_CURRENT_USER\Software\StreamPilot` (with `regedit`).
 
 ## Building from source
 
@@ -55,7 +65,9 @@ $env:PATH = "$PWD\vendor;$env:PATH"
 .\build.ps1
 ```
 
-The app is then in `dist\StreamPilot\StreamPilot.exe`. To share it, zip the whole `dist\StreamPilot` folder.
+The app is then in `dist\StreamPilot\StreamPilot.exe`.
+
+To make the release files, install [Inno Setup 6](https://jrsoftware.org/isinfo.php) (`winget install --id JRSoftware.InnoSetup -e --scope user`) and run `.\tools\package.ps1`. It builds the app and writes the installer and the portable zip to `release\`.
 
 If PowerShell refuses to run the scripts ("running scripts is disabled on this system"), allow them for this window only, then run the step again:
 
