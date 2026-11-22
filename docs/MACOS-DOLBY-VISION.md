@@ -27,12 +27,17 @@ doesn't play MKV, which most IPTV movies and episodes are, so it can't replace m
 
 - macOS plays through the render API (`VideoView` is a `QOpenGLWidget`, `vo=libmpv`).
 - When `video-params` reports `colormatrix = dolbyvision`, `_hand_off_dolby_vision()` stops the in-app player
-  and continues the same title, from the same position, in a second libmpv instance with its own fullscreen
-  window (`vo=gpu-next`, `gpu-context=macvk`, mpv's own controls).
-- That instance runs on its own thread (`_MacMpv`): mpv's macOS window needs the main thread at times, so the GUI
-  thread must never wait in a libmpv call. Values are read from observed properties.
+  and continues the same title, from the same position, in the **mpv app** (Homebrew's `mpv` program) in its own
+  fullscreen window (`--vo=gpu-next --gpu-context=macvk`), with mpv's own keys and controls.
+- It's a separate program on purpose (`_DolbyVisionWindow`). A second libmpv inside our process was tried first:
+  its window showed the right colours but never got the keyboard (macOS beeped on every key), because only as an
+  app of its own does mpv receive key events, and it needs our main thread at moments, which risks hangs.
+- StreamPilot talks to it over mpv's JSON IPC socket, in a temporary folder only this account can open. The stream
+  address (which can contain the provider login) goes over that socket, never on the command line, which other
+  accounts can see. The app reads `time-pos` and `duration` every half second, for resuming.
 - Closing the window or pressing Q emits `handedBack` (playback stops, the position is saved for resuming).
-  Reaching the end emits `finished`, so episode autoplay continues.
+  Reaching the end (mpv reports `end-file` with reason `eof`) emits `finished`, so episode autoplay continues.
+- Without the mpv program (`brew install mpv`), the title keeps playing in the app, with a note about the colours.
 
 ## Option 3, not tried yet: convert Dolby Vision before OpenGL draws it
 
