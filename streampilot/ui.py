@@ -41,6 +41,7 @@ CATCHUP_LAG = 120      # seconds behind live the archive is trusted to reach
 CATCHUP_NEAR_LIVE = 120  # this close to the present, go live instead of opening the archive again
 CATCHUP_MIN_PLAYED = 5  # seconds a stream has to play before reopening it counts as progress
 SEEK_DELAY_MS = 400    # catch-up: wait for key repeats and drags to settle before reopening the stream
+SEEK_RUN_MS = 2000     # how long "[+1:20]" (moved so far) stays after the last skip
 TABS =[(LIVE, "Live TV"), (db.MOVIE, "Movies"), (db.SERIES, "Series")]
 SEARCH_HINT = "Search channels, TV guide, movies and series  (Ctrl+F)"
 GAP = "  "  # between a button's icon and its text: Qt's own gap is very tight
@@ -1121,6 +1122,10 @@ class MainWindow(QMainWindow):
         self.digit_timer = QTimer(self, singleShot=True, interval=1500, timeout=self._jump_to_digits)
         self.info_timer = QTimer(self, singleShot=True, interval=400, timeout=self._fetch_selected_info)
         self.seek_timer = QTimer(self, singleShot=True, interval=SEEK_DELAY_MS, timeout=self._seek_catchup)
+        # Skipping with the keys: the banner shows how far you've moved since you started ("[+1:20]") until the
+        # presses stop for a moment.
+        self._seek_run = 0.0
+        self.seek_run_timer = QTimer(self, singleShot=True, interval=SEEK_RUN_MS, timeout=self.banner_rerender)
         self.now_timer = QTimer(self, interval=NOW_REFRESH_MS, timeout=self._refresh_now)
         self.now_timer.start()
         self.update_timer = QTimer(self, interval=UPDATE_CHECK_MS, timeout=self._auto_update)
@@ -2547,7 +2552,8 @@ class MainWindow(QMainWindow):
                 "ends_at": time.time() + (dur - pos) if dur else None,
                 "has_next": True if p["kind"] == CATCHUP else (
                     self.play_index + 1 < len(self.play_list) if p["kind"] == EPISODE else None),
-                "volume": self.video.volume, "muted": self.video.muted, **self._track_names()}
+                "volume": self.video.volume, "muted": self.video.muted,
+                "seek_run": self._seek_run if self.seek_run_timer.isActive() else None, **self._track_names()}
 
     def _track_names(self):
         """Banner buttons: shown when there is a choice (2+ audio tracks, any subtitles)."""
@@ -3385,12 +3391,21 @@ class MainWindow(QMainWindow):
         if not self._playing_vod():
             return
         p = self.playing
+        before = p.get("pos") or 0.0
         if p["kind"] == CATCHUP:
             self._seek_in_archive(p, seconds if absolute else p["pos"] + seconds)
-            return
-        self.video.seek(seconds, absolute)
-        target = seconds if absolute else (p.get("pos") or 0) + seconds
-        p["pos"] = max(0.0, min(target, p.get("dur") or target))
+        else:
+            self.video.seek(seconds, absolute)
+            target = seconds if absolute else before + seconds
+            p["pos"] = max(0.0, min(target, p.get("dur") or target))
+        if absolute:  # Home, the bar: not a run of skips
+            self.seek_run_timer.stop()
+        else:
+            self._seek_run = (self._seek_run if self.seek_run_timer.isActive() else 0.0) + p["pos"] - before
+            self.seek_run_timer.start()
+        self.banner.render()
+
+    def banner_rerender(self):
         self.banner.render()
 
     def _seek_in_archive(self, p, target):

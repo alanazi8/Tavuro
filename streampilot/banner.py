@@ -443,6 +443,14 @@ def render_banner(data, osd_w, osd_h, info, logo):
         p.drawText(QRect(bx, row2_y, ew, row_h), Qt.AlignLeft | Qt.AlignVCenter, elapsed)
         p.setPen(dim)
         p.drawText(QRect(right - ew, row2_y, ew, row_h), Qt.AlignRight | Qt.AlignVCenter, total)
+        run = data.get("seek_run")
+        if run is not None and abs(run) >= 0.5:
+            # How far the skips so far have moved: [+1:20], or [−0:30] going back. Drawn under the elapsed time,
+            # so the bar doesn't move while the keys are held.
+            text = f"[{'+' if run > 0 else '−'}{duration_text(abs(run))}]"
+            p.setPen(white)
+            p.drawText(QRect(bx, row2_y + row_h - int(8 * s), int(300 * s), small_fm.height()),
+                       Qt.AlignLeft | Qt.AlignTop, text)
         bar = QRectF(bx + ew, row2_y + row_h / 2 - 3 * s, max(10, right - bx - 2 * ew), 6 * s)
         frac = min(1.0, max(0.0, pos / dur)) if dur else 0.0
         p.setPen(Qt.NoPen)
