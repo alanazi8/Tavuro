@@ -158,6 +158,20 @@ class SearchSorting(unittest.TestCase):
         page.hide()
 
 
+class ImdbLink(unittest.TestCase):
+    def test_only_imdb_title_pages(self):
+        from streampilot.vod import imdb_url, open_imdb
+        self.assertEqual(imdb_url("tt0111161"), "https://www.imdb.com/title/tt0111161/")
+        for bad in (None, "", "tt12", "nm0000001", "tt0111161/../x", "javascript:alert(1)"):
+            self.assertIsNone(imdb_url(bad))
+        with mock.patch("streampilot.vod.QDesktopServices.openUrl") as opened:
+            open_imdb("https://evil.example/title/tt0111161/")
+            open_imdb("file:///C:/Windows/notepad.exe")
+            opened.assert_not_called()
+            open_imdb("https://www.imdb.com/title/tt0111161/")
+            opened.assert_called_once()
+
+
 class LogoStub:
     class _Signal:
         def connect(self, _slot):

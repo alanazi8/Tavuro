@@ -7,10 +7,11 @@ the library, and shown when they arrive.
 import html
 import json
 import queue
+import re
 import time
 
-from PySide6.QtCore import QCoreApplication, QRect, QRectF, QSize, Qt, QThread, Signal
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtCore import QCoreApplication, QRect, QRectF, QSize, Qt, QThread, QUrl, Signal
+from PySide6.QtGui import QColor, QDesktopServices, QFont, QFontMetrics, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (
     QAbstractButton, QHBoxLayout, QLabel, QLayout, QPushButton, QSlider, QStyle, QStyledItemDelegate, QVBoxLayout,
     QWidget,
@@ -24,6 +25,18 @@ from .banner import (
 from .common import IMDB_YELLOW, THEME, field, provider_rating, score_text, votes_text
 
 GOLD = QColor("#ffc940")
+IMDB_ID_RE = re.compile(r"tt\d{7,10}")
+
+
+def imdb_url(imdb_id):
+    """The title's IMDb page, or None for anything that isn't an IMDb id."""
+    return f"https://www.imdb.com/title/{imdb_id}/" if imdb_id and IMDB_ID_RE.fullmatch(str(imdb_id)) else None
+
+
+def open_imdb(url):
+    """Open an IMDb title page in the browser; nothing else gets through."""
+    if re.fullmatch(r"https://www\.imdb\.com/title/tt\d{7,10}/", url or ""):
+        QDesktopServices.openUrl(QUrl(url))
 INFO_MAX_AGE = {db.MOVIE: 7 * 86400, db.SERIES: 12 * 3600}
 
 
@@ -276,6 +289,9 @@ class VodDetail(QWidget):
         col.setSpacing(6)
         self.title = QLabel(objectName="ChannelTitle", wordWrap=True, textFormat=Qt.PlainText)
         self.meta = QLabel(objectName="NowTitle", wordWrap=True, textFormat=Qt.RichText)
+        self.meta.setTextInteractionFlags(Qt.LinksAccessibleByMouse)  # the IMDb badge is a link
+        self.meta.linkActivated.connect(open_imdb)
+        self.meta.linkHovered.connect(lambda url: self.meta.setToolTip("Open on IMDb" if url else ""))
         self.show_imdb = False
         self.plot = QLabel(objectName="Dim", wordWrap=True, alignment=Qt.AlignTop | Qt.AlignLeft,
                            textFormat=Qt.PlainText)
@@ -355,9 +371,13 @@ class VodDetail(QWidget):
             facts.append(f"★ {score_text(rating)}")
         imdb = field(item, "imdb_rating") if self.show_imdb else None
         if imdb:
-            facts.append(f'<span style="background:{IMDB_YELLOW.name()}; color:#000000; font-weight:700">'
-                         f"&nbsp;IMDb&nbsp;</span> {score_text(imdb)}"
-                         f'<span style="color:{THEME.dim.name()}">&nbsp;({votes_text(item["imdb_votes"])}&nbsp;votes)</span>')
+            badge = (f'<span style="background:{IMDB_YELLOW.name()}; color:#000000; font-weight:700">'
+                     f"&nbsp;IMDb&nbsp;</span> {score_text(imdb)}")
+            url = imdb_url(field(item, "imdb_id"))
+            if url:  # the badge and score open the title's IMDb page
+                badge = f'<a href="{url}" style="color:{THEME.text.name()}; text-decoration:none">{badge}</a>'
+            facts.append(badge + f'<span style="color:{THEME.dim.name()}">'
+                                 f'&nbsp;({votes_text(item["imdb_votes"])}&nbsp;votes)</span>')
         if info.get("genre"):
             facts.append(html.escape(info["genre"]))
         if info.get("duration"):
