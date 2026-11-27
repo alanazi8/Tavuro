@@ -41,6 +41,7 @@ SECTIONS = [
         ("← →", "Back / forward 10 seconds (Settings › Player)"),
         ("Shift+← / Shift+→", "Back / forward 1 minute"),
         ("↑ ↓", "Volume (fullscreen)"),
+        ("[ / ]", "Slower / faster (0.5× – 2×)"),
         ("Home", "Start over"),
         ("PgUp / PgDn", "Previous / next episode"),
         ("Enter", "Banner, again to pause"),
@@ -52,7 +53,8 @@ SECTIONS = [
         ("+ / − / Wheel", "Volume, up to 200%"),
         ("M", "Mute (fullscreen)"),
         ("A / S", "Audio / subtitle track (fullscreen)"),
-        ("Right-click", "Tracks, sleep timer, playback info"),
+        ("Right-click", "Tracks, speed, picture shape, sleep timer, info"),
+        ("Subtitles menu", "Load a subtitle file (.srt …)"),
     ]),
     ("Lists and categories", "folder", [
         ("Right-click", "Hide, lock or move a category"),

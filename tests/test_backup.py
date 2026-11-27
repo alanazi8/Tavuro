@@ -1,0 +1,131 @@
+"""Backup and restore: one file with the playlists, their logins (encrypted with a password) and your own things.
+Run: python -m unittest discover tests"""
+import json
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from streampilot import backup, db  # noqa: E402
+
+FAST = mock.patch.multiple(backup, SCRYPT_N=2 ** 10)  # the real cost is slow on purpose; tests don't need it
+
+
+class Library:
+    """A fresh library in a temporary folder."""
+
+    def __init__(self, test):
+        folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        test.addCleanup(folder.cleanup)
+        patch = mock.patch.object(db, "DB_PATH", Path(folder.name) / "library.db")
+        patch.start()
+        self.lib = db.Library()
+        patch.stop()
+        test.addCleanup(self.lib.conn.close)
+        self.folder = Path(folder.name)
+
+
+@FAST
+class BackupAndRestore(unittest.TestCase):
+    SETTINGS = {"prefs/theme": "light", "prefs/seek_step": 25, "sort/movie/items": "year", "parental/pin": "pbkdf2$x",
+                "search_history/all": ["ufc", "news"], "geometry": b"\x01\x02", "volume": 140, "source": 3,
+                "splitter_vod": "abc", "subtitles/folder": "C:/Users/me/Downloads"}
+
+    def setUp(self):
+        self.home = Library(self)
+        lib = self.home.lib
+        self.sid = lib.add_source("My TV", "xtream", "http://host:8080", "me", "s3cret", "", "Agent/1")
+        lib.conn.execute("INSERT INTO favorites VALUES(?, ?)", (self.sid, "beIN Sports 1"))
+        lib.conn.execute("INSERT INTO vod_favorites VALUES(?, 'movie', '42')", (self.sid,))
+        lib.conn.execute("INSERT INTO resume VALUES(?, 'movie:42', 600.5, 7200, 1)", (self.sid,))
+        lib.conn.execute("INSERT INTO group_prefs(source_id, tab, grp, hidden, pos, locked) VALUES(?, 'live', 'Adult',"
+                         " 0, 3, 1)", (self.sid,))
+        lib.conn.execute("INSERT INTO folders VALUES(?, 'live', 'Sport', 0, 1)", (self.sid,))
+        lib.conn.commit()
+
+    def saved(self, password="correct horse"):
+        data = backup.make_backup(self.home.lib, self.SETTINGS, password)
+        path = self.home.folder / f"b{backup.EXTENSION}"
+        backup.write(path, data)
+        return path
+
+    def test_the_file_holds_no_readable_login(self):
+        text = self.saved().read_text(encoding="utf-8")
+        for secret in ("s3cret", "http://host:8080", '"me"'):
+            self.assertNotIn(secret, text)
+        self.assertIn("beIN Sports 1", text)  # your own things are plain
+
+    def test_only_settings_that_travel(self):
+        data = backup.read(self.saved())
+        self.assertEqual(data["settings"]["prefs/seek_step"], 25)
+        self.assertEqual(data["settings"]["search_history/all"], ["ufc", "news"])
+        for local in ("geometry", "volume", "source", "splitter_vod", "subtitles/folder"):
+            self.assertNotIn(local, data["settings"])
+
+    def test_restore_on_another_computer(self):
+        other = Library(self).lib
+        settings, added, merged = backup.restore(other, backup.read(self.saved()), "correct horse")
+        self.assertEqual((added, merged), (1, 0))
+        src = other.sources()[0]
+        self.assertEqual((src["name"], src["url"], src["username"], src["password"], src["user_agent"]),
+                         ("My TV", "http://host:8080", "me", "s3cret", "Agent/1"))
+        sid = src["id"]
+        self.assertEqual(other.favorite_names(sid), {"beIN Sports 1"})
+        self.assertEqual(other.resume_position(sid, "movie:42"), 600.5)
+        row = other.conn.execute("SELECT locked, pos FROM group_prefs WHERE source_id=? AND grp='Adult'",
+                                 (sid,)).fetchone()
+        self.assertEqual(tuple(row), (1, 3))
+        self.assertEqual(settings["prefs/theme"], "light")
+        self.assertEqual(settings["parental/pin"], "pbkdf2$x")
+
+    def test_wrong_password_changes_nothing(self):
+        other = Library(self).lib
+        with self.assertRaises(backup.WrongPassword):
+            backup.restore(other, backup.read(self.saved()), "wrong one")
+        self.assertEqual(other.sources(), [])
+
+    def test_a_playlist_already_here_is_filled_in_not_doubled(self):
+        data = backup.read(self.saved())
+        self.home.lib.conn.execute("DELETE FROM favorites")
+        self.home.lib.conn.commit()
+        _settings, added, merged = backup.restore(self.home.lib, data, "correct horse")
+        self.assertEqual((added, merged), (0, 1))
+        self.assertEqual(len(self.home.lib.sources()), 1)
+        self.assertEqual(self.home.lib.favorite_names(self.sid), {"beIN Sports 1"})
+
+    def test_short_password_refused(self):
+        with self.assertRaises(backup.BackupError):
+            backup.make_backup(self.home.lib, {}, "123")
+
+    def test_not_a_backup(self):
+        path = self.home.folder / "x.spbackup"
+        for content in ("not json", json.dumps({"format": "something else"}),
+                        json.dumps({"format": backup.FORMAT, "version": 99, "playlists": [], "settings": {},
+                                    "logins": {}})):
+            path.write_text(content, encoding="utf-8")
+            with self.assertRaises(backup.BackupError):
+                backup.read(path)
+
+    def test_a_tampered_file_cant_make_restore_hang(self):
+        data = backup.read(self.saved())
+        data["logins"]["n"] = 2 ** 30
+        with self.assertRaises(backup.BackupError):
+            backup.restore(Library(self).lib, data, "correct horse")
+
+    def test_unknown_tables_and_columns_are_ignored(self):
+        data = backup.read(self.saved())
+        data["playlists"][0]["tables"]["sources"] = {"columns": ["name"], "rows": [["evil"]]}
+        data["playlists"][0]["tables"]["favorites"]["columns"] = ["name", "evil_column"]
+        data["playlists"][0]["tables"]["favorites"]["rows"] = [["Channel A", "x"]]
+        other = Library(self).lib
+        backup.restore(other, data, "correct horse")
+        self.assertEqual(len(other.sources()), 1)
+        self.assertEqual(other.favorite_names(other.sources()[0]["id"]), {"Channel A"})
+
+
+if __name__ == "__main__":
+    unittest.main()

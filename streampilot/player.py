@@ -105,7 +105,7 @@ VOD_FILE_OPTIONS = dict(demuxer_max_back_bytes="64MiB")
 
 FORWARDED_KEYS = [
     "UP", "DOWN", "LEFT", "RIGHT", "PGUP", "PGDWN", "HOME", "ENTER", "KP_ENTER", "ESC", "BS",
-    "SPACE", "F1", "F11", "f", "g", "w", "m", "l", "i", "a", "s", "+", "-", "=", "Ctrl+d", "Shift+LEFT", "Shift+RIGHT",
+    "SPACE", "F1", "F11", "f", "g", "w", "m", "l", "i", "a", "s", "+", "-", "=", "Ctrl+d", "Shift+LEFT", "Shift+RIGHT", "[", "]",
     *"0123456789",
 ]
 KEY_ALIASES = {"KP_ENTER": "ENTER", "F11": "f", "=": "+"}
@@ -166,6 +166,22 @@ def track_label(track):
 SUB_STYLE_KEYS = ("sub-border-style", "sub-outline-color", "sub-outline-size", "sub-shadow-offset", "sub-color")
 SUB_BOX_PADDING = 8  # in mpv's subtitle units (scaled with the picture)
 MPV_APP_PATHS = ("/opt/homebrew/bin/mpv", "/usr/local/bin/mpv")  # Homebrew on Apple Silicon, on Intel Macs
+
+
+SPEEDS = (0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0)  # movies, episodes and catch-up; live TV always plays at 1×
+# Picture shape: key -> (menu label, mpv properties). Fit keeps the video's own shape inside the window.
+PICTURE_MODES = {
+    "fit": ("Fit  (original shape)", {"keepaspect": True, "panscan": 0.0, "video-aspect-override": "-1"}),
+    "fill": ("Fill  (crop the edges)", {"keepaspect": True, "panscan": 1.0, "video-aspect-override": "-1"}),
+    "stretch": ("Stretch to the window", {"keepaspect": False, "panscan": 0.0, "video-aspect-override": "-1"}),
+    "16:9": ("Force 16:9", {"keepaspect": True, "panscan": 0.0, "video-aspect-override": "16:9"}),
+    "4:3": ("Force 4:3", {"keepaspect": True, "panscan": 0.0, "video-aspect-override": "4:3"}),
+}
+SUBTITLE_FILES = "Subtitles (*.srt *.ass *.ssa *.vtt *.sub *.smi *.sup);;All files (*)"
+
+
+def speed_text(speed):
+    return f"{speed:g}×"
 
 
 def mpv_app():
@@ -322,6 +338,9 @@ class VideoView(_Surface):
         self.setMinimumSize(320, 180)
         self.setMouseTracking(True)
         self._last_press, self._last_press_pos = 0.0, QPointF()
+        self.speed = 1.0          # kept while the app runs; applies to everything but live TV
+        self.picture = "fit"      # PICTURE_MODES key, kept while the app runs
+        self._extra_subs = []     # subtitle files loaded for the current title (added again after a reconnect)
         self.seek_step = 10  # seconds per ← →: Settings › Player (also used by the macOS Dolby Vision window)
         self._cursor_timer = QTimer(self, singleShot=True, interval=CURSOR_HIDE_MS, timeout=self._hide_cursor)
 
@@ -398,6 +417,8 @@ class VideoView(_Surface):
             self.status.emit("Blocked: this stream's address isn't http or https")
             return
         self._close_dolby_vision()
+        if url != self._url:
+            self._extra_subs = []  # another title: its own subtitles only
         self._url, self._user_agent, self._live = url, user_agent, live
         self._last_pos = float(start or 0)
         self._window, self._reopen, self._retries = window, reopen, retries
@@ -451,6 +472,49 @@ class VideoView(_Surface):
                 self._session_audio = lang
         else:
             self._session_subs = lang if track else ""
+
+    # Speed, picture shape and subtitle files
+    def set_speed(self, speed):
+        """Playback speed for movies, episodes and catch-up (live TV stays at 1×)."""
+        self.speed = min(max(float(speed), SPEEDS[0]), SPEEDS[-1])
+        self._apply_speed()
+
+    def step_speed(self, step):
+        """One step faster (+1) or slower (-1) through SPEEDS; returns the new speed."""
+        i = min(range(len(SPEEDS)), key=lambda k: abs(SPEEDS[k] - self.speed))
+        self.set_speed(SPEEDS[max(0, min(len(SPEEDS) - 1, i + step))])
+        return self.speed
+
+    def _apply_speed(self):
+        try:
+            self._mpv.speed = 1.0 if self._live else self.speed
+        except (SystemError, TypeError, AttributeError):
+            pass
+
+    def set_picture(self, mode):
+        if mode in PICTURE_MODES:
+            self.picture = mode
+            self._apply_picture()
+
+    def _apply_picture(self):
+        for prop, value in PICTURE_MODES[self.picture][1].items():
+            try:
+                self._mpv[prop] = value
+            except (SystemError, TypeError, AttributeError):
+                pass
+
+    def add_subtitle(self, path):
+        """Show a subtitle file with the current title. False when mpv couldn't read it."""
+        if not self._url or not os.path.isfile(path):
+            return False
+        try:
+            self._mpv.command("sub-add", path, "select")
+        except Exception:  # noqa: BLE001 - mpv reports a file it can't parse as a failed command
+            return False
+        if path not in self._extra_subs:
+            self._extra_subs.append(path)
+        self._chosen.pop("sid", None)  # the file is the choice now, not a track number from before
+        return True
 
     def lift_subtitles(self, fraction):
         """Raise subtitles above the bottom `fraction` of the picture (the banner), 0 to put them back."""
@@ -668,7 +732,9 @@ class VideoView(_Surface):
         self._retry_timer.stop()
         file_options = dict(self._track_options())
         if not self._live:
-            file_options.update(VOD_FILE_OPTIONS, start=f"{start:.1f}")
+            file_options.update(VOD_FILE_OPTIONS, start=f"{start:.1f}", speed=f"{self.speed:g}")
+        for prop, value in PICTURE_MODES[self.picture][1].items():  # the same picture shape in mpv's window
+            file_options[prop] = ("yes" if value else "no") if isinstance(value, bool) else str(value)
         self._dv = _DolbyVisionWindow(program, self._url, self._user_agent, file_options, self, live=self._live,
                                       seek_step=self.seek_step, volume=self.volume, muted=self.muted)
         self._dv.position.connect(self._on_dv_position)
@@ -720,6 +786,8 @@ class VideoView(_Surface):
             return
         self._mpv["user-agent"] = self._user_agent or "Mozilla/5.0"
         self._mpv.pause = False
+        self._apply_speed()
+        self._apply_picture()
         if self._live:
             self._mpv.loadfile(self._url, **self._track_options())
         else:
@@ -810,6 +878,11 @@ class VideoView(_Surface):
     def _on_file_loaded(self, when):
         if self._load_t0 is not None and self._opened_t is None:
             self._opened_t = when
+        for i, path in enumerate(self._extra_subs):  # reopened after a dropout: the loaded files come back
+            try:
+                self._mpv.command("sub-add", path, "select" if i == len(self._extra_subs) - 1 else "auto")
+            except Exception:  # noqa: BLE001 - the file moved or went away since
+                pass
 
     def _on_restart(self, when):
         self._retries = 0

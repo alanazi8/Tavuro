@@ -69,7 +69,7 @@ def _swatch(color):
 
 
 PAGE_ICONS = {"Appearance": "all", "Layout": "guide", "Player": "play", "Updates": "refresh", "TV guide": "recent",
-              "Ratings": "star", "Parental control": "lock"}
+              "Ratings": "star", "Parental control": "lock", "Backup": "folder"}
 PART_ICONS = {"live": "live", "guide": "guide", "movie": "movie", "series": "series"}
 
 
@@ -210,6 +210,8 @@ class SettingsDialog(PrefsDialog):
     updateNow = Signal(str)   # a part (db.PARTS), or "all"
     setPin = Signal()
     removePin = Signal()
+    backupRequested = Signal()
+    restoreRequested = Signal()
 
     def __init__(self, prefs, parent=None):
         super().__init__(prefs, parent)
@@ -345,6 +347,31 @@ class SettingsDialog(PrefsDialog):
                       objectName="Dim", wordWrap=True)
         form.addRow(note)
         tabs.addTab(parental, "Parental control")
+
+        backup_page, form = page()
+        form.addRow(QLabel("Save your playlists, their logins and your own things to one file, to keep it safe or "
+                           "to move StreamPilot to another computer.", wordWrap=True))
+        backup_buttons = QHBoxLayout()
+        save = QPushButton("  Back up to a file…", clicked=lambda: self.backupRequested.emit())
+        save.setIcon(icons.icon("folder", selected_color=None))
+        load = QPushButton("  Restore from a file…", clicked=lambda: self.restoreRequested.emit())
+        load.setIcon(icons.icon("refresh", selected_color=None))
+        for b in (save, load):
+            b.setMinimumHeight(THEME.px(38))
+            backup_buttons.addWidget(b)
+        backup_buttons.addStretch()
+        form.addRow(backup_buttons)
+        form.addRow(QLabel(
+            "In the backup: your playlists with their addresses and logins, favorites, folders, hidden and locked "
+            "categories and their order, resume points and Continue watching, recently watched channels, reminders, "
+            "recent searches, and these settings (the parental PIN too).\n\n"
+            "Not in it: channels, movies, series and the TV guide. They load again from your provider after a "
+            "restore.\n\n"
+            "Logins and addresses are encrypted with a password you choose; you need it to restore. Restoring adds "
+            "the backup's playlists to the ones here (a playlist that's already here gets the backup's favorites "
+            "and the like added to it), replaces these settings, and restarts StreamPilot.",
+            objectName="Dim", wordWrap=True))
+        tabs.addTab(backup_page, "Backup")
 
         buttons = QHBoxLayout()
         buttons.addWidget(QPushButton("Restore defaults", clicked=self._restore))

@@ -2,10 +2,14 @@
 with a fullscreen player mode and an info banner drawn on the video."""
 import json
 import math
+import os
+import sys
 import time
 from datetime import datetime
 
-from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QRectF, QSettings, QSize, Qt, QThread, QTimer, Signal
+from PySide6.QtCore import (
+    QEvent, QPoint, QPointF, QProcess, QRect, QRectF, QSettings, QSize, QStandardPaths, Qt, QThread, QTimer, Signal,
+)
 from PySide6.QtGui import (
     QColor, QCursor, QFont, QFontMetrics, QGuiApplication, QIcon, QImage, QKeySequence, QPainter, QPen, QPixmap, QShortcut,
     QStandardItem, QStandardItemModel,
@@ -17,7 +21,7 @@ from PySide6.QtWidgets import (
     QStyledItemDelegate, QStyleFactory, QVBoxLayout, QWidget,
 )
 
-from . import APP_NAME, banner, db, icons, sources, system, vault
+from . import APP_NAME, backup, banner, db, icons, sources, system, vault
 from .banner import AUDIO, EXIT, MUTE, NEXT, PAUSE, SUBS, VOLUME, Banner, badges_for, duration_text
 from .common import (ROW_ROLE, THEME, RowModel, date_text, day_bounds, day_name, day_offset, field, hhmm, local_dt,
                      when_text)
@@ -25,7 +29,7 @@ from .guide import GuideView
 from .help import HelpDialog
 from .imdb import ImdbWorker
 from .logos import LogoCache
-from .player import VideoView, track_label, track_name
+from .player import PICTURE_MODES, SPEEDS, SUBTITLE_FILES, VideoView, speed_text, track_label, track_name
 from .search import SearchPage
 from .settings import SUB_KEYS, SettingsDialog, SubtitleDialog, load_prefs, save_prefs
 from .vod import EpisodeDelegate, InfoFetcher, PosterDelegate, Transport, VodDetail, needs_info
@@ -90,6 +94,7 @@ QT_KEYS = {
     Qt.Key_Escape: "ESC", Qt.Key_Backspace: "BS", Qt.Key_Space: "SPACE", Qt.Key_F: "f",
     Qt.Key_F11: "f", Qt.Key_G: "g", Qt.Key_W: "w", Qt.Key_M: "m", Qt.Key_L: "l", Qt.Key_I: "i", Qt.Key_A: "a", Qt.Key_S: "s", Qt.Key_Plus: "+",
     Qt.Key_Equal: "+", Qt.Key_Minus: "-", Qt.Key_F1: "F1", Qt.Key_Home: "HOME",
+    Qt.Key_BracketLeft: "[", Qt.Key_BracketRight: "]",
     **{getattr(Qt, f"Key_{d}"): str(d) for d in range(10)},
 }
 NAV_KEYS = ("UP", "DOWN", "LEFT", "RIGHT", "PGUP", "PGDWN", "HOME", "ENTER", "ESC", "BS")
@@ -795,6 +800,54 @@ def expiry_warning(source):
 
 # Dialogs
 
+class BackupPasswordDialog(QDialog):
+    """The password that protects a backup's logins: typed twice when saving, once when restoring."""
+
+    def __init__(self, parent, saving, error=""):
+        super().__init__(parent)
+        self.saving = saving
+        self.setWindowTitle("Back up" if saving else "Restore")
+        self.setMinimumWidth(THEME.px(460))
+        layout = QVBoxLayout(self)
+        layout.setSpacing(10)
+        layout.addWidget(QLabel(
+            "Choose a password for this backup. It encrypts your logins and addresses in the file, and you'll need "
+            f"it to restore. At least {backup.MIN_PASSWORD} characters." if saving
+            else "Enter the password this backup was saved with.", wordWrap=True))
+        form = QFormLayout()
+        self.password = QLineEdit(echoMode=QLineEdit.Password)
+        form.addRow("Password", self.password)
+        self.again = QLineEdit(echoMode=QLineEdit.Password)
+        if saving:
+            form.addRow("Again", self.again)
+        layout.addLayout(form)
+        self.error = QLabel(error, objectName="Dim", wordWrap=True)
+        self.error.setStyleSheet("color: #e5484d;")
+        self.error.setVisible(bool(error))
+        layout.addWidget(self.error)
+        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        buttons.button(QDialogButtonBox.Ok).setText("Back up" if saving else "Restore")
+        buttons.accepted.connect(self._check)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+        self.password.setFocus()
+
+    def _check(self):
+        text = self.password.text()
+        problem = ""
+        if self.saving and len(text) < backup.MIN_PASSWORD:
+            problem = f"Use at least {backup.MIN_PASSWORD} characters."
+        elif self.saving and text != self.again.text():
+            problem = "The two passwords don't match."
+        elif not text:
+            problem = "Enter the password."
+        if problem:
+            self.error.setText(problem)
+            self.error.show()
+            return
+        self.accept()
+
+
 class SourceForm(QDialog):
     """Add a playlist or account, or edit one: `saved` is its row, and the form starts with its values."""
 
@@ -1081,6 +1134,7 @@ class MainWindow(QMainWindow):
         self.play_source = None
         self.previous = None
         self.closing = False
+        self._restored = False  # a backup was restored: the app restarts without saving over its settings
         self.settings_dialog = None  # while open: told when a cleared guide has reloaded
         self.info_row = None         # the channel shown under the player
         self.picked = False          # a programme was picked there, so the minute timer leaves the panel alone
@@ -2599,6 +2653,7 @@ class MainWindow(QMainWindow):
         self._menu_header(menu, "Audio" if kind == "audio" else "Subtitles")
         if kind == "sub":
             menu.addAction(icons.icon("settings"), "Subtitle settings…", self.open_subtitle_settings)
+            menu.addAction(icons.icon("plus"), "Load subtitle file…", self._load_subtitle_file)
             menu.addSeparator()
             off = menu.addAction("Off", lambda: self._select_track("sub", None))
             off.setCheckable(True)
@@ -2664,6 +2719,17 @@ class MainWindow(QMainWindow):
             menu.addAction(icons.icon("fullscreen"), "Fullscreen", lambda: self.set_fullscreen(True))
         if self._playing_vod():
             menu.addAction("Start over", lambda: self._seek(0, absolute=True))
+            speed = menu.addMenu(f"Speed  ·  {speed_text(self.video.speed)}")
+            for s in SPEEDS:
+                action = speed.addAction(speed_text(s) + ("  (normal)" if s == 1 else ""),
+                                         lambda s=s: self._set_speed(s))
+                action.setCheckable(True)
+                action.setChecked(abs(self.video.speed - s) < 0.01)
+        picture = menu.addMenu(f"Picture  ·  {PICTURE_MODES[self.video.picture][0].split('  ')[0]}")
+        for key, (label, _props) in PICTURE_MODES.items():
+            action = picture.addAction(label, lambda k=key: self._set_picture(k))
+            action.setCheckable(True)
+            action.setChecked(self.video.picture == key)
         if self._playing_kind() == CATCHUP:
             menu.addAction("Previous programme", lambda: self.zap(-1))
             menu.addAction("Next programme", lambda: self.zap(1))
@@ -2672,6 +2738,34 @@ class MainWindow(QMainWindow):
         self._sleep_menu(menu)
         menu.addAction(icons.icon("stop"), "Stop", lambda: (self.set_fullscreen(False), self._stop_playback()))
         menu.exec(QCursor.pos())
+
+    def _set_speed(self, speed):
+        self.video.set_speed(speed)
+        self.video.osd(f"Speed {speed_text(self.video.speed)}", 1500)
+
+    def _step_speed(self, step):
+        self.video.osd(f"Speed {speed_text(self.video.step_speed(step))}", 1500)
+
+    def _set_picture(self, mode):
+        self.video.set_picture(mode)
+        self.video.osd(PICTURE_MODES[mode][0].split("  ")[0], 1500)
+
+    def _load_subtitle_file(self):
+        """Pick a subtitle file (.srt and the like) to show with what's playing."""
+        if not self.playing:
+            return
+        folder = str(self.settings.value("subtitles/folder", "") or "")
+        path, _ = QFileDialog.getOpenFileName(self, "Load subtitle file", folder, SUBTITLE_FILES)
+        if not path:
+            return
+        self.settings.setValue("subtitles/folder", os.path.dirname(path))
+        name = os.path.basename(path)
+        if self.video.add_subtitle(path):
+            self.video.osd(f"Subtitles: {name}", 2500)
+            self.statusBar().showMessage(f"Subtitles loaded from {name}", 5000)
+        else:
+            self.video.osd(f"Couldn't read {name}", 3000)
+            self.statusBar().showMessage(f"Couldn't read {name}: it isn't a subtitle file mpv understands", 8000)
 
     def _show_programme(self, p):
         """A programme picked from the schedule or a search: its time and description under the channel name."""
@@ -3628,6 +3722,7 @@ class MainWindow(QMainWindow):
             "a": (lambda: self._cycle_track("audio")) if self.playing and self.fullscreen else None,
             "s": (lambda: self._cycle_track("sub")) if self.playing and self.fullscreen else None,
             "+": lambda: self._change_volume(5), "-": lambda: self._change_volume(-5),
+            "[": (lambda: self._step_speed(-1)) if vod else None, "]": (lambda: self._step_speed(1)) if vod else None,
             "WHEEL_UP": lambda: self._change_volume(5), "WHEEL_DOWN": lambda: self._change_volume(-5),
             "Ctrl+d": self._toggle_favorite_key,
             "w": self._watch_reminder if self._pending_reminder else None,
@@ -3900,11 +3995,97 @@ class MainWindow(QMainWindow):
         dialog.setPin.connect(lambda: (self.set_pin(), dialog.set_pin_state(bool(self._pin_hash()))))
         dialog.removePin.connect(lambda: (self.remove_pin(), dialog.set_pin_state(bool(self._pin_hash()))))
         dialog.set_pin_state(bool(self._pin_hash()))
+        dialog.backupRequested.connect(lambda: self.save_backup(dialog))
+        dialog.restoreRequested.connect(lambda: self.restore_backup(dialog))
         dialog.set_guide_info(self._guide_summary())
         self.settings_dialog = dialog
         dialog.exec()
         self.settings_dialog = None
+        if not self._restored:  # a restore wrote the backup's settings: keep them
+            save_prefs(self.settings, self.prefs)
+
+    # Backup and restore (Settings › Backup)
+    def save_backup(self, parent):
+        ask = BackupPasswordDialog(parent, saving=True)
+        if ask.exec() != QDialog.Accepted:
+            return
+        name = f"StreamPilot backup {datetime.now():%Y-%m-%d}{backup.EXTENSION}"
+        start = os.path.join(QStandardPaths.writableLocation(QStandardPaths.DocumentsLocation), name)
+        path, _ = QFileDialog.getSaveFileName(parent, "Save backup", start,
+                                              f"StreamPilot backup (*{backup.EXTENSION})")
+        if not path:
+            return
+        if not path.lower().endswith(backup.EXTENSION):
+            path += backup.EXTENSION
+        self._save_resume()
         save_prefs(self.settings, self.prefs)
+        self.settings.sync()
+        settings = {key: self.settings.value(key) for key in self.settings.allKeys()}
+        try:
+            data = backup.make_backup(self.lib, settings, ask.password.text())
+            backup.write(path, data)
+        except (backup.BackupError, OSError) as e:
+            QMessageBox.warning(parent, APP_NAME, f"The backup wasn't saved.\n\n{e}")
+            return
+        count = len(data["playlists"])
+        QMessageBox.information(parent, APP_NAME, f"Backed up {count} playlist{'s' * (count != 1)} and your settings "
+                                f"to:\n{path}\n\nKeep the password: you need it to restore.")
+
+    def restore_backup(self, parent):
+        folder = QStandardPaths.writableLocation(QStandardPaths.DocumentsLocation)
+        path, _ = QFileDialog.getOpenFileName(parent, "Restore backup", folder,
+                                              f"StreamPilot backup (*{backup.EXTENSION});;All files (*)")
+        if not path:
+            return
+        try:
+            data = backup.read(path)
+        except backup.BackupError as e:
+            QMessageBox.warning(parent, APP_NAME, str(e))
+            return
+        info = backup.summary(data)
+        made = date_text(info["created"], "%d %b %Y, %H:%M") if info["created"] else "an unknown date"
+        names = "\n".join(f"  •  {n}" for n in info["playlists"][:12]) or "  (no playlists)"
+        if len(info["playlists"]) > 12:
+            names += f"\n  …and {len(info['playlists']) - 12} more"
+        if QMessageBox.question(
+                parent, APP_NAME,
+                f"Restore this backup from {made}?\n\nPlaylists:\n{names}\n\nThey're added to the playlists here, "
+                "with their favorites, folders, resume points and the like. Your settings are replaced by the "
+                "backup's. StreamPilot then restarts.") != QMessageBox.Yes:
+            return
+        error = ""
+        while True:
+            ask = BackupPasswordDialog(parent, saving=False, error=error)
+            if ask.exec() != QDialog.Accepted:
+                return
+            try:
+                settings, added, merged = backup.restore(self.lib, data, ask.password.text())
+                break
+            except backup.WrongPassword as e:
+                error = str(e)
+            except backup.BackupError as e:
+                QMessageBox.warning(parent, APP_NAME, f"Nothing was restored.\n\n{e}")
+                return
+        for key, value in settings.items():
+            self.settings.setValue(key, value)
+        self.settings.sync()
+        self._restored = True
+        self.prefs = load_prefs(self.settings)
+        QMessageBox.information(
+            parent, APP_NAME, f"Restored: {added} playlist{'s' * (added != 1)} added"
+            + (f", {merged} already here filled in" if merged else "") + ".\n\nStreamPilot restarts now. New "
+            "playlists load their channels, movies and guide from the provider after the restart.")
+        parent.reject()
+        QTimer.singleShot(0, self._restart)
+
+    def _restart(self):
+        """Start a new StreamPilot, then close this one (after a restore)."""
+        if getattr(sys, "frozen", False):
+            program, args = sys.executable, sys.argv[1:]
+        else:
+            program, args = sys.executable, [os.path.abspath(sys.argv[0])] + sys.argv[1:]
+        QProcess.startDetached(program, args, os.getcwd())
+        self.close()
 
     def _guide_summary(self):
         count, oldest = self.lib.guide_stats()
@@ -4018,7 +4199,8 @@ class MainWindow(QMainWindow):
         self._save_resume()
         self.splitter_states[self._layout()] = self.splitter.saveState()
         self.settings.setValue("geometry", self.saveGeometry())
-        self.settings.setValue("live_view", self.live_view)
+        if not self._restored:
+            self.settings.setValue("live_view", self.live_view)
         self.toast.hide()
         for layout, key in SPLITTER_KEYS:
             if layout in self.splitter_states:

@@ -149,9 +149,11 @@ class Dialogs(unittest.TestCase):
 
     def test_settings_pages_are_all_reachable(self):
         dialog = SettingsDialog(dict(DEFAULTS))
-        self.assertEqual(dialog.tabs.count(), 7)
+        self.assertEqual(dialog.tabs.count(), 8)
         dialog.tabs.show_page("Parental control")
         self.assertEqual(dialog.tabs.pages.currentIndex(), 6)
+        dialog.tabs.show_page("Backup")
+        self.assertEqual(dialog.tabs.pages.currentIndex(), 7)
 
     def test_playlist_cards(self):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder, \
