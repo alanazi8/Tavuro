@@ -17,7 +17,7 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import (
     QAbstractItemView, QButtonGroup, QComboBox, QCompleter, QDialog, QDialogButtonBox, QFileDialog, QFormLayout,
     QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListView, QListWidget, QListWidgetItem, QMainWindow, QMenu,
-    QApplication, QMessageBox, QProgressBar, QProxyStyle, QPushButton, QToolButton, QSplitter, QSplitterHandle, QStackedWidget, QStyle,
+    QApplication, QMessageBox, QProgressBar, QProxyStyle, QPushButton, QSpinBox, QToolButton, QSplitter, QSplitterHandle, QStackedWidget, QStyle,
     QStyledItemDelegate, QStyleFactory, QSystemTrayIcon, QVBoxLayout, QWidget,
 )
 
@@ -805,6 +805,54 @@ def expiry_warning(source):
 
 
 # Dialogs
+
+class RecordTimeDialog(QDialog):
+    """How long to record a channel that has no guide: hours (0-12) and minutes. Minutes go to 59, or to 60 when
+    the hours are 0, so a full hour can also be typed as 0:60."""
+
+    MAX_HOURS = 12
+
+    def __init__(self, channel_name, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Record for")
+        layout = QVBoxLayout(self)
+        layout.setSpacing(12)
+        layout.addWidget(QLabel(f"How long should StreamPilot record {channel_name}? It starts now.", wordWrap=True))
+        row = QHBoxLayout()
+        row.setSpacing(8)
+        self.hours = QSpinBox(minimum=0, maximum=self.MAX_HOURS, value=1, suffix="  h")
+        self.mins = QSpinBox(minimum=0, maximum=59, value=0, suffix="  min")
+        for box in (self.hours, self.mins):
+            box.setMinimumSize(THEME.px(110), THEME.px(38))
+            box.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+            row.addWidget(box)
+        row.addStretch()
+        layout.addLayout(row)
+        self.ends = QLabel(objectName="Dim")
+        layout.addWidget(self.ends)
+        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        self.ok = buttons.button(QDialogButtonBox.Ok)
+        self.ok.setText("Record")
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+        self.hours.valueChanged.connect(self._update)
+        self.mins.valueChanged.connect(self._update)
+        self._update()
+        self.hours.setFocus()
+        self.hours.selectAll()
+
+    def _update(self):
+        self.mins.setMaximum(60 if self.hours.value() == 0 else 59)
+        total = self.minutes()
+        self.ok.setEnabled(total > 0)
+        end = datetime.now().timestamp() + total * 60
+        self.ends.setText(f"Records until {hhmm(end)} ({total // 60}:{total % 60:02d})" if total
+                          else "Choose a time longer than 0 minutes.")
+
+    def minutes(self):
+        return self.hours.value() * 60 + self.mins.value()
+
 
 def eye_button():
     """The eye next to a password box: click to see what's typed, again to hide it."""
@@ -2822,6 +2870,15 @@ class MainWindow(QMainWindow):
             for minutes in RECORD_NOW_CHOICES:
                 record.addAction(f"{minutes} minutes" if minutes < 60 else f"{minutes // 60} hour{'s' * (minutes > 60)}",
                                  lambda m=minutes: self._record_for(p, m))
+            record.addSeparator()
+            record.addAction("Custom time…", lambda: self._record_for_custom(p))
+
+    def _record_for_custom(self, channel):
+        if self.fullscreen:
+            self.set_fullscreen(False)
+        dialog = RecordTimeDialog(channel["name"], self)
+        if dialog.exec() == QDialog.Accepted and dialog.minutes():
+            self._record_for(channel, dialog.minutes())
 
     def _set_speed(self, speed):
         self.video.set_speed(speed)

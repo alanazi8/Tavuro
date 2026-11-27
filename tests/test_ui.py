@@ -194,6 +194,26 @@ class SeekStep(unittest.TestCase):
         self.assertEqual(key_name(QKeyEvent(QEvent.KeyPress, Qt.Key_Up, Qt.NoModifier)), "UP")
 
 
+class RecordForCustomTime(unittest.TestCase):
+    def test_limits(self):
+        from streampilot.ui import RecordTimeDialog
+        d = RecordTimeDialog("Channel")
+        self.assertEqual(d.minutes(), 60)  # starts at 1 hour
+        d.hours.setValue(99)
+        self.assertEqual(d.hours.value(), 12)  # hours stop at 12
+        self.assertEqual(d.mins.maximum(), 59)
+        d.hours.setValue(0)
+        self.assertEqual(d.mins.maximum(), 60)  # 0 h: minutes may reach 60
+        d.mins.setValue(60)
+        self.assertEqual(d.minutes(), 60)
+        d.mins.setValue(0)
+        self.assertFalse(d.ok.isEnabled())  # 0:00 can't be recorded
+        d.hours.setValue(2)
+        d.mins.setValue(45)
+        self.assertTrue(d.ok.isEnabled())
+        self.assertEqual(d.minutes(), 165)
+
+
 class ImdbLink(unittest.TestCase):
     def test_only_imdb_title_pages(self):
         from streampilot.vod import imdb_url, open_imdb
