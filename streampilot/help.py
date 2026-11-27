@@ -38,8 +38,9 @@ SECTIONS = [
         ("W", "Watch a reminded programme"),
     ]),
     ("Movies, episodes and catch-up", "movie", [
-        ("← →", "Back / forward 10 seconds"),
-        ("↑ ↓", "Back / forward 1 minute"),
+        ("← →", "Back / forward 10 seconds (Settings › Player)"),
+        ("Shift+← / Shift+→", "Back / forward 1 minute"),
+        ("↑ ↓", "Volume (fullscreen)"),
         ("Home", "Start over"),
         ("PgUp / PgDn", "Previous / next episode"),
         ("Enter", "Banner, again to pause"),

@@ -13,13 +13,14 @@ from .db import DEFAULT_PAST_DAYS, DEFAULT_UPDATE_DAYS, GUIDE_PAST_DAYS, PART_NA
 
 DEFAULTS = dict(
     theme="dark", accent="blue", text_size=100, poster="medium", density="comfortable", player_side="right",
-    banner_secs=5, show_clock=True, autoplay_next=True, audio_lang="", subs_lang="", sub_scale=100, sub_offset=0, sub_bg="none", sub_bg_opacity=75, imdb=True,
+    banner_secs=5, seek_step=10, show_clock=True, autoplay_next=True, audio_lang="", subs_lang="", sub_scale=100, sub_offset=0, sub_bg="none", sub_bg_opacity=75, imdb=True,
     decoder="hardware", guide_past_days=DEFAULT_PAST_DAYS, autoplay_catchup=True, play_last_channel=True,
     # Settings › Updates: each part on its own schedule (UPDATE_CHOICES), so a slow line isn't asked for everything
     update_live=DEFAULT_UPDATE_DAYS, update_guide=DEFAULT_UPDATE_DAYS, update_movie=DEFAULT_UPDATE_DAYS,
     update_series=DEFAULT_UPDATE_DAYS,
 )
 BANNER_SECS = [0, 1, 2, 3, 5, 8, 12, 20]  # 0: as soon as the mouse stops
+SEEK_STEPS = [3, 5, 6, 7, 8, 9, 10, 15, 20, 25, 30]  # seconds per press of ← or → in movies and episodes
 SUB_SCALES = [75, 90, 100, 115, 130, 150, 175, 200]
 SUB_OFFSETS = [-4, -2, 0, 3, 6, 10, 15, 20, 30]  # % of the picture height, up from the usual place
 SUB_BACKGROUNDS = [("None  (default)", "none"), ("Black box, white text", "black"), ("White box, black text", "white")]
@@ -236,6 +237,10 @@ class SettingsDialog(PrefsDialog):
         combo(form, "Hide fullscreen info", "banner_secs",
               [("Instantly when the mouse stops" if n == 0 else f"After {n} second{'s' * (n != 1)}"
                 + ("  (default)" if n == DEFAULTS["banner_secs"] else ""), n) for n in BANNER_SECS])
+        combo(form, "← → skip by", "seek_step",
+              [(f"{n} seconds" + ("  (default)" if n == DEFAULTS["seek_step"] else ""), n) for n in SEEK_STEPS])
+        self.combos["seek_step"].setToolTip("How far one press of the left or right arrow jumps in a movie, episode "
+                                            "or catch-up programme. Shift + arrow jumps a minute.")
         self.clock = QCheckBox("Show date and time in fullscreen")
         self.clock.toggled.connect(lambda on: self._set("show_clock", on))
         form.addRow("", self.clock)

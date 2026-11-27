@@ -158,6 +158,25 @@ class SearchSorting(unittest.TestCase):
         page.hide()
 
 
+class SeekStep(unittest.TestCase):
+    def test_settings_offer_the_choices(self):
+        from streampilot.settings import SEEK_STEPS
+        dialog = SettingsDialog(dict(DEFAULTS))
+        box = dialog.combos["seek_step"]
+        self.assertEqual([box.itemData(i) for i in range(box.count())], SEEK_STEPS)
+        changes = []
+        dialog.changed.connect(changes.append)
+        box.setCurrentIndex(box.findData(25))
+        self.assertEqual(changes[-1]["seek_step"], 25)
+
+    def test_shift_arrows_have_their_own_name(self):
+        from PySide6.QtGui import QKeyEvent
+        from streampilot.ui import key_name
+        shift = QKeyEvent(QEvent.KeyPress, Qt.Key_Right, Qt.ShiftModifier)
+        self.assertEqual(key_name(shift), "Shift+RIGHT")
+        self.assertEqual(key_name(QKeyEvent(QEvent.KeyPress, Qt.Key_Up, Qt.NoModifier)), "UP")
+
+
 class ImdbLink(unittest.TestCase):
     def test_only_imdb_title_pages(self):
         from streampilot.vod import imdb_url, open_imdb

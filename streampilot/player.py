@@ -105,7 +105,7 @@ VOD_FILE_OPTIONS = dict(demuxer_max_back_bytes="64MiB")
 
 FORWARDED_KEYS = [
     "UP", "DOWN", "LEFT", "RIGHT", "PGUP", "PGDWN", "HOME", "ENTER", "KP_ENTER", "ESC", "BS",
-    "SPACE", "F1", "F11", "f", "g", "w", "m", "l", "i", "a", "s", "+", "-", "=", "Ctrl+d",
+    "SPACE", "F1", "F11", "f", "g", "w", "m", "l", "i", "a", "s", "+", "-", "=", "Ctrl+d", "Shift+LEFT", "Shift+RIGHT",
     *"0123456789",
 ]
 KEY_ALIASES = {"KP_ENTER": "ENTER", "F11": "f", "=": "+"}

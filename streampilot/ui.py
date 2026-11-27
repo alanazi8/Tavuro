@@ -102,6 +102,8 @@ def key_name(event):
         return "Ctrl+d" if event.key() == Qt.Key_D else None
     if event.modifiers() & Qt.AltModifier:
         return None
+    if event.modifiers() & Qt.ShiftModifier and event.key() in (Qt.Key_Left, Qt.Key_Right):
+        return "Shift+" + QT_KEYS[event.key()]  # movies and episodes: a minute back or forward
     return QT_KEYS.get(event.key())
 
 
@@ -3572,8 +3574,10 @@ class MainWindow(QMainWindow):
         leave = lambda: self.set_fullscreen(False)
         if self.fullscreen and vod:
             action = {
-                "LEFT": lambda: self._seek(-10), "RIGHT": lambda: self._seek(10),
-                "UP": lambda: self._seek(60), "DOWN": lambda: self._seek(-60),
+                "LEFT": lambda: self._seek(-self.prefs["seek_step"]),
+                "RIGHT": lambda: self._seek(self.prefs["seek_step"]),
+                "Shift+LEFT": lambda: self._seek(-60), "Shift+RIGHT": lambda: self._seek(60),
+                "UP": lambda: self._change_volume(5), "DOWN": lambda: self._change_volume(-5),
                 "PGUP": lambda: self.zap(-1), "PGDWN": lambda: self.zap(1),
                 "HOME": lambda: self._seek(0, absolute=True),
                 "ENTER": lambda: self._toggle_pause() if self.banner.visible else self.banner.show(),

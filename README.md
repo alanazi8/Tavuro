@@ -127,7 +127,7 @@ Search ignores case, accents and invisible marks, and treats Arabic letter varia
 | F1 | Shortcuts and help |
 | Ctrl+, | Settings |
 
-Movies, episodes and catch-up in fullscreen: ← → seek 10 s, ↑ ↓ seek 1 minute, click or drag the banner's bar to seek, Home to start over, Enter for the banner (again to pause), PgUp/PgDn (or the ▶| button) for the previous/next episode or programme, carrying on into the next season. The next episode starts automatically (this can be turned off in Settings).
+Movies, episodes and catch-up in fullscreen: ← → seek 10 s (3–30 s in Settings › Player), Shift+← → seek 1 minute, ↑ ↓ volume, click or drag the banner's bar to seek, Home to start over, Enter for the banner (again to pause), PgUp/PgDn (or the ▶| button) for the previous/next episode or programme, carrying on into the next season. The next episode starts automatically (this can be turned off in Settings).
 
 ## Look and feel
 
