@@ -18,3 +18,7 @@ vendor/*
 *.db
 *.db-wal
 *.db-shm
+
+# macOS Finder folder settings
+.DS_Store
+._*
