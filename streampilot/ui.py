@@ -819,13 +819,30 @@ class RecordTimeDialog(QDialog):
         layout.setSpacing(12)
         layout.addWidget(QLabel(f"How long should StreamPilot record {channel_name}? It starts now.", wordWrap=True))
         row = QHBoxLayout()
-        row.setSpacing(8)
+        row.setSpacing(6)
         self.hours = QSpinBox(minimum=0, maximum=self.MAX_HOURS, value=1, suffix="  h")
         self.mins = QSpinBox(minimum=0, maximum=59, value=0, suffix="  min")
-        for box in (self.hours, self.mins):
-            box.setMinimumSize(THEME.px(110), THEME.px(38))
-            box.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        self.steppers = []
+        for i, box in enumerate((self.hours, self.mins)):
+            # Big − and + buttons instead of the spin box's own small arrows, which hardly show in the dark themes.
+            # (Hidden through the style sheet: with NoButtons the style sheet also hides the number.)
+            box.setStyleSheet("QSpinBox { padding: 6px 4px; }"
+                              " QSpinBox::up-button, QSpinBox::down-button { width: 0px; border: none; }")
+            box.setMinimumSize(THEME.px(96), THEME.px(40))
+            box.setAlignment(Qt.AlignCenter)
+            minus, plus = (QPushButton(text, objectName="Stepper") for text in ("−", "+"))
+            for button, step in ((minus, -1), (plus, 1)):
+                button.setFixedSize(THEME.px(40), THEME.px(40))
+                button.setFocusPolicy(Qt.NoFocus)
+                button.setAutoRepeat(True)  # hold to keep counting
+                button.setStyleSheet(f"font-size: {THEME.px(20)}px; font-weight: 700;")
+                button.clicked.connect(lambda _=False, b=box, d=step: b.stepBy(d))
+                self.steppers.append(button)
+            if i:
+                row.addSpacing(THEME.px(18))
+            row.addWidget(minus)
             row.addWidget(box)
+            row.addWidget(plus)
         row.addStretch()
         layout.addLayout(row)
         self.ends = QLabel(objectName="Dim")
@@ -2456,6 +2473,8 @@ class MainWindow(QMainWindow):
             menu.addAction(icons.icon("fullscreen"), "Play fullscreen", lambda: (self.play_row(row, list(rows), i), self.set_fullscreen(True)))
             fav = row["name"] in self.lib.favorite_names(self.source_id)
             menu.addAction(icons.icon("star"), "Remove from favorites" if fav else "Add to favorites", lambda: self._toggle_favorite(row))
+            menu.addSeparator()
+            self._add_channel_record_actions(menu, row)
         else:
             if kind == db.MOVIE:
                 menu.addAction(icons.icon("play"), "Play", lambda: self._play_movie(row))
@@ -2856,29 +2875,39 @@ class MainWindow(QMainWindow):
             programme = {"start": p["start"], "stop": p["stop"], "title": p["title"]}
             self._add_record_actions(menu, p["channel"], programme, sid=self.play_source)
         elif kind == LIVE:
-            now = int(time.time())
-            current = next((i for i in self.lib.schedule(self.play_source, p.get("epg_key"), now, now + 1)
-                            if i["start"] <= now < i["stop"]), None) if p.get("epg_key") else None
-            if current is not None:
-                self._add_record_actions(menu, p, current, sid=self.play_source)
-                return
-            running = self.lib.running_recording(self.play_source, p["name"])
-            if running is not None:
-                menu.addAction(icons.icon("stop"), "Stop recording", lambda: self._stop_recording(running["id"]))
-                return
-            record = menu.addMenu(icons.icon("record", RECORD_RED), "Record this channel for")
-            for minutes in RECORD_NOW_CHOICES:
-                record.addAction(f"{minutes} minutes" if minutes < 60 else f"{minutes // 60} hour{'s' * (minutes > 60)}",
-                                 lambda m=minutes: self._record_for(p, m))
-            record.addSeparator()
-            record.addAction("Custom time…", lambda: self._record_for_custom(p))
+            self._add_channel_record_actions(menu, p, sid=self.play_source)
 
-    def _record_for_custom(self, channel):
+    def _add_channel_record_actions(self, menu, channel, sid=None, with_current=True):
+        """Record a channel from now: its current programme when the guide has one, and always a set time
+        (30 minutes to 3 hours, or a custom time), so a channel without a guide can be recorded too.
+        with_current=False: the menu already offers the current programme."""
+        sid = self.source_id if sid is None else sid
+        if sid is None or channel is None:
+            return
+        running = self.lib.running_recording(sid, channel["name"])
+        if running is not None:
+            if not any(a.text() == "Stop recording" for a in menu.actions()):  # not offered just above already
+                menu.addAction(icons.icon("stop"), "Stop recording", lambda: self._stop_recording(running["id"]))
+            return
+        now = int(time.time())
+        epg_key = field(channel, "epg_key")
+        current = next((i for i in self.lib.schedule(sid, epg_key, now, now + 1) if i["start"] <= now < i["stop"]),
+                       None) if epg_key else None
+        if current is not None and with_current:
+            self._add_record_actions(menu, channel, current, sid=sid)
+        record = menu.addMenu(icons.icon("record", RECORD_RED), "Record this channel for")
+        for minutes in RECORD_NOW_CHOICES:
+            record.addAction(f"{minutes} minutes" if minutes < 60 else f"{minutes // 60} hour{'s' * (minutes > 60)}",
+                             lambda m=minutes: self._record_for(channel, m, sid))
+        record.addSeparator()
+        record.addAction("Custom time…", lambda: self._record_for_custom(channel, sid))
+
+    def _record_for_custom(self, channel, sid=None):
         if self.fullscreen:
             self.set_fullscreen(False)
         dialog = RecordTimeDialog(channel["name"], self)
         if dialog.exec() == QDialog.Accepted and dialog.minutes():
-            self._record_for(channel, dialog.minutes())
+            self._record_for(channel, dialog.minutes(), sid)
 
     def _set_speed(self, speed):
         self.video.set_speed(speed)
@@ -3010,6 +3039,9 @@ class MainWindow(QMainWindow):
         menu.addAction(icons.icon("fullscreen"), "Play fullscreen", lambda: (self._play_index_in_model(index.row()), self.set_fullscreen(True)))
         fav = "Remove from favorites" if row["name"] in self.model.favorites else "Add to favorites"
         menu.addAction(icons.icon("star"), fav, lambda: self._toggle_favorite(row))
+        menu.addSeparator()
+        self._add_channel_record_actions(menu, row)
+        menu.addSeparator()
         menu.addAction("Copy stream URL", lambda: self._copy_url(row["url"]))
         menu.exec(self.channels_view.viewport().mapToGlobal(pos))
 
@@ -3067,6 +3099,9 @@ class MainWindow(QMainWindow):
                 menu.addAction(icons.icon("bell"), "Cancel reminder" if reminded else "Remind me",
                                lambda: self._toggle_reminder(row, programme))
             self._add_record_actions(menu, row, programme)
+        if programme is None or programme["start"] <= now < programme["stop"]:  # recording from now
+            menu.addSeparator()
+            self._add_channel_record_actions(menu, row, with_current=programme is None)
         menu.addSeparator()
         fav = row["name"] in self.model.favorites
         menu.addAction(icons.icon("star"), "Remove from favorites" if fav else "Add to favorites", lambda: self._toggle_favorite(row))
@@ -3143,11 +3178,12 @@ class MainWindow(QMainWindow):
         self._record_notice(message)
         self._tick_recordings()
 
-    def _record_for(self, channel, minutes):
-        """A channel with no guide: record what's on for a set time."""
+    def _record_for(self, channel, minutes, sid=None):
+        """Record a channel from now for a set time (any channel, with or without a guide)."""
         now = int(time.time())
         self._record(channel, {"start": now, "stop": now + minutes * 60,
-                               "title": f"{channel['name']} {datetime.now():%d %b %H%M}"}, sid=self.play_source)
+                               "title": f"{channel['name']} {datetime.now():%d %b %H%M}"},
+                     sid=self.source_id if sid is None else sid)
 
     def _stop_recording(self, rec_id):
         """Stop a running recording (keeping what's saved), or take a waiting one off the list."""
