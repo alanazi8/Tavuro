@@ -247,7 +247,8 @@ class SearchPage(QScrollArea):
         self.show_imdb = True
         self.sorts = {}           # kind -> [sort key, descending]
         self._results = {}        # kind -> every result, as found
-        self.sort_buttons = {}    # kind -> (choice button, arrow button)
+        self.sort_buttons = {}    # kind -> (sort button, collapse arrow)
+        self.collapsed = {}       # kind -> True when only the row's heading shows
         self.setWidgetResizable(True)
         self.setFrameShape(QFrame.NoFrame)
         body = QWidget()
@@ -268,18 +269,19 @@ class SearchPage(QScrollArea):
             line.setSpacing(8)
             count = QLabel(objectName="NowTitle")
             choice = QPushButton(clicked=lambda _=False, k=kind: self._sort_menu(k))
-            arrow = QPushButton(clicked=lambda _=False, k=kind: self._flip(k))
+            arrow = QPushButton(clicked=lambda _=False, k=kind: self._toggle(k))
             for button in (choice, arrow):
                 button.setFocusPolicy(Qt.NoFocus)  # ↑ ↓ keep moving between the rows
                 button.setCursor(Qt.PointingHandCursor)
             line.addWidget(count)
+            line.addWidget(arrow)
             line.addSpacing(10)
             line.addWidget(choice)
-            line.addWidget(arrow)
             line.addStretch(1)
             header.count = count
             self.sort_buttons[kind] = (choice, arrow)
             self.sorts[kind] = self._saved_sort(kind)
+            self.collapsed[kind] = self._saved_flag(f"search_collapsed/{kind}")
             self._update_sort_buttons(kind)
             model = RowModel(self, key={LIVE: "id", db.EPG: "pid", db.CATCHUP: "pid"}.get(kind, "xid"))
             view = ResultRow()
@@ -356,7 +358,8 @@ class SearchPage(QScrollArea):
         more = f"   (showing the first {RESULT_LIMIT:,})" if len(rows) > RESULT_LIMIT else ""
         header.count.setText(f"<b>{label}:</b>&nbsp;&nbsp;{len(rows):,}{more}")
         header.setVisible(bool(rows))
-        view.setVisible(bool(rows))
+        view.setVisible(bool(rows) and not self.collapsed[kind])
+        self.sort_buttons[kind][0].setVisible(not self.collapsed[kind])
         if rows:
             i = max(0, model.row_of(lambda r: r[model.key] == keep)) if keep is not None else 0
             view.selectionModel().blockSignals(True)
@@ -385,29 +388,48 @@ class SearchPage(QScrollArea):
         if kind in self._results:
             self._fill(kind, start=True)
 
-    def _flip(self, kind):
-        key, descending = self.sorts[kind]
-        self._set_sort(kind, key, not descending)
+    def _saved_flag(self, name):
+        return bool(self.settings) and str(self.settings.value(name, False)).lower() in ("true", "1")
+
+    def _toggle(self, kind):
+        """Collapse the row to its heading, or open it again."""
+        self.collapsed[kind] = not self.collapsed[kind]
+        if self.settings is not None:
+            self.settings.setValue(f"search_collapsed/{kind}", self.collapsed[kind])
+        view = self.sections[kind][2]
+        if self.collapsed[kind] and view.hasFocus():  # the highlight moves to the nearest open row
+            order = list(self.sections)
+            here = order.index(kind)
+            open_ = sorted(self._visible_kinds(), key=lambda k: (order.index(k) < here, abs(order.index(k) - here)))
+            self.sections[open_[0]][2].setFocus() if open_ else self.focusSearch.emit()
+        self._update_sort_buttons(kind)
+        self._fill(kind, start=False)
 
     def _sort_menu(self, kind):
         choice = self.sort_buttons[kind][0]
+        key, descending = self.sorts[kind]
         menu = QMenu(self)
-        for key, (label, _value, _desc) in SEARCH_SORTS[kind].items():
-            if key == "imdb" and not self.show_imdb:
+        for k, (label, _value, _desc) in SEARCH_SORTS[kind].items():
+            if k == "imdb" and not self.show_imdb:
                 continue
-            action = menu.addAction(label, lambda k=key: self._set_sort(kind, k))
+            action = menu.addAction(label, lambda k=k: self._set_sort(kind, k))
             action.setCheckable(True)
-            action.setChecked(self.sorts[kind][0] == key)
+            action.setChecked(key == k)
+        menu.addSeparator()
+        for way in (False, True):
+            action = menu.addAction(self._direction(kind, key, way), lambda w=way: self._set_sort(kind, key, w))
+            action.setCheckable(True)
+            action.setChecked(descending == way)
         menu.exec(choice.mapToGlobal(choice.rect().bottomLeft()))
 
     def _update_sort_buttons(self, kind):
         choice, arrow = self.sort_buttons[kind]
         key, descending = self.sorts[kind]
         label = SEARCH_SORTS[kind][key][0]
-        choice.setText(f"Sort: {label}  ▾")
+        choice.setText(f"Sort: {label}, {self._direction(kind, key, descending).lower()}  ▾")
         choice.setToolTip("How this row is ordered. Click to change it.")
-        arrow.setText("▼" if descending else "▲")
-        arrow.setToolTip(f"{self._direction(kind, key, descending)}. Click to flip.")
+        arrow.setText("▼" if self.collapsed[kind] else "▲")
+        arrow.setToolTip("Show these results" if self.collapsed[kind] else "Hide these results")
 
     @staticmethod
     def _direction(kind, key, descending):
@@ -442,7 +464,7 @@ class SearchPage(QScrollArea):
         return kind, self.sections[kind][2].currentIndex().data(ROW_ROLE)
 
     def _visible_kinds(self):
-        return [k for k, s in self.sections.items() if s[3].rows]
+        return [k for k, s in self.sections.items() if s[3].rows and not self.collapsed[k]]
 
     def focus_current(self):
         """Focus the row used last (else the first with results); False when there are no results."""

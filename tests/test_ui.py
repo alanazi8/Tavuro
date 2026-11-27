@@ -133,16 +133,29 @@ class SearchSorting(unittest.TestCase):
         self.assertEqual(self.names(sort_results(self.MOVIES, db.MOVIE, "default", False)),
                          ["UFC 333", "UFC 334", "UFC 289"])
 
-    def test_the_arrow_flips_the_row(self):
+    def test_sort_choice_and_collapse_arrow(self):
         from streampilot.search import SearchPage
         page = SearchPage(LogoStub(), LogoStub())
         self.addCleanup(page.deleteLater)
+        page.show()
         page.show_results("ufc", {db.MOVIE: self.MOVIES}, {})
-        model = page.sections[db.MOVIE][3]
+        sort, arrow = page.sort_buttons[db.MOVIE]
+        view, model = page.sections[db.MOVIE][2], page.sections[db.MOVIE][3]
         self.assertEqual(self.names(model.rows), ["UFC 334", "UFC 333", "UFC 289"])  # year, newest first
-        page.sort_buttons[db.MOVIE][1].click()
+        self.assertIn("newest first", sort.text())
+        page._set_sort(db.MOVIE, "year", False)  # the menu's "Oldest first"
         self.assertEqual(self.names(model.rows), ["UFC 333", "UFC 334", "UFC 289"])  # no year: still last
-        self.assertEqual(page.sort_buttons[db.MOVIE][1].text(), "▲")
+        self.assertEqual(arrow.text(), "▲")
+        arrow.click()  # collapse: only the heading stays
+        self.assertFalse(view.isVisible())
+        self.assertFalse(sort.isVisible())
+        self.assertTrue(page.sections[db.MOVIE][1].isVisible())
+        self.assertEqual(arrow.text(), "▼")
+        page.show_results("ufc 3", {db.MOVIE: self.MOVIES}, {})  # stays collapsed for the next search
+        self.assertFalse(view.isVisible())
+        arrow.click()
+        self.assertTrue(view.isVisible())
+        page.hide()
 
 
 class LogoStub:
