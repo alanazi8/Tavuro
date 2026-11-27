@@ -36,6 +36,7 @@ SECTIONS = [
         ("Enter", "Play now, watch past, or remind me"),
         ("Shift+Wheel", "Scroll through time"),
         ("W", "Watch a reminded programme"),
+        ("Right-click", "Record, or download from the archive"),
     ]),
     ("Movies, episodes and catch-up", "movie", [
         ("← →", "Back / forward 10 seconds (Settings › Player)"),

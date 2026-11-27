@@ -172,6 +172,22 @@ CREATE TABLE IF NOT EXISTS reminders(  -- programmes the viewer asked to be remi
     channel TEXT NOT NULL,           -- channel name: ids change with every refresh
     PRIMARY KEY(source_id, epg_key, start)
 );
+CREATE TABLE IF NOT EXISTS recordings(  -- programmes recorded, being recorded, or waiting to be (recorder.py)
+    id INTEGER PRIMARY KEY,
+    source_id INTEGER NOT NULL,
+    kind TEXT NOT NULL,              -- 'live': recorded as it airs; 'catchup': downloaded from the archive
+    channel TEXT NOT NULL,           -- channel name: ids change with every refresh
+    epg_key TEXT NOT NULL DEFAULT '',
+    title TEXT NOT NULL DEFAULT '',
+    start INTEGER NOT NULL,
+    stop INTEGER NOT NULL,
+    status TEXT NOT NULL,            -- scheduled, recording, done, stopped, failed, missed
+    path TEXT NOT NULL DEFAULT '',
+    size INTEGER NOT NULL DEFAULT 0,
+    error TEXT NOT NULL DEFAULT '',
+    created INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS ix_recordings_status ON recordings(status, start);
 CREATE TABLE IF NOT EXISTS source_state(  -- per playlist: when each part was last updated, and the like
     source_id INTEGER NOT NULL,
     key TEXT NOT NULL,
@@ -656,6 +672,8 @@ class Library:
                           "resume", "continue_hidden", "group_prefs", "imdb", "folders", "folder_groups", "recent",
                           "reminders", "source_state"):
                 self.conn.execute(f"DELETE FROM {table} WHERE source_id=?", (source_id,))
+            # Recordings already made stay listed (their files are the viewer's); ones still to come can't happen.
+            self.conn.execute("DELETE FROM recordings WHERE source_id=? AND status='scheduled'", (source_id,))
             self.conn.execute("DELETE FROM sources WHERE id=?", (source_id,))
 
     @staticmethod
@@ -761,6 +779,64 @@ class Library:
                                      (now + REMINDER_LEAD, now - REMINDER_GRACE)).fetchall()
             self.conn.execute("DELETE FROM reminders WHERE start<=?", (now + REMINDER_LEAD,))
         return rows
+
+    # Recordings (recorder.py does the recording; these keep the list)
+    def add_recording(self, source_id, kind, channel_name, programme, status="scheduled"):
+        """A programme to record (live) or download (catch-up). Returns its id, or None when it's already listed."""
+        exists = self.conn.execute(
+            "SELECT id FROM recordings WHERE source_id=? AND channel=? AND start=? AND kind=?"
+            " AND status IN ('scheduled', 'recording')", (source_id, channel_name, programme["start"], kind)).fetchone()
+        if exists:
+            return None
+        with self.conn:
+            cur = self.conn.execute(
+                "INSERT INTO recordings(source_id, kind, channel, epg_key, title, start, stop, status, created)"
+                " VALUES(?,?,?,?,?,?,?,?,?)",
+                (source_id, kind, channel_name, programme.get("epg_key") or "", programme.get("title") or "",
+                 int(programme["start"]), int(programme["stop"]), status, int(time.time())))
+        return cur.lastrowid
+
+    def recording(self, rec_id):
+        return self.conn.execute("SELECT * FROM recordings WHERE id=?", (rec_id,)).fetchone()
+
+    def recordings(self):
+        """Every recording, waiting and active first (soonest first), then finished ones (newest first)."""
+        return self.conn.execute(
+            "SELECT * FROM recordings ORDER BY status NOT IN ('scheduled', 'recording'),"
+            " CASE WHEN status IN ('scheduled', 'recording') THEN start ELSE -start END").fetchall()
+
+    def update_recording(self, rec_id, **fields):
+        allowed = {k: v for k, v in fields.items() if k in ("status", "path", "size", "error", "stop")}
+        if allowed:
+            with self.conn:
+                self.conn.execute(f"UPDATE recordings SET {', '.join(f'{k}=?' for k in allowed)} WHERE id=?",
+                                  (*allowed.values(), rec_id))
+
+    def delete_recording(self, rec_id):
+        with self.conn:
+            self.conn.execute("DELETE FROM recordings WHERE id=?", (rec_id,))
+
+    def scheduled_recordings(self):
+        """Live recordings still waiting to start, soonest first."""
+        return self.conn.execute("SELECT * FROM recordings WHERE status='scheduled' ORDER BY start").fetchall()
+
+    def find_recording(self, source_id, channel_name, start):
+        """The waiting or running recording of this programme, or None."""
+        return self.conn.execute(
+            "SELECT * FROM recordings WHERE source_id=? AND channel=? AND start=? AND status IN ('scheduled',"
+            " 'recording') ORDER BY id DESC LIMIT 1", (source_id, channel_name, int(start))).fetchone()
+
+    def running_recording(self, source_id, channel_name):
+        """A recording of this channel happening now, or None."""
+        return self.conn.execute(
+            "SELECT * FROM recordings WHERE source_id=? AND channel=? AND status='recording' AND kind='live'"
+            " ORDER BY id DESC LIMIT 1", (source_id, channel_name)).fetchone()
+
+    def recording_keys(self, source_id):
+        """{(channel name, start)} of the programmes waiting to be recorded or being recorded, for marks in lists."""
+        return {(r[0], r[1]) for r in self.conn.execute(
+            "SELECT channel, start FROM recordings WHERE source_id=? AND status IN ('scheduled', 'recording')",
+            (source_id,))}
 
     def channel_by_name(self, source_id, name):
         return self.conn.execute("SELECT * FROM channels WHERE source_id=? AND name=? ORDER BY num LIMIT 1",

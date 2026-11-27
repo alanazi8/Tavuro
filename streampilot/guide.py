@@ -21,6 +21,7 @@ FUTURE = 4 * 86400      # guides reach a few days ahead
 LOAD_MARGIN = 6 * 3600  # programmes read beyond the visible hours
 ROW_MARGIN = 20         # and beyond the visible rows
 NOW_RED = QColor("#e5312f")
+RECORD_RED = QColor("#ef4444")
 
 
 class GuideView(QAbstractScrollArea):
@@ -36,6 +37,7 @@ class GuideView(QAbstractScrollArea):
         self.rows = []
         self.cache = {}             # epg_key -> (loaded from, loaded to, programmes)
         self.reminders = set()      # {(epg_key, start)}
+        self.recordings = set()     # {(channel name, start)} waiting to be recorded or recording
         self.marks = None           # an object with .favorites and .playing_id (the channel list's model)
         self.past_days = db.DEFAULT_PAST_DAYS
         self.cur_row = 0
@@ -397,14 +399,16 @@ class GuideView(QAbstractScrollArea):
                     continue
                 ink = QColor("#ffffff") if on and self.hasFocus() else (t.dim if q["stop"] <= now else t.text)
                 marks = (["catchup"] if db.catchup_ok(row, q, now) else []) + (
-                    ["bell"] if (row["epg_key"], q["start"]) in self.reminders else [])
+                    ["bell"] if (row["epg_key"], q["start"]) in self.reminders else []) + (
+                    ["record"] if (row["name"], q["start"]) in self.recordings else [])
                 top = y + (rh - title_h - small_h) // 2
                 title_x, title_w = int(text_x), text_w
                 mark = int(title_h * 0.8)
                 for name in marks:  # drawn, not emoji: the same on every PC
                     if title_w < mark * 2:
                         break
-                    color = ink if name == "catchup" else (QColor("#ffffff") if on and self.hasFocus() else t.accent)
+                    color = ink if name == "catchup" else RECORD_RED if name == "record" else (
+                        QColor("#ffffff") if on and self.hasFocus() else t.accent)
                     p.drawPixmap(title_x, top + (title_h - mark) // 2, icons.pixmap(name, mark, color))
                     title_x += mark + 4
                     title_w -= mark + 4

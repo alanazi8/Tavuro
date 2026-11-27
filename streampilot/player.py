@@ -411,8 +411,14 @@ class VideoView(_Surface):
             player.observe_property(prop, lambda _n, _v: self._volume.emit())
 
     # Public API
-    def play(self, url, user_agent="", live=True, start=0.0, window=0.0, reopen=None, retries=0):
-        if not url.lower().startswith(STREAM_SCHEMES):
+    def play(self, url, user_agent="", live=True, start=0.0, window=0.0, reopen=None, retries=0, local=False):
+        """local=True: a file on this computer (a recording); anything else must be an http(s) stream."""
+        if local:
+            if not os.path.isfile(url):
+                self.stop()
+                self.status.emit("That recording's file isn't there any more")
+                return
+        elif not url.lower().startswith(STREAM_SCHEMES):
             self.stop()
             self.status.emit("Blocked: this stream's address isn't http or https")
             return

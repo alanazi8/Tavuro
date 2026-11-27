@@ -1,9 +1,11 @@
 """Preferences: stored under "prefs/" in the app settings and applied live from the Settings dialog."""
-from PySide6.QtCore import Signal
+import os
+
+from PySide6.QtCore import QStandardPaths, Signal
 from PySide6.QtGui import QColor, QIcon, QPixmap
 from PySide6.QtCore import QSize
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QDialog, QFormLayout, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QPushButton,
+    QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QPushButton,
     QScrollArea, QStackedWidget, QVBoxLayout, QWidget,
 )
 
@@ -13,7 +15,7 @@ from .db import DEFAULT_PAST_DAYS, DEFAULT_UPDATE_DAYS, GUIDE_PAST_DAYS, PART_NA
 
 DEFAULTS = dict(
     theme="dark", accent="blue", text_size=100, poster="medium", density="comfortable", player_side="right",
-    banner_secs=5, seek_step=10, show_clock=True, autoplay_next=True, audio_lang="", subs_lang="", sub_scale=100, sub_offset=0, sub_bg="none", sub_bg_opacity=75, imdb=True,
+    banner_secs=5, seek_step=10, show_clock=True, record_folder="", record_keep_awake=True, close_to_tray=False, autoplay_next=True, audio_lang="", subs_lang="", sub_scale=100, sub_offset=0, sub_bg="none", sub_bg_opacity=75, imdb=True,
     decoder="hardware", guide_past_days=DEFAULT_PAST_DAYS, autoplay_catchup=True, play_last_channel=True,
     # Settings › Updates: each part on its own schedule (UPDATE_CHOICES), so a slow line isn't asked for everything
     update_live=DEFAULT_UPDATE_DAYS, update_guide=DEFAULT_UPDATE_DAYS, update_movie=DEFAULT_UPDATE_DAYS,
@@ -51,6 +53,16 @@ def load_prefs(settings):
     return prefs
 
 
+def default_record_folder():
+    """Videos\\StreamPilot Recordings (Movies/StreamPilot Recordings on a Mac)."""
+    videos = QStandardPaths.writableLocation(QStandardPaths.MoviesLocation) or os.path.expanduser("~")
+    return os.path.normpath(os.path.join(videos, "StreamPilot Recordings"))
+
+
+def record_folder(prefs):
+    return prefs.get("record_folder") or default_record_folder()
+
+
 def offset_label(n):
     if n == 0:
         return "Standard  (default)"
@@ -69,7 +81,7 @@ def _swatch(color):
 
 
 PAGE_ICONS = {"Appearance": "all", "Layout": "guide", "Player": "play", "Updates": "refresh", "TV guide": "recent",
-              "Ratings": "star", "Parental control": "lock", "Backup": "folder"}
+              "Ratings": "star", "Parental control": "lock", "Recording": "record", "Backup": "folder"}
 PART_ICONS = {"live": "live", "guide": "guide", "movie": "movie", "series": "series"}
 
 
@@ -348,6 +360,36 @@ class SettingsDialog(PrefsDialog):
         form.addRow(note)
         tabs.addTab(parental, "Parental control")
 
+        recording, form = page()
+        self.folder_label = QLabel(wordWrap=True, objectName="NowTitle")
+        folder_row = QHBoxLayout()
+        change = QPushButton("  Change folder…", clicked=self._choose_folder)
+        change.setIcon(icons.icon("folder", selected_color=None))
+        reset = QPushButton("Use the standard folder", clicked=lambda: self._set_folder(""))
+        for b in (change, reset):
+            b.setMinimumHeight(THEME.px(36))
+            folder_row.addWidget(b)
+        folder_row.addStretch()
+        form.addRow("Save recordings in", self.folder_label)
+        form.addRow("", folder_row)
+        self.keep_awake = QCheckBox("Keep the computer awake while recordings are waiting or recording")
+        self.keep_awake.toggled.connect(lambda on: self._set("record_keep_awake", on))
+        form.addRow("", self.keep_awake)
+        self.to_tray = QCheckBox("Closing the window keeps StreamPilot running in the system tray")
+        self.to_tray.toggled.connect(lambda on: self._set("close_to_tray", on))
+        form.addRow("", self.to_tray)
+        form.addRow(QLabel(
+            "Record a programme from the TV guide, a channel's schedule or search (right-click › Record), or what "
+            "you're watching (right-click the video). A programme from the archive can be downloaded the same way. "
+            "The Recordings button at the top lists them, to play, stop or delete.\n\n"
+            "StreamPilot has to be running for a recording to happen; minimized or in the tray is fine, and the "
+            "screen may be off. With the first box ticked, the computer doesn't go to sleep by itself while "
+            "something is waiting to record. Recordings start a minute early and run three minutes past the "
+            "guide's end.\n\n"
+            "A recording uses one of your provider's connections: with a one-connection account, watching another "
+            "channel at the same time may not work.", objectName="Dim", wordWrap=True))
+        tabs.addTab(recording, "Recording")
+
         backup_page, form = page()
         form.addRow(QLabel("Save your playlists, their logins and your own things to one file, to keep it safe or "
                            "to move StreamPilot to another computer.", wordWrap=True))
@@ -403,7 +445,19 @@ class SettingsDialog(PrefsDialog):
         self.autoplay_catchup.setChecked(prefs["autoplay_catchup"])
         self.play_last.setChecked(prefs["play_last_channel"])
         self.imdb.setChecked(prefs["imdb"])
+        self.keep_awake.setChecked(prefs["record_keep_awake"])
+        self.to_tray.setChecked(prefs["close_to_tray"])
+        self.folder_label.setText(record_folder(prefs))
         self._loading = False
+
+    def _choose_folder(self):
+        folder = QFileDialog.getExistingDirectory(self, "Save recordings in", record_folder(self.prefs))
+        if folder:
+            self._set_folder(os.path.normpath(folder))
+
+    def _set_folder(self, folder):
+        self._set("record_folder", folder)
+        self.folder_label.setText(record_folder(self.prefs))
 
     def _restore(self):
         self.prefs = dict(DEFAULTS)

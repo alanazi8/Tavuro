@@ -182,6 +182,11 @@ def _draw(p, name, color):
         path.lineTo(4.5, 5)
         path.quadTo(3, 5, 3, 6.5)
         p.drawPath(path)
+    elif name == "record":  # a filled dot in a ring, like a recorder's button
+        p.drawEllipse(QPointF(12, 12), 9.3, 9.3)
+        p.setBrush(color)
+        p.setPen(Qt.NoPen)
+        p.drawEllipse(QPointF(12, 12), 5.2, 5.2)
     elif name in ("eye", "eye_off"):  # show / hide what's typed in a password box
         path = QPainterPath(QPointF(2.5, 12))
         path.quadTo(12, 2.5, 21.5, 12)

@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
     QAbstractItemView, QButtonGroup, QComboBox, QCompleter, QDialog, QDialogButtonBox, QFileDialog, QFormLayout,
     QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListView, QListWidget, QListWidgetItem, QMainWindow, QMenu,
     QApplication, QMessageBox, QProgressBar, QProxyStyle, QPushButton, QToolButton, QSplitter, QSplitterHandle, QStackedWidget, QStyle,
-    QStyledItemDelegate, QStyleFactory, QVBoxLayout, QWidget,
+    QStyledItemDelegate, QStyleFactory, QSystemTrayIcon, QVBoxLayout, QWidget,
 )
 
 from . import APP_NAME, backup, banner, db, icons, sources, system, vault
@@ -29,9 +29,11 @@ from .guide import GuideView
 from .help import HelpDialog
 from .imdb import ImdbWorker
 from .logos import LogoCache
+from .recorder import CATCHUP_SLACK, PAD_AFTER, PAD_BEFORE, KeepAwake, Recorder, RecordingError, file_name, unique_path
+from .recordings import RecordingsDialog, open_folder
 from .player import PICTURE_MODES, SPEEDS, SUBTITLE_FILES, VideoView, speed_text, track_label, track_name
 from .search import SearchPage
-from .settings import SUB_KEYS, SettingsDialog, SubtitleDialog, load_prefs, save_prefs
+from .settings import SUB_KEYS, SettingsDialog, SubtitleDialog, load_prefs, record_folder, save_prefs
 from .vod import EpisodeDelegate, InfoFetcher, PosterDelegate, Transport, VodDetail, needs_info
 
 UPDATE_CHECK_MS = 3600_000  # how often the update schedule is checked while the app runs
@@ -40,6 +42,7 @@ PART_LABELS = {"live": "Live TV channels", "guide": "TV guide", "movie": "movies
 NOW_REFRESH_MS = 60_000
 RESUME_SAVE_TICKS = 20  # position ticks (500 ms each) between resume saves
 LIVE, EPISODE, CATCHUP = "live", "episode", db.CATCHUP
+RECORDING = "recording"  # playing a recorded file
 GUIDE_KINDS = (db.EPG, CATCHUP)  # Search rows of programmes rather than channels
 CATCHUP_LAG = 120      # seconds behind live the archive is trusted to reach
 CATCHUP_NEAR_LIVE = 120  # this close to the present, go live instead of opening the archive again
@@ -48,6 +51,7 @@ SEEK_DELAY_MS = 400    # catch-up: wait for key repeats and drags to settle befo
 SEEK_RUN_MS = 2000     # how long "[+1:20]" (moved so far) stays after the last skip
 TABS =[(LIVE, "Live TV"), (db.MOVIE, "Movies"), (db.SERIES, "Series")]
 SEARCH_HINT = "Search channels, TV guide, movies and series  (Ctrl+F)"
+RECORD_RED = QColor("#ef4444")
 GAP = "  "  # between a button's icon and its text: Qt's own gap is very tight
 ITEM_SORTS = {LIVE: db.CHANNEL_SORTS, db.MOVIE: db.VOD_SORTS, db.SERIES: db.VOD_SORTS}
 ITEM_NOUNS = {LIVE: "channels", db.MOVIE: "movies", db.SERIES: "series"}
@@ -82,6 +86,8 @@ VOD_HINTS = {
     db.FAVORITES: ("star", "No favorites yet", "Right-click a poster › Add to favorites, or press Ctrl+D."),
 }
 REMINDER_CHECK_MS = 15_000
+RECORD_CHECK_MS = 5_000
+RECORD_NOW_CHOICES = (30, 60, 120, 180)  # minutes, for a channel without a guide
 REMINDER_SHOW_MS = 90_000
 SLEEP_CHOICES = (15, 30, 45, 60, 90, 120)  # minutes
 PIN_MIN_DIGITS = 4
@@ -1223,6 +1229,19 @@ class MainWindow(QMainWindow):
         self.update_timer.start()
         self.reminder_timer = QTimer(self, interval=REMINDER_CHECK_MS, timeout=self._check_reminders)
         self.reminder_timer.start()
+        # Recording: one Recorder thread per programme being saved; the timer starts due ones and follows them.
+        self.recorders = {}         # recording id -> Recorder
+        self.keep_awake = KeepAwake()
+        self.tray = None            # the system tray icon, once the window has gone to the tray
+        self._quitting = False      # Quit (not "close to the tray") was chosen
+        self._session_ending = False
+        app = QApplication.instance()
+        if hasattr(app, "commitDataRequest"):  # Windows shutting down or signing out: no questions then
+            app.commitDataRequest.connect(lambda *_: setattr(self, "_session_ending", True))
+        self._recover_recordings()
+        self.record_timer = QTimer(self, interval=RECORD_CHECK_MS, timeout=self._tick_recordings)
+        self.record_timer.start()
+        QTimer.singleShot(0, self._tick_recordings)
         self.toast = ReminderToast(self)
         self.toast.watchRequested.connect(self._watch_reminder)
         self.sleep_timer = QTimer(self, singleShot=True, timeout=self._sleep_now)
@@ -1338,6 +1357,10 @@ class MainWindow(QMainWindow):
         self.busy.setFixedHeight(THEME.px(4))
         self.busy.hide()
         top.addWidget(self.busy)
+        self.recordings_button = QPushButton(GAP + "Recordings", clicked=self.open_recordings)
+        self.recordings_button.setToolTip("Recordings: waiting, recording now, and done")
+        self._icon_buttons.append((self.recordings_button, "record"))
+        top.addWidget(self.recordings_button)
         playlists = QPushButton(GAP + "Playlists", clicked=self.open_sources)
         playlists.setToolTip("Add, edit or remove playlists and provider accounts")
         self._icon_buttons.append((playlists, "playlists"))
@@ -2372,6 +2395,7 @@ class MainWindow(QMainWindow):
             if row["start"] > time.time():
                 reminded = (row["epg_key"], row["start"]) in self.lib.reminder_keys(self.source_id)
                 menu.addAction(icons.icon("bell"), "Cancel reminder" if reminded else "Remind me", lambda: self._toggle_reminder(row, row))
+            self._add_record_actions(menu, row, row)
             menu.addAction(icons.icon("play"), "Play channel", lambda: self._play_channel_of(row))
             menu.addAction(icons.icon("fullscreen"), "Play channel fullscreen", lambda: (self._play_channel_of(row), self.set_fullscreen(True)))
             fav = row["name"] in self.lib.favorite_names(self.source_id)
@@ -2498,7 +2522,7 @@ class MainWindow(QMainWindow):
 
     def _playing_vod(self):
         """Something with a timeline: a movie, an episode, or a programme from the archive."""
-        return self._playing_kind() in (db.MOVIE, EPISODE, CATCHUP)
+        return self._playing_kind() in (db.MOVIE, EPISODE, CATCHUP, RECORDING)
 
     def _current_row(self):
         index = self.channels_view.currentIndex()
@@ -2767,6 +2791,7 @@ class MainWindow(QMainWindow):
             action = picture.addAction(label, lambda k=key: self._set_picture(k))
             action.setCheckable(True)
             action.setChecked(self.video.picture == key)
+        self._add_playing_record_actions(menu)
         if self._playing_kind() == CATCHUP:
             menu.addAction("Previous programme", lambda: self.zap(-1))
             menu.addAction("Next programme", lambda: self.zap(1))
@@ -2775,6 +2800,28 @@ class MainWindow(QMainWindow):
         self._sleep_menu(menu)
         menu.addAction(icons.icon("stop"), "Stop", lambda: (self.set_fullscreen(False), self._stop_playback()))
         menu.exec(QCursor.pos())
+
+    def _add_playing_record_actions(self, menu):
+        """Right-click the video: record the programme on now, or download the catch-up programme playing."""
+        p, kind = self.playing, self._playing_kind()
+        if kind == CATCHUP:
+            programme = {"start": p["start"], "stop": p["stop"], "title": p["title"]}
+            self._add_record_actions(menu, p["channel"], programme, sid=self.play_source)
+        elif kind == LIVE:
+            now = int(time.time())
+            current = next((i for i in self.lib.schedule(self.play_source, p.get("epg_key"), now, now + 1)
+                            if i["start"] <= now < i["stop"]), None) if p.get("epg_key") else None
+            if current is not None:
+                self._add_record_actions(menu, p, current, sid=self.play_source)
+                return
+            running = self.lib.running_recording(self.play_source, p["name"])
+            if running is not None:
+                menu.addAction(icons.icon("stop"), "Stop recording", lambda: self._stop_recording(running["id"]))
+                return
+            record = menu.addMenu(icons.icon("record", RECORD_RED), "Record this channel for")
+            for minutes in RECORD_NOW_CHOICES:
+                record.addAction(f"{minutes} minutes" if minutes < 60 else f"{minutes // 60} hour{'s' * (minutes > 60)}",
+                                 lambda m=minutes: self._record_for(p, m))
 
     def _set_speed(self, speed):
         self.video.set_speed(speed)
@@ -2962,6 +3009,7 @@ class MainWindow(QMainWindow):
                 reminded = (row["epg_key"], programme["start"]) in self.guide_view.reminders
                 menu.addAction(icons.icon("bell"), "Cancel reminder" if reminded else "Remind me",
                                lambda: self._toggle_reminder(row, programme))
+            self._add_record_actions(menu, row, programme)
         menu.addSeparator()
         fav = row["name"] in self.model.favorites
         menu.addAction(icons.icon("star"), "Remove from favorites" if fav else "Add to favorites", lambda: self._toggle_favorite(row))
@@ -2981,8 +3029,264 @@ class MainWindow(QMainWindow):
             reminded = (row["epg_key"], programme["start"]) in self.lib.reminder_keys(self.source_id)
             menu.addAction(icons.icon("bell"), "Cancel reminder" if reminded else "Remind me",
                            lambda: self._toggle_reminder(row, programme))
+        self._add_record_actions(menu, row, programme)
         menu.addAction(icons.icon("play"), "Play channel", lambda: self._play_channel_of(row))
         menu.exec(self.schedule.viewport().mapToGlobal(pos))
+
+    # Recording: live programmes as they air, and downloads from the archive
+    def _recover_recordings(self):
+        """At start: a recording that was running when StreamPilot closed keeps what it saved."""
+        for r in self.lib.recordings():
+            if r["status"] == "recording":
+                size = os.path.getsize(r["path"]) if r["path"] and os.path.isfile(r["path"]) else 0
+                self.lib.update_recording(r["id"], status="stopped" if size else "failed", size=size,
+                                          error="StreamPilot was closed")
+
+    def _add_record_actions(self, menu, channel, programme, sid=None):
+        """Record / Cancel / Stop / Download entries for one programme of a channel."""
+        sid = self.source_id if sid is None else sid
+        if programme is None or channel is None or sid is None:
+            return
+        now = time.time()
+        if programme["stop"] > now:
+            active = self.lib.find_recording(sid, channel["name"], programme["start"])
+            if active is not None:
+                label = "Stop recording" if active["status"] == "recording" else "Cancel recording"
+                menu.addAction(icons.icon("stop"), label, lambda: self._stop_recording(active["id"]))
+            else:
+                label = "Record" if programme["start"] > now else "Record  (from now to the end)"
+                menu.addAction(icons.icon("record", RECORD_RED), label, lambda: self._record(channel, programme, sid=sid))
+        elif db.catchup_ok(channel, programme):
+            menu.addAction(icons.icon("record", RECORD_RED), "Download from the archive",
+                           lambda: self._record(channel, programme, "catchup", sid=sid))
+
+    def _record(self, channel, programme, kind="live", sid=None):
+        """Add a programme to the recordings: live ones start at their time, archive downloads start now."""
+        sid = self.source_id if sid is None else sid
+        if sid is None:
+            return
+        title = field(programme, "title") or channel["name"]
+        if kind == "catchup" and not db.catchup_ok(channel, programme):
+            self.statusBar().showMessage(f"“{title}” isn't in the provider's archive", 6000)
+            return
+        if kind == "live" and programme["stop"] <= time.time():
+            self.statusBar().showMessage(f"“{title}” has already ended", 6000)
+            return
+        prog = {"epg_key": field(channel, "epg_key") or "", "start": int(programme["start"]),
+                "stop": int(programme["stop"]), "title": title}
+        if self.lib.add_recording(sid, kind, channel["name"], prog) is None:
+            self.statusBar().showMessage(f"“{title}” is already in the recordings", 6000)
+            return
+        if kind == "catchup":
+            message = f"Downloading “{title}” from the archive  ·  Recordings to follow it"
+        elif programme["start"] > time.time():
+            message = f"Will record “{title}” on {channel['name']}, {when_text(prog['start'], prog['stop'])}"
+        else:
+            message = f"Recording “{title}” on {channel['name']} until {hhmm(prog['stop'])}"
+        self._record_notice(message)
+        self._tick_recordings()
+
+    def _record_for(self, channel, minutes):
+        """A channel with no guide: record what's on for a set time."""
+        now = int(time.time())
+        self._record(channel, {"start": now, "stop": now + minutes * 60,
+                               "title": f"{channel['name']} {datetime.now():%d %b %H%M}"}, sid=self.play_source)
+
+    def _stop_recording(self, rec_id):
+        """Stop a running recording (keeping what's saved), or take a waiting one off the list."""
+        rec = self.recorders.get(rec_id)
+        if rec is not None:
+            rec.stop()
+            self._record_notice("Recording stopped; what was saved is kept")
+        else:
+            row = self.lib.recording(rec_id)
+            if row is not None and row["status"] == "scheduled":
+                self.lib.delete_recording(rec_id)
+                self._record_notice(f"Recording cancelled: “{row['title']}”")
+        self._tick_recordings()
+
+    def _tick_recordings(self):
+        """Start the recordings that are due, and note the ones that have finished."""
+        if self.closing:
+            return
+        now = time.time()
+        for r in self.lib.scheduled_recordings():
+            if r["kind"] == "live" and r["start"] - PAD_BEFORE > now:
+                continue
+            if r["kind"] == "live" and now >= r["stop"] + PAD_AFTER:
+                self.lib.update_recording(r["id"], status="missed")
+                continue
+            self._start_recording(r)
+        for rec_id, rec in list(self.recorders.items()):
+            if rec.is_alive():
+                continue
+            del self.recorders[rec_id]
+            self.lib.update_recording(rec_id, status=rec.state, size=rec.size, error=rec.error)
+            row = self.lib.recording(rec_id)
+            title = row["title"] if row else "Recording"
+            self._record_notice({"done": f"Recorded: “{title}”", "stopped": f"Recording stopped: “{title}”"}.get(
+                rec.state, f"Recording failed: “{title}”{': ' + rec.error if rec.error else ''}"))
+        waiting = bool(self.lib.scheduled_recordings())
+        self.keep_awake.set(bool(self.recorders) or (waiting and self.prefs["record_keep_awake"]))
+        self._update_recordings_button()
+        keys = self.lib.recording_keys(self.source_id) if self.source_id is not None else set()
+        if keys != self.guide_view.recordings:
+            self.guide_view.recordings = keys
+            self.guide_view.viewport().update()
+
+    def _start_recording(self, r):
+        source = self.lib.source(r["source_id"])
+        channel = self.lib.channel_by_name(r["source_id"], r["channel"]) if source else None
+        if channel is None:
+            self.lib.update_recording(r["id"], status="failed", error="The channel isn't in the playlist any more")
+            return
+        try:
+            if r["kind"] == "catchup":
+                begin = r["start"] // 60 * 60
+                minutes = max(1, math.ceil((r["stop"] - begin) / 60))
+                url = sources.catchup_url(source, channel, begin, minutes)
+                until, deadline = None, time.time() + (r["stop"] - begin) + CATCHUP_SLACK
+            else:
+                url = sources.stream_address(source, channel["url"])
+                until, deadline = r["stop"] + PAD_AFTER, None
+            folder = record_folder(self.prefs)
+            os.makedirs(folder, exist_ok=True)
+            path = unique_path(folder, file_name(r["channel"], r["title"], r["start"]))
+            rec = Recorder(url, source["user_agent"], path, until=until, deadline=deadline)
+        except (sources.SourceError, RecordingError, OSError) as e:
+            self.lib.update_recording(r["id"], status="failed", error=str(e))
+            self._record_notice(f"Couldn't record “{r['title']}”: {e}")
+            return
+        rec.start()
+        self.recorders[r["id"]] = rec
+        self.lib.update_recording(r["id"], status="recording", path=path)
+        self._record_notice(f"Downloading “{r['title']}”" if r["kind"] == "catchup"
+                            else f"Recording “{r['title']}” on {r['channel']}")
+
+    def _record_notice(self, text):
+        self.statusBar().showMessage(text, 10000)
+        if self.playing and self.fullscreen:
+            self.video.osd(text, 3000)
+        if self.tray is not None and not self.isVisible():
+            self.tray.showMessage(APP_NAME, text, QSystemTrayIcon.Information, 6000)
+
+    def _update_recordings_button(self):
+        n = len(self.recorders)
+        self.recordings_button.setText(GAP + (f"Recording ({n})" if n else "Recordings"))
+        self.recordings_button.setStyleSheet(f"color: {RECORD_RED.name()}; font-weight: 600;" if n else "")
+        waiting = len(self.lib.scheduled_recordings())
+        self.recordings_button.setToolTip(
+            "Recordings: waiting, recording now, and done"
+            + (f"\n{n} recording now" if n else "") + (f"\n{waiting} waiting to record" if waiting else ""))
+
+    def open_recordings(self):
+        if self.fullscreen:
+            self.set_fullscreen(False)
+        dialog = RecordingsDialog(self.lib, lambda: {i: r.size for i, r in self.recorders.items()}, self)
+        dialog.playRequested.connect(self._play_recording)
+        dialog.stopRequested.connect(self._stop_recording)
+        dialog.cancelRequested.connect(self._stop_recording)
+        dialog.folderRequested.connect(lambda: open_folder(record_folder(self.prefs)))
+        dialog.exec()
+
+    def _play_recording(self, r):
+        self._save_resume()
+        self.seek_timer.stop()
+        key = f"recording:{r['id']}"
+        start = self.lib.resume_position(r["source_id"], key)
+        when = f"{day_name(r['start'])}  {hhmm(r['start'])}"
+        self.playing = {"kind": RECORDING, "id": None, "xid": None, "key": key, "source_id": r["source_id"],
+                        "title": r["title"] or "Recording", "name": r["channel"], "poster": "",
+                        "subtitle": f"{r['channel']}  ·  {when}" + ("  ·  from the archive" if r["kind"] == "catchup"
+                                                                   else "  ·  recorded"),
+                        "pos": start, "dur": 0.0}
+        self.play_list, self.play_index = [], 0
+        self.play_source = r["source_id"]
+        self._resume_ticks = 0
+        self.player_stack.setCurrentWidget(self.video)
+        self.video.play(r["path"], "", live=False, start=start, local=True)
+        self.model.playing_id = self.vod_model.playing_id = self.episode_model.playing_id = None
+        self.model.refresh_all()
+        self._update_search_marks()
+        self.transport.set_live(False)
+        self.transport.set_next(None)
+        self.transport.update_position(start, 0, False)
+        self.transport.setVisible(not self.fullscreen)
+        if start:
+            self.video.osd(f"Resuming from {duration_text(start)}   ·   Home to start over", 3500)
+        self._update_idle()
+
+    # Closing: to the tray, or a warning when recordings would be missed
+    def _ensure_tray(self):
+        if self.tray is None:
+            self.tray = QSystemTrayIcon(QApplication.windowIcon(), self)
+            self.tray.setToolTip(APP_NAME)
+            menu = QMenu(self)
+            menu.addAction("Open StreamPilot", self._from_tray)
+            menu.addAction(icons.icon("record", RECORD_RED), "Recordings…", lambda: (self._from_tray(),
+                                                                                      self.open_recordings()))
+            menu.addSeparator()
+            menu.addAction("Quit StreamPilot", self._quit_from_tray)
+            self.tray.setContextMenu(menu)
+            self.tray.activated.connect(lambda reason: self._from_tray() if reason in (
+                QSystemTrayIcon.Trigger, QSystemTrayIcon.DoubleClick) else None)
+            QApplication.instance().setQuitOnLastWindowClosed(False)  # a dialog closing mustn't end the app
+        return self.tray
+
+    def _to_tray(self):
+        if self.fullscreen:
+            self.set_fullscreen(False)
+        if self.playing:
+            self._stop_playback()  # nothing keeps playing out of sight
+        self._ensure_tray().show()
+        self.hide()
+        if str(self.settings.value("tray/told", "")) != "1":
+            self.settings.setValue("tray/told", "1")
+            self.tray.showMessage(APP_NAME, "StreamPilot is still running here, so recordings happen. Right-click "
+                                  "this icon › Quit to close it.", QSystemTrayIcon.Information, 8000)
+
+    def _from_tray(self):
+        self.showNormal()
+        self.raise_()
+        self.activateWindow()
+
+    def _quit_from_tray(self):
+        if self._confirm_quit(offer_tray=False):
+            self._quitting = True
+            self.close()
+
+    def _confirm_quit(self, offer_tray=True):
+        """True to quit. With recordings running or waiting, the viewer is told what will be missed first.
+        offer_tray: "Keep running in the tray" goes to the tray (and returns False)."""
+        waiting = self.lib.scheduled_recordings()
+        if not self.recorders and not waiting:
+            return True
+        lines = []
+        if self.recorders:
+            n = len(self.recorders)
+            lines.append(f"{n} recording{'s are' if n != 1 else ' is'} running now. Quitting stops "
+                         f"{'them' if n != 1 else 'it'}; what's saved so far is kept.")
+        if waiting:
+            nxt = waiting[0]
+            lines.append(f"{len(waiting)} scheduled recording{'s' if len(waiting) != 1 else ''} won't happen while "
+                         f"StreamPilot is closed. The next: “{nxt['title']}” on {nxt['channel']}, "
+                         f"{day_name(nxt['start'])} {hhmm(nxt['start'])}.")
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Warning)
+        box.setWindowTitle(APP_NAME)
+        box.setText("Quit StreamPilot? Recordings won't happen while it's closed.")
+        box.setInformativeText("\n\n".join(lines))
+        tray = None
+        if offer_tray and QSystemTrayIcon.isSystemTrayAvailable():
+            tray = box.addButton("Keep running in the tray", QMessageBox.AcceptRole)
+        quit_button = box.addButton("Quit anyway", QMessageBox.DestructiveRole)
+        cancel = box.addButton(QMessageBox.Cancel)
+        box.setDefaultButton(tray or cancel)
+        box.exec()
+        if tray is not None and box.clickedButton() is tray:
+            self._to_tray()
+            return False
+        return box.clickedButton() is quit_button
 
     # Reminders
     def _toggle_reminder(self, channel, programme):
@@ -4230,7 +4534,26 @@ class MainWindow(QMainWindow):
             self.setFocus()
 
     def closeEvent(self, event):
+        if not self._quitting and not self._session_ending and not self._restored:
+            if self.prefs["close_to_tray"] and QSystemTrayIcon.isSystemTrayAvailable():
+                event.ignore()
+                self._to_tray()
+                return
+            if not self._confirm_quit():
+                event.ignore()
+                return
         self.closing = True
+        for rec_id, rec in self.recorders.items():  # what's been saved is kept
+            rec.stop()
+        for rec_id, rec in self.recorders.items():
+            rec.join(3)
+            self.lib.update_recording(rec_id, status="stopped" if rec.size else "failed", size=rec.size,
+                                      error="StreamPilot was closed")
+        self.recorders.clear()
+        self.keep_awake.set(False)
+        if self.tray is not None:
+            self.tray.hide()
+            QTimer.singleShot(0, QApplication.instance().quit)  # the tray kept the app alive without a window
         if self.fullscreen:
             self.set_fullscreen(False)
         self._save_resume()
