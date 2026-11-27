@@ -1380,6 +1380,7 @@ class MainWindow(QMainWindow):
         self.video.status.connect(self._on_video_status)
         self.video.position.connect(self._on_position)
         self.video.finished.connect(self._on_finished)
+        self.video.handedBack.connect(self._on_handed_back)
         self.video.failed.connect(self._on_catchup_failed)
         self.video.started.connect(self._on_video_started)
         self.video.volumeChanged.connect(self._on_volume_changed)
@@ -3352,6 +3353,13 @@ class MainWindow(QMainWindow):
     def _update_idle(self):
         """The idle card in place of the player while nothing plays."""
         self.player_stack.setCurrentWidget(self.video if self.playing else self.idle_panel)
+
+    def _on_handed_back(self):
+        """macOS: the Dolby Vision window was closed; the position is saved so the title can be resumed."""
+        title = (self.playing or {}).get("title") or (self.playing or {}).get("name") or ""
+        self._stop_playback()
+        self.set_fullscreen(False)
+        self.statusBar().showMessage(f"Stopped: {title}" if title else "Stopped", 5000)
 
     def _stop_playback(self):
         self._save_resume()

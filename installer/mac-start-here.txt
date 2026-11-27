@@ -1,0 +1,86 @@
+StreamPilot for Mac: how to start it
+=====================================
+
+StreamPilot is an IPTV player: it plays the channels, TV guide, catch-up, movies and series
+from your own provider (an Xtream Codes account or an M3U playlist). It comes with no channels
+of its own.
+
+You need: a Mac with macOS 14 or later (Apple Silicon or Intel) and an internet connection.
+Setting up takes about 10 minutes the first time. After that, opening it takes seconds.
+
+
+1. Install Homebrew (once)
+--------------------------
+Homebrew is a free, widely used installer for Mac tools. StreamPilot uses it to get Python and
+the video player (mpv). Skip this step if you already have it.
+
+  a. Open the Terminal app (press Command + Space, type Terminal, press Return).
+  b. Go to https://brew.sh in your browser, copy the install command shown there, paste it into
+     Terminal and press Return.
+  c. It asks for your Mac password (you type it, nothing shows on screen; that's normal),
+     then takes a few minutes.
+  d. When it finishes, it may print "Next steps" with two or three commands to run. Copy and
+     run those too, then close Terminal and open it again.
+
+
+2. Unzip StreamPilot
+--------------------
+Double-click the zip file. You get a folder called StreamPilot. Move it somewhere you'll keep
+it, for example your Documents folder.
+
+
+3. Start StreamPilot
+--------------------
+  a. In Terminal, type   cd   followed by a space (don't press Return yet).
+  b. Drag the StreamPilot folder from Finder into the Terminal window: its location appears.
+     Now press Return.
+  c. Type this and press Return:
+
+        bash run-macos.sh
+
+The first time, this installs Python and mpv with Homebrew and StreamPilot's own parts
+(a few minutes, about 350 MB). Then StreamPilot opens.
+
+Every time you want to use it later, repeat step 3 (cd to the folder, then bash run-macos.sh).
+Keep the Terminal window open while you watch: closing it closes StreamPilot.
+
+
+4. First use
+------------
+  - Click "Add Xtream Codes account" (server, username, password from your provider) or
+    "Add M3U playlist" (a web address or a file). The channels and TV guide then load; a big
+    playlist can take a minute the first time.
+  - macOS may ask whether "python" can use your login keychain. Click Always Allow:
+    StreamPilot keeps your provider login there, encrypted.
+  - The menu bar says "Python" instead of StreamPilot. That's normal when it runs this way.
+  - Press F1 (or the ? button) for the keyboard shortcuts.
+
+
+Some 4K titles open in a separate window
+----------------------------------------
+Titles in Dolby Vision (some 4K series and films) open fullscreen in the mpv player's own
+window, which shows their colours correctly. There:
+  Space          pause / play
+  Left / Right   back / forward
+  F              leave or enter fullscreen
+  Q              close it and go back to StreamPilot (your place is saved; press Resume)
+Everything else plays inside StreamPilot.
+
+
+If something goes wrong
+-----------------------
+  - "brew: command not found": step 1 isn't finished. Run the "Next steps" commands Homebrew
+    printed, then close and reopen Terminal.
+  - "No such file or directory: run-macos.sh": Terminal isn't in the StreamPilot folder.
+    Do step 3 again (cd, a space, drag the folder in, Return).
+  - The app doesn't open or a video won't play: copy the last lines Terminal shows and send
+    them to whoever gave you StreamPilot.
+
+
+Removing it
+-----------
+Delete the StreamPilot folder. To remove your saved playlists and settings too, delete
+  ~/Library/Application Support/StreamPilot
+(in Finder: Go menu > Go to Folder, paste that, press Return), and in the Keychain Access app
+remove the item named StreamPilot. Homebrew, Python and mpv stay installed; "brew uninstall mpv
+python@3.13" removes those.

@@ -5,17 +5,44 @@ watchdog and automatic retry with backoff when a stream drops. Movies and
 episodes (VOD) end normally at EOF and reconnect from the last position.
 """
 import ctypes
+import json
+import os
 import re
+import shutil
+import tempfile
 import time
 from functools import partial
 
 import mpv
-from PySide6.QtCore import QLocale, QPointF, Qt, QTimer, Signal
+from PySide6.QtCore import QLocale, QObject, QPointF, QProcess, Qt, QTimer, Signal
 from PySide6.QtGui import QCursor, QGuiApplication, QImage
+from PySide6.QtNetwork import QLocalSocket
 from PySide6.QtWidgets import QWidget
 
 from .banner import VOLUME_MAX
-from .system import MPV_FONT, MPV_GPU_API, MPV_VO
+from .system import MACOS, MPV_FONT, MPV_GPU_API, MPV_VO
+
+# How the picture reaches the screen. Windows and Linux hand mpv a native window to draw into (wid). macOS mpv
+# no longer embeds into another app's window, so there mpv renders each frame through its render API into a Qt
+# OpenGL widget. That path only has mpv's older "gpu" renderer (its "gpu-next" needs Vulkan, which the render API
+# doesn't offer), which can't show Dolby Vision profile 5: such a title moves to mpv's own window (see
+# VideoView._hand_off_dolby_vision). docs/MACOS-DOLBY-VISION.md has the background and the option left to try.
+if MACOS:
+    from PySide6.QtOpenGLWidgets import QOpenGLWidget as _Surface
+else:
+    _Surface = QWidget
+_GL_LIB = None
+
+
+def _gl_proc_address(_ctx, name):
+    """OpenGL function addresses for mpv's renderer, from macOS's OpenGL framework."""
+    global _GL_LIB
+    if _GL_LIB is None:
+        _GL_LIB = ctypes.CDLL("/System/Library/Frameworks/OpenGL.framework/OpenGL")
+    try:
+        return ctypes.cast(getattr(_GL_LIB, name.decode()), ctypes.c_void_p).value
+    except AttributeError:
+        return None
 
 STREAM_SCHEMES = ("http://", "https://")  # anything else from a playlist never reaches mpv
 ALLOWED_PROTOCOLS = "protocol_whitelist=[http,https,tcp,tls,crypto,data]"
@@ -138,9 +165,105 @@ def track_label(track):
 # What the subtitle background changes (put back to mpv's own values for "no background").
 SUB_STYLE_KEYS = ("sub-border-style", "sub-outline-color", "sub-outline-size", "sub-shadow-offset", "sub-color")
 SUB_BOX_PADDING = 8  # in mpv's subtitle units (scaled with the picture)
+MPV_APP_PATHS = ("/opt/homebrew/bin/mpv", "/usr/local/bin/mpv")  # Homebrew on Apple Silicon, on Intel Macs
 
 
-class VideoView(QWidget):
+def mpv_app():
+    """The mpv player program (not libmpv) on macOS, or None."""
+    return shutil.which("mpv") or next((p for p in MPV_APP_PATHS if os.access(p, os.X_OK)), None)
+
+
+def dolby_vision_args(program, ipc_path, user_agent):
+    """mpv's command line for the Dolby Vision window. The stream address (which can hold a provider login) is
+    sent over the private control socket instead: another account on the Mac can read any program's arguments."""
+    return [
+        program, "--no-config", "--idle=once", "--force-window=yes", "--fs", "--keep-open=no",
+        "--vo=gpu-next", "--gpu-context=macvk", "--hwdec=auto-safe", "--ytdl=no", "--load-scripts=no",
+        "--osc=yes", "--sub-auto=no", f"--sub-font={MPV_FONT}", "--cache=yes", "--demuxer-max-bytes=96MiB",
+        "--network-timeout=20", f"--stream-lavf-o={MPV_OPTIONS['stream_lavf_o']}",
+        f"--demuxer-lavf-o={ALLOWED_PROTOCOLS}", f"--user-agent={user_agent or 'Mozilla/5.0'}",
+        "--title=StreamPilot · Dolby Vision", f"--input-ipc-server={ipc_path}",
+    ]
+
+
+class _DolbyVisionWindow(QObject):
+    """macOS: one title in the mpv app's own window, fullscreen, with mpv's own keys and controls.
+
+    It's the mpv program, not libmpv in our process: only as an app of its own does mpv on macOS get the keyboard,
+    and its Vulkan output (gpu-next) converts Dolby Vision's colors, which the in-app OpenGL picture can't.
+    StreamPilot talks to it over mpv's JSON control socket, in a folder only this account can open: it sends the
+    address and start position, reads the position back for resuming, and learns whether the title reached its end."""
+    position = Signal(float, float)   # seconds, duration
+    closed = Signal(bool)             # True when the title played to its end
+
+    def __init__(self, program, url, user_agent, file_options, parent=None):
+        super().__init__(parent)
+        self._dir = tempfile.mkdtemp(prefix="streampilot-")  # private to this account (0700)
+        self._ipc = os.path.join(self._dir, "mpv.sock")
+        self._load = {"command": ["loadfile", url, "replace", -1,
+                                  ",".join(f"{k}={v}" for k, v in file_options.items() if v != "")]}
+        self._pos = self._dur = None
+        self._eof = False
+        self._buf = b""
+        self._socket = QLocalSocket(self)
+        self._socket.connected.connect(lambda: self._send(self._load))
+        self._socket.readyRead.connect(self._read)
+        self._timer = QTimer(self, interval=500, timeout=self._tick)
+        self._process = QProcess(self)
+        self._process.finished.connect(self._on_exit)
+        self._process.start(program, dolby_vision_args(program, self._ipc, user_agent)[1:])
+        self._timer.start()
+
+    def _send(self, message):
+        self._socket.write((json.dumps(message) + "\n").encode())
+
+    def _tick(self):
+        if self._socket.state() == QLocalSocket.UnconnectedState:
+            if os.path.exists(self._ipc):
+                self._socket.connectToServer(self._ipc)
+            return
+        if self._socket.state() == QLocalSocket.ConnectedState:
+            self._send({"command": ["get_property", "time-pos"], "request_id": 1})
+            self._send({"command": ["get_property", "duration"], "request_id": 2})
+
+    def _read(self):
+        self._buf += bytes(self._socket.readAll())
+        *lines, self._buf = self._buf.split(b"\n")
+        for line in lines:
+            try:
+                msg = json.loads(line)
+            except ValueError:
+                continue
+            if msg.get("event") == "end-file" and msg.get("reason") == "eof":
+                self._eof = True
+            elif msg.get("error") == "success" and isinstance(msg.get("data"), (int, float)):
+                if msg.get("request_id") == 1:
+                    self._pos = float(msg["data"])
+                elif msg.get("request_id") == 2:
+                    self._dur = float(msg["data"])
+                if self._pos is not None:
+                    self.position.emit(self._pos, self._dur or 0.0)
+
+    def _on_exit(self, *_):
+        self._timer.stop()
+        shutil.rmtree(self._dir, ignore_errors=True)
+        self.closed.emit(self._eof)
+
+    def close(self):
+        """Close the window from the app (another title, quitting): no closed signal."""
+        self.closed.disconnect()
+        self._timer.stop()
+        if self._process.state() != QProcess.NotRunning:
+            if self._socket.state() == QLocalSocket.ConnectedState:
+                self._send({"command": ["quit"]})
+                self._socket.flush()
+            if not self._process.waitForFinished(2000):
+                self._process.kill()
+                self._process.waitForFinished(1000)
+        shutil.rmtree(self._dir, ignore_errors=True)
+
+
+class VideoView(_Surface):
     keyPressed = Signal(str)
     status = Signal(str)
     finished = Signal()                 # a movie/episode reached its end
@@ -158,11 +281,14 @@ class VideoView(QWidget):
     _params = Signal()
     _tracks = Signal(object)
     _volume = Signal()
+    handedBack = Signal()               # macOS: the Dolby Vision window was closed before the end
+    _frame = Signal()                   # macOS: mpv has a new frame to draw
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setAttribute(Qt.WA_DontCreateNativeAncestors)
-        self.setAttribute(Qt.WA_NativeWindow)
+        if not MACOS:
+            self.setAttribute(Qt.WA_DontCreateNativeAncestors)
+            self.setAttribute(Qt.WA_NativeWindow)
         self.setAttribute(Qt.WA_OpaquePaintEvent)
         self.setStyleSheet("background: #000;")
         self.setMinimumSize(320, 180)
@@ -198,10 +324,6 @@ class VideoView(QWidget):
         self._timing = {}
         self._speed_timer = QTimer(self, singleShot=True, interval=SPEED_SAMPLE_MS, timeout=self._report_start)
 
-        self._mpv = mpv.MPV(wid=str(int(self.winId())), **MPV_OPTIONS)
-        for key in FORWARDED_KEYS:
-            self._mpv.register_key_binding(key, partial(self._on_mpv_key, KEY_ALIASES.get(key, key)))
-
         # mpv callbacks arrive on its event thread; re-emit to the GUI thread.
         self._ended.connect(self._on_end_file)
         self._loaded.connect(self._on_file_loaded)
@@ -210,16 +332,35 @@ class VideoView(QWidget):
         self._params.connect(self._read_stream_info)
         self._tracks.connect(self._on_tracks)
         self._volume.connect(lambda: self.volumeChanged.emit(self.volume, self.muted))
-        self._mpv.event_callback("end-file")(lambda ev: self._ended.emit(ev.data.reason))
-        self._mpv.event_callback("file-loaded")(lambda ev: self._loaded.emit(time.monotonic()))
-        self._mpv.event_callback("playback-restart")(lambda ev: self._restarted.emit(time.monotonic()))
-        self._mpv.observe_property("paused-for-cache", lambda _n, v: self._stalled.emit(bool(v)))
+
+        self._render = None          # macOS: mpv's OpenGL render context, made once the widget has a GL context
+        self._pending_load = False   # macOS: a file to open once that exists
+        self._dv = None              # macOS: the Dolby Vision window (the mpv app), while it's open
+        options = dict(MPV_OPTIONS)
+        if os.environ.get("STREAMPILOT_MPV_LOG"):  # troubleshooting: mpv's own log, e.g. to see which renderer runs
+            options.update(log_file=os.environ["STREAMPILOT_MPV_LOG"], msg_level="all=v")
+        if MACOS:
+            options.pop("gpu_api", None)
+            self._mpv = mpv.MPV(**dict(options, vo="libmpv"))
+            self._frame.connect(self.update)
+        else:
+            self._mpv = mpv.MPV(wid=str(int(self.winId())), **options)
+        self._register(self._mpv)
+
+    def _register(self, player):
+        """Key bindings, events and watched properties (on macOS this runs on mpv's own thread)."""
+        for key in FORWARDED_KEYS:
+            player.register_key_binding(key, partial(self._on_mpv_key, KEY_ALIASES.get(key, key)))
+        player.event_callback("end-file")(lambda ev: self._ended.emit(ev.data.reason))
+        player.event_callback("file-loaded")(lambda ev: self._loaded.emit(time.monotonic()))
+        player.event_callback("playback-restart")(lambda ev: self._restarted.emit(time.monotonic()))
+        player.observe_property("paused-for-cache", lambda _n, v: self._stalled.emit(bool(v)))
         for prop in ("video-params", "container-fps", "audio-params"):
-            self._mpv.observe_property(prop, lambda _n, _v: self._params.emit())
-        self._mpv.observe_property("osd-dimensions", lambda _n, _v: self.osdResized.emit())
-        self._mpv.observe_property("track-list", lambda _n, v: self._tracks.emit(v or []))
+            player.observe_property(prop, lambda _n, _v: self._params.emit())
+        player.observe_property("osd-dimensions", lambda _n, _v: self.osdResized.emit())
+        player.observe_property("track-list", lambda _n, v: self._tracks.emit(v or []))
         for prop in ("volume", "mute"):
-            self._mpv.observe_property(prop, lambda _n, _v: self._volume.emit())
+            player.observe_property(prop, lambda _n, _v: self._volume.emit())
 
     # Public API
     def play(self, url, user_agent="", live=True, start=0.0, window=0.0, reopen=None, retries=0):
@@ -227,6 +368,7 @@ class VideoView(QWidget):
             self.stop()
             self.status.emit("Blocked: this stream's address isn't http or https")
             return
+        self._close_dolby_vision()
         self._url, self._user_agent, self._live = url, user_agent, live
         self._last_pos = float(start or 0)
         self._window, self._reopen, self._retries = window, reopen, retries
@@ -241,6 +383,7 @@ class VideoView(QWidget):
         self._pos_timer.stop()  # restarts with the first picture: until then mpv may still report the old stream
 
     def stop(self):
+        self._close_dolby_vision()
         self._url = None
         self._retry_timer.stop()
         self._stall_timer.stop()
@@ -448,7 +591,80 @@ class VideoView(QWidget):
         self._stall_timer.stop()
         self._pos_timer.stop()
         self._fps_timer.stop()
+        self._close_dolby_vision()
+        self._free_render()
         self._mpv.terminate()
+
+    # macOS drawing (QOpenGLWidget); never called on Windows and Linux, where mpv draws into the window itself
+    def initializeGL(self):
+        self._free_render()
+        self._gl_proc = mpv.MpvGlGetProcAddressFn(_gl_proc_address)  # kept: mpv calls it later
+        self._render = mpv.MpvRenderContext(self._mpv, "opengl",
+                                            opengl_init_params={"get_proc_address": self._gl_proc})
+        self._render.update_cb = self._frame.emit  # from mpv's thread: the signal hands it to the GUI thread
+        self.context().aboutToBeDestroyed.connect(self._free_render)
+        if self._pending_load:
+            self._pending_load = False
+            self._load()
+
+    def paintGL(self):
+        if self._render is None:
+            return
+        dpr = self.devicePixelRatioF()
+        self._render.render(flip_y=True, opengl_fbo={"w": round(self.width() * dpr), "h": round(self.height() * dpr),
+                                                     "fbo": self.defaultFramebufferObject()})
+
+    def _free_render(self):
+        if self._render is None:
+            return
+        self.makeCurrent()
+        self._render.update_cb = None
+        self._render.free()
+        self._render = None
+        self.doneCurrent()
+
+    # macOS: Dolby Vision profile 5 in mpv's own window
+    def _hand_off_dolby_vision(self):
+        """The in-app picture (OpenGL) can't convert Dolby Vision's colors, so the title continues in the mpv app's
+        own window, which can (gpu-next on Vulkan): fullscreen, from where it is, with mpv's own keys and controls.
+        Closing that window or pressing Q comes back here (handedBack), with the position kept for resuming."""
+        program = mpv_app()
+        if program is None:  # keep playing here (colors off) rather than stop
+            self.status.emit("This title is Dolby Vision: install mpv (brew install mpv) to see its colors right")
+            return
+        start = self._mpv.time_pos or self._last_pos
+        self._mpv.command("stop")
+        self._pos_timer.stop()
+        self._stall_timer.stop()
+        self._retry_timer.stop()
+        file_options = dict(self._track_options())
+        if not self._live:
+            file_options.update(VOD_FILE_OPTIONS, start=f"{start:.1f}")
+        self._dv = _DolbyVisionWindow(program, self._url, self._user_agent, file_options, self)
+        self._dv.position.connect(self._on_dv_position)
+        self._dv.closed.connect(self._on_dv_closed)
+        self.status.emit("Dolby Vision: playing in mpv's window (Q or closing it comes back here)")
+
+    def _close_dolby_vision(self):
+        if self._dv is not None:
+            dv, self._dv = self._dv, None
+            dv.close()
+            dv.deleteLater()
+
+    def _on_dv_position(self, pos, duration):
+        self._last_pos = pos
+        if not self._live:
+            self.position.emit(pos, duration)
+
+    def _on_dv_closed(self, reached_end):
+        dv, self._dv = self._dv, None
+        if dv is not None:
+            dv.deleteLater()
+        self._url = None
+        if reached_end and not self._live:
+            self.finished.emit()  # the end of the episode: autoplay goes on as usual
+        else:
+            self.handedBack.emit()
 
     # Internals
     def _track_options(self):
@@ -467,6 +683,9 @@ class VideoView(QWidget):
         return options
 
     def _load(self):
+        if MACOS and self._render is None:  # the picture has nowhere to go yet: open it once the widget is set up
+            self._pending_load = True
+            return
         self._mpv["user-agent"] = self._user_agent or "Mozilla/5.0"
         self._mpv.pause = False
         if self._live:
@@ -603,6 +822,8 @@ class VideoView(QWidget):
         if info["h"] and not info["fps"]:
             self._fps_timer.start()
         self._set_info(info)
+        if MACOS and self._dv is None and str(video.get("colormatrix", "")).lower() == "dolbyvision":
+            self._hand_off_dolby_vision()
 
     def _on_tracks(self, raw):
         tracks = []

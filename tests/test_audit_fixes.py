@@ -240,6 +240,20 @@ class PlaylistNamedLogins(unittest.TestCase):
         X.assert_not_called()
 
 
+class MacDolbyVisionWindow(unittest.TestCase):
+    """macOS plays Dolby Vision in the mpv app; the provider login must never be on its command line."""
+
+    def test_the_address_is_not_on_the_command_line(self):
+        from streampilot import player
+        args = player.dolby_vision_args("/opt/homebrew/bin/mpv", "/tmp/sp/mpv.sock", "UA/1")
+        joined = " ".join(args)
+        self.assertNotIn("http", joined.replace("protocol_whitelist=[http,https", ""))
+        self.assertIn("--input-ipc-server=/tmp/sp/mpv.sock", args)
+        self.assertIn("--vo=gpu-next", args)
+        self.assertIn("--gpu-context=macvk", args)
+        self.assertTrue(any(a.startswith("--stream-lavf-o=") and "protocol_whitelist" in a for a in args))
+
+
 class PortableCopy(unittest.TestCase):
     """The portable zip keeps its data in its own folder; the installed app and source runs don't."""
 

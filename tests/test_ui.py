@@ -69,6 +69,40 @@ class EditPlaylist(unittest.TestCase):
             lib.conn.close()
 
 
+class TransportFitsNarrowColumns(unittest.TestCase):
+    """The control bar gives way when the player column is narrow, so the panel dividers can move freely."""
+
+    def bar(self, width):
+        bar = Transport()
+        bar.set_badges(["4K", "23.98 FPS", "5.1"])
+        bar.set_tracks("English", 2, "English", 3)
+        bar.resize(width, 80)
+        bar.show()
+        app.processEvents()
+        self.addCleanup(self.close, bar)
+        return bar
+
+    @staticmethod
+    def close(bar):  # gone now, not when Python shuts down
+        bar.hide()
+        bar.deleteLater()
+        QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+
+    def test_wide_shows_everything(self):
+        bar = self.bar(1600)
+        self.assertTrue(all(b.isVisible() for b in bar._badges))
+        self.assertIn("English", bar.audio_button.text())
+
+    def test_narrow_gives_way_and_still_fits(self):
+        bar = self.bar(560)
+        self.assertFalse(any(b.isVisible() for b in bar._badges))
+        self.assertLessEqual(bar.minimumWidth(), 560)
+        self.assertLessEqual(bar.layout().minimumSize().width(), 560)
+        bar.resize(1600, 80)
+        app.processEvents()
+        self.assertTrue(all(b.isVisible() for b in bar._badges))  # everything comes back
+
+
 class Badges(unittest.TestCase):
     def test_old_badges_leave_at_once(self):
         """Not only once Qt gets round to deleting them: a busy event loop must not pile them up."""

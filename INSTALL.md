@@ -1,6 +1,6 @@
 # Installing StreamPilot
 
-StreamPilot runs on **Windows 10 and 11, 64-bit**: download the ready-made app, or build it yourself from this source. It also runs on **Linux** from source (see [Linux](#linux)). macOS isn't supported yet.
+StreamPilot runs on **Windows 10 and 11, 64-bit**: download the ready-made app, or build it yourself from this source. It also runs from source on **macOS** (see [macOS](#macos)) and **Linux** (see [Linux](#linux)).
 
 ## Download the app
 
@@ -84,6 +84,34 @@ During development you can run it without building: `.\.venv\Scripts\python.exe 
 ### Why libmpv isn't in the repository
 
 `libmpv-2.dll` is about 115 MB, over GitHub's 100 MB limit for a file in a repository. `tools\update_libmpv.ps1` downloads it from the [shinchiro/mpv-winbuild-cmake](https://github.com/shinchiro/mpv-winbuild-cmake/releases) releases (the `mpv-dev-x86_64` package), checks it against the SHA-256 that GitHub publishes, and puts it in `vendor\`. The ready-made app on the Releases page already includes it.
+
+## macOS
+
+StreamPilot runs from source on macOS 14 or later, Apple Silicon or Intel. Running it this way needs no Apple
+signing: nothing is downloaded as an app, so macOS doesn't block it as "from an unidentified developer".
+
+1. Install [Homebrew](https://brew.sh) if you don't have it.
+2. Get the code: `git clone https://github.com/alanazi8/TV-Pilot.git`, or download the ZIP from the green **Code**
+   button on GitHub and unzip it.
+3. In Terminal, in that folder, run:
+
+   ```bash
+   bash run-macos.sh
+   ```
+
+The first run installs Python 3.13 and mpv with Homebrew and the app's Python packages (a few minutes, about
+350 MB). Later runs start the app straight away. Run the same command each time you want to open it.
+
+On a Mac:
+
+- The menu bar and Dock say **Python**, because the app runs from source rather than as a packaged app.
+- **Data** is in `~/Library/Application Support/StreamPilot`. Logins are encrypted with a key in your **login
+  keychain**: the first time, macOS asks whether "python" may use it. Click **Always Allow**.
+- **Dolby Vision profile 5** titles (some 4K series and films) open in mpv's own fullscreen window, which shows
+  their colours correctly. Space pauses, the arrow keys seek, moving the mouse shows mpv's controls, and **Q** or
+  closing the window brings you back to StreamPilot, with your place saved. Everything else plays inside
+  StreamPilot. See [docs/MACOS-DOLBY-VISION.md](docs/MACOS-DOLBY-VISION.md) for why.
+- To update: `git pull` in the folder (or download the ZIP again), then `bash run-macos.sh`.
 
 ## Linux
 

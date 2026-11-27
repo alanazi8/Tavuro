@@ -9,10 +9,11 @@ import json
 import queue
 import time
 
-from PySide6.QtCore import QRect, QRectF, QSize, Qt, QThread, Signal
+from PySide6.QtCore import QCoreApplication, QRect, QRectF, QSize, Qt, QThread, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (
-    QAbstractButton, QHBoxLayout, QLabel, QPushButton, QSlider, QStyle, QStyledItemDelegate, QVBoxLayout, QWidget,
+    QAbstractButton, QHBoxLayout, QLabel, QLayout, QPushButton, QSlider, QStyle, QStyledItemDelegate, QVBoxLayout,
+    QWidget,
 )
 
 from . import db, icons, sources
@@ -676,6 +677,42 @@ class Transport(QWidget):
         self.full_button.clicked.connect(lambda: self.fullscreenRequested.emit())
         outer.addWidget(self.full_button, 0, Qt.AlignVCenter)
         self._badges = []
+        self._track_texts = (self.audio_button.text(), self.subs_button.text())
+        # With everything showing, the bar needs ~780 px, which kept the player column (and so the panel dividers)
+        # from moving freely on narrower windows. It gives way instead: see _fit_width.
+        self.setMinimumWidth(THEME.px(300))
+
+    # Narrow player column: first the badges go (the fullscreen banner has them), then the track buttons shorten,
+    # then they go (A / S and the fullscreen banner still switch tracks). Everything comes back when there's room.
+    FIT_LEVELS = 4
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._fit_width()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._fit_width()
+
+    def _fit_width(self):
+        if not self.isVisible() or QCoreApplication.closingDown():  # fitted when shown; never while shutting down
+            return
+        layouts = [self.layout(), *self.findChildren(QLayout)]
+        for level in range(self.FIT_LEVELS):
+            self._apply_fit(level)
+            for layout in layouts:  # showing or hiding parts updates the sizes later otherwise
+                layout.invalidate()
+            if self.layout().minimumSize().width() <= self.width():
+                return
+
+    def _apply_fit(self, level):
+        for b in self._badges:
+            b.setVisible(level < 1)
+        audio, subs = self._track_texts
+        self.audio_button.setText(audio if level < 2 else "Audio  ▾")
+        self.subs_button.setText(subs if level < 2 else "Subs  ▾")
+        for b in (self.audio_button, self.subs_button):
+            b.setVisible(level < 3)
 
     def apply_theme(self):
         for widget in (self.pause_button, self.next_button, self.full_button, self.volume):
@@ -708,16 +745,19 @@ class Transport(QWidget):
         self._badges = [QLabel(text, objectName="Badge") for text in badges]
         for b in self._badges:
             self.badge_row.addWidget(b)
+        self._fit_width()
 
     def set_tracks(self, audio, audio_count, subs, subs_count):
         """audio/subs: short names of the selected tracks ('' when none / subtitles off)."""
-        self.audio_button.setText(f"Audio  ·  {audio}  ▾" if audio else "Audio  ▾")
+        self._track_texts = (f"Audio  ·  {audio}  ▾" if audio else "Audio  ▾", f"Subtitles  ·  {subs or 'Off'}  ▾")
+        self.audio_button.setText(self._track_texts[0])
         self.audio_button.setEnabled(audio_count > 1)
         self.audio_button.setToolTip(f"{audio_count} audio track{'s' * (audio_count != 1)}  (A in fullscreen)")
-        self.subs_button.setText(f"Subtitles  ·  {subs or 'Off'}  ▾")
+        self.subs_button.setText(self._track_texts[1])
         self.subs_button.setEnabled(subs_count > 0)
         self.subs_button.setToolTip(f"{subs_count} subtitle track{'s' * (subs_count != 1)}  (S in fullscreen)"
                                     if subs_count else "This stream has no subtitles")
+        self._fit_width()
 
     def set_paused(self, paused):
         self.pause_button.set_paused(paused)
