@@ -3600,8 +3600,9 @@ class MainWindow(QMainWindow):
         else:
             action = {
                 "f": lambda: self.set_fullscreen(True),
-                "MBTN_LEFT_DBL": lambda: self._start_drag() or self.set_fullscreen(True),
-                "MBTN_LEFT": lambda: self._start_drag() or self._focus_middle(),
+                # A click pauses or resumes, as in fullscreen; a double-click undoes that and goes fullscreen.
+                "MBTN_LEFT_DBL": lambda: self._start_drag() or self._double_click_windowed(),
+                "MBTN_LEFT": lambda: self._start_drag() or self._click_windowed(),
                 "i": lambda: self.playing and self.banner.toggle(),
                 "HOME": lambda: vod and self._seek(0, absolute=True),
             }.get(name)
@@ -3638,6 +3639,18 @@ class MainWindow(QMainWindow):
             return
         self._toggle_pause()
         self._click_paused = time.monotonic()
+
+    def _click_windowed(self):
+        """Not fullscreen: a click on the picture pauses or resumes; the keys stay with the lists."""
+        if self.playing:
+            self._click_video()
+        self._focus_middle()
+
+    def _double_click_windowed(self):
+        if self._click_paused and time.monotonic() - self._click_paused < 1.5:
+            self._toggle_pause()  # the double-click's first click paused or resumed: undo that
+        self._click_paused = 0.0
+        self.set_fullscreen(True)
 
     def _double_click_video(self):
         """Fullscreen: a double-click leaves fullscreen. Its first click paused or resumed: undo that."""
