@@ -30,7 +30,9 @@ from .guide import GuideView
 from .help import HelpDialog
 from .imdb import ImdbWorker
 from .logos import LogoCache
-from .recorder import CATCHUP_SLACK, PAD_AFTER, PAD_BEFORE, KeepAwake, Recorder, RecordingError, file_name, unique_path
+from .recorder import (
+    CATCHUP_SLACK, PAD_AFTER, PAD_BEFORE, KeepAwake, Recorder, RecordingError, download_name, file_name, unique_path,
+)
 from .recordings import RecordingsDialog, open_folder
 from .player import PICTURE_MODES, SPEEDS, SUBTITLE_FILES, VideoView, speed_text, track_label, track_name
 from .search import SearchPage
@@ -44,6 +46,7 @@ NOW_REFRESH_MS = 60_000
 RESUME_SAVE_TICKS = 20  # position ticks (500 ms each) between resume saves
 LIVE, EPISODE, CATCHUP = "live", "episode", db.CATCHUP
 RECORDING = "recording"  # playing a recorded file
+DOWNLOAD_KINDS = (db.MOVIE, EPISODE)  # recordings rows that are downloads of a movie or an episode
 GUIDE_KINDS = (db.EPG, CATCHUP)  # Search rows of programmes rather than channels
 CATCHUP_LAG = 120      # seconds behind live the archive is trusted to reach
 CATCHUP_NEAR_LIVE = 120  # this close to the present, go live instead of opening the archive again
@@ -1279,6 +1282,7 @@ class MainWindow(QMainWindow):
         self.previous = None
         self.closing = False
         self._recordable = None  # the programme picked in the info panel, for its Record button
+        self._recording_kinds = {}  # recording id -> kind, for the ones running (downloads queue one at a time)
         self._restored = False  # a backup was restored: the app restarts without saving over its settings
         self.settings_dialog = None  # while open: told when a cleared guide has reloaded
         self.info_row = None         # the channel shown under the player
@@ -1590,6 +1594,8 @@ class MainWindow(QMainWindow):
         self.episodes_view.setMouseTracking(True)
         self.episodes_view.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
         self.episodes_view.activated.connect(lambda index: self._play_episode(index.row()))
+        self.episodes_view.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.episodes_view.customContextMenuRequested.connect(self._episode_menu)
         page.addWidget(self.episodes_view, 1)
         self.middle.addWidget(self.episodes_page)
 
@@ -1678,6 +1684,7 @@ class MainWindow(QMainWindow):
         self.detail.episodesRequested.connect(lambda: self._open_series(self.series or self._current_vod()))
         self.detail.continueRequested.connect(lambda: self._continue_series(self.series or self._current_vod()))
         self.detail.favoriteRequested.connect(lambda: self._toggle_vod_favorite())
+        self.detail.downloadRequested.connect(self._download_selected)
         self.lower.addWidget(self.detail)
         self.right_layout.addWidget(self.lower, 2)
         self.splitter.addWidget(right)
@@ -2531,6 +2538,7 @@ class MainWindow(QMainWindow):
             if kind == db.MOVIE:
                 menu.addAction(icons.icon("play"), "Play", lambda: self._play_movie(row))
                 menu.addAction(icons.icon("play"), "Play from the beginning", lambda: self._play_movie(row, start_over=True))
+                menu.addAction(icons.icon("download"), "Download", lambda: self._download(db.MOVIE, row))
             else:
                 if db.up_next(self.lib.episodes(self.source_id, row["xid"])):
                     menu.addAction(icons.icon("continue"), "Continue watching", lambda: self._continue_series(row))
@@ -3034,6 +3042,16 @@ class MainWindow(QMainWindow):
             button.setToolTip({"Download": "Save this programme from the archive to your recordings"}.get(
                 label, "Record this programme  ·  Recordings at the top lists them"))
 
+    def _resume_download(self, rec_id):
+        """Carry on with a download that was stopped or cut off, after what's already saved."""
+        self.lib.update_recording(rec_id, status="scheduled", error="")
+        self._tick_recordings()
+
+    def _download_selected(self):
+        row = self._current_vod()
+        if row is not None and row["kind"] == db.MOVIE:
+            self._download(db.MOVIE, row)
+
     def _record_picked(self):
         p, row = self._recordable, self.info_row
         if p is None or row is None:
@@ -3307,7 +3325,12 @@ class MainWindow(QMainWindow):
         if self.closing:
             return
         now = time.time()
+        downloading = any(self._recording_kinds.get(i) in DOWNLOAD_KINDS for i in self.recorders)
         for r in self.lib.scheduled_recordings():
+            if r["kind"] in DOWNLOAD_KINDS:
+                if downloading:  # one movie or episode at a time: each download is one of the provider's connections
+                    continue
+                downloading = True
             if r["kind"] == "live" and r["start"] - PAD_BEFORE > now:
                 continue
             if r["kind"] == "live" and now >= r["stop"] + PAD_AFTER:
@@ -3318,11 +3341,17 @@ class MainWindow(QMainWindow):
             if rec.is_alive():
                 continue
             del self.recorders[rec_id]
+            kind = self._recording_kinds.pop(rec_id, None)
             self.lib.update_recording(rec_id, status=rec.state, size=rec.size, error=rec.error)
             row = self.lib.recording(rec_id)
             title = row["title"] if row else "Recording"
-            self._record_notice({"done": f"Recorded: “{title}”", "stopped": f"Recording stopped: “{title}”"}.get(
-                rec.state, f"Recording failed: “{title}”{': ' + rec.error if rec.error else ''}"))
+            if kind in DOWNLOAD_KINDS:
+                self._record_notice({"done": f"Downloaded: “{title}”", "stopped": f"Download stopped: “{title}”"}.get(
+                    rec.state, f"Download failed: “{title}”{': ' + rec.error if rec.error else ''}"))
+                QTimer.singleShot(0, self._tick_recordings)  # the next one in the queue starts now
+            else:
+                self._record_notice({"done": f"Recorded: “{title}”", "stopped": f"Recording stopped: “{title}”"}.get(
+                    rec.state, f"Recording failed: “{title}”{': ' + rec.error if rec.error else ''}"))
         waiting = bool(self.lib.scheduled_recordings())
         self.keep_awake.set(bool(self.recorders) or (waiting and self.prefs["record_keep_awake"]))
         self._update_recordings_button()
@@ -3335,6 +3364,9 @@ class MainWindow(QMainWindow):
             self.guide_view.viewport().update()
 
     def _start_recording(self, r):
+        if r["kind"] in DOWNLOAD_KINDS:
+            self._start_download(r)
+            return
         source = self.lib.source(r["source_id"])
         channel = self.lib.channel_by_name(r["source_id"], r["channel"]) if source else None
         if channel is None:
@@ -3359,9 +3391,74 @@ class MainWindow(QMainWindow):
             return
         rec.start()
         self.recorders[r["id"]] = rec
+        self._recording_kinds[r["id"]] = r["kind"]
         self.lib.update_recording(r["id"], status="recording", path=path)
         self._record_notice(f"Downloading “{r['title']}”" if r["kind"] == "catchup"
                             else f"Recording “{r['title']}” on {r['channel']}")
+
+    # Downloads: movies and episodes saved to the recordings folder, one at a time
+    def _download(self, kind, row, sid=None, quiet=False):
+        """Add a movie (a vod row) or an episode (an episodes row, with the series' name in `series`) to the
+        downloads. Returns True when it was added."""
+        sid = self.source_id if sid is None else sid
+        if sid is None or not row["xid"]:
+            return False
+        done = self.lib.downloaded(sid, kind, row["xid"])
+        if done is not None and done["path"] and os.path.isfile(done["path"]):
+            if not quiet:
+                self.statusBar().showMessage(f"Already downloaded: “{done['title']}”  ·  Recordings to play it", 8000)
+            return False
+        if kind == EPISODE:
+            series = field(row, "series") or (self.series["name"] if self.series else "") or "Series"
+            where = f"S{row['season']:02d}E{row['episode']:02d}" if row["season"] is not None else ""
+            title = "  ".join(x for x in (where, row["title"]) if x) or where or "Episode"
+            channel = series
+        else:
+            title, channel = row["name"], "Movie"
+        now = int(time.time())
+        added = self.lib.add_recording(sid, kind, channel, {"start": now, "stop": now, "title": title},
+                                       xid=str(row["xid"]))
+        if added is None:
+            if not quiet:
+                self.statusBar().showMessage(f"“{title}” is already in the downloads", 6000)
+            return False
+        if not quiet:
+            waiting = sum(1 for r in self.lib.scheduled_recordings() if r["kind"] in DOWNLOAD_KINDS) - 1
+            self._record_notice(f"Downloading “{title}”" + (f"  ·  after {waiting} more in the queue" if waiting > 0
+                                                            else "") + "  ·  Recordings to follow it")
+        self._tick_recordings()
+        return True
+
+    def _download_episodes(self, episodes, series_name, sid=None):
+        added = sum(self._download(EPISODE, dict(e) | {"series": series_name}, sid=sid, quiet=True) for e in episodes)
+        self._record_notice(f"Downloading {added} episode{'s' * (added != 1)} of {series_name}, one after another"
+                            if added else "Those episodes are already downloaded or in the queue")
+
+    def _start_download(self, r):
+        sid = r["source_id"]
+        source = self.lib.source(sid)
+        item = None
+        if source is not None:
+            item = self.lib.vod_item(sid, db.MOVIE, r["xid"]) if r["kind"] == db.MOVIE else self.lib.episode(sid, r["xid"])
+        if item is None or not item["url"]:
+            self.lib.update_recording(r["id"], status="failed", error="It isn't in the playlist any more")
+            return
+        try:
+            url = sources.stream_address(source, item["url"])
+            folder = record_folder(self.prefs)
+            os.makedirs(folder, exist_ok=True)
+            name = f"{r['channel']} - {r['title']}" if r["kind"] == EPISODE else r["title"]
+            path = (r["path"] if r["path"] and os.path.isfile(r["path"])  # resumed: the same file, carried on
+                    else unique_path(folder, download_name(name, url)))
+            rec = Recorder(url, source["user_agent"], path, resumable=True)
+        except (RecordingError, OSError) as e:
+            self.lib.update_recording(r["id"], status="failed", error=str(e))
+            self._record_notice(f"Couldn't download “{r['title']}”: {e}")
+            return
+        rec.start()
+        self.recorders[r["id"]] = rec
+        self._recording_kinds[r["id"]] = r["kind"]
+        self.lib.update_recording(r["id"], status="recording", path=path)
 
     def _record_notice(self, text):
         self.statusBar().showMessage(text, 10000)
@@ -3382,10 +3479,11 @@ class MainWindow(QMainWindow):
     def open_recordings(self):
         if self.fullscreen:
             self.set_fullscreen(False)
-        dialog = RecordingsDialog(self.lib, lambda: {i: r.size for i, r in self.recorders.items()}, self)
+        dialog = RecordingsDialog(self.lib, lambda: {i: (r.size, r.total) for i, r in self.recorders.items()}, self)
         dialog.playRequested.connect(self._play_recording)
         dialog.stopRequested.connect(self._stop_recording)
         dialog.cancelRequested.connect(self._stop_recording)
+        dialog.resumeRequested.connect(self._resume_download)
         dialog.folderRequested.connect(lambda: open_folder(record_folder(self.prefs)))
         dialog.exec()
 
@@ -3397,8 +3495,9 @@ class MainWindow(QMainWindow):
         when = f"{day_name(r['start'])}  {hhmm(r['start'])}"
         self.playing = {"kind": RECORDING, "id": None, "xid": None, "key": key, "source_id": r["source_id"],
                         "title": r["title"] or "Recording", "name": r["channel"], "poster": "",
-                        "subtitle": f"{r['channel']}  ·  {when}" + ("  ·  from the archive" if r["kind"] == "catchup"
-                                                                   else "  ·  recorded"),
+                        "subtitle": (f"{r['channel']}  ·  downloaded" if r["kind"] in DOWNLOAD_KINDS else
+                                     f"{r['channel']}  ·  {when}" + ("  ·  from the archive" if r["kind"] == "catchup"
+                                                                     else "  ·  recorded")),
                         "pos": start, "dur": 0.0}
         self.play_list, self.play_index = [], 0
         self.play_source = r["source_id"]
@@ -4124,6 +4223,26 @@ class MainWindow(QMainWindow):
         else:
             self._toggle_vod_favorite()
 
+    def _episode_menu(self, pos):
+        index = self.episodes_view.indexAt(pos)
+        row = index.data(ROW_ROLE) if index.isValid() else None
+        if row is None or self.series is None:
+            return
+        series = self.series["name"]
+        season = [e for e in self.episode_model.rows if e["season"] == row["season"]]
+        everything = self.lib.episodes(self.source_id, self.series["xid"])
+        menu = QMenu(self)
+        menu.addAction(icons.icon("play"), "Play", lambda: self._play_episode(index.row()))
+        menu.addSeparator()
+        menu.addAction(icons.icon("download"), "Download", lambda: self._download(EPISODE, dict(row) | {"series": series}))
+        if len(season) > 1:
+            menu.addAction(icons.icon("download"), f"Download season {row['season']}  ({len(season)} episodes)",
+                           lambda: self._download_episodes(season, series))
+        if len(everything) > len(season):
+            menu.addAction(icons.icon("download"), f"Download every season  ({len(everything)} episodes)",
+                           lambda: self._download_episodes(everything, series))
+        menu.exec(self.episodes_view.viewport().mapToGlobal(pos))
+
     def _vod_menu(self, pos):
         index = self.grid.indexAt(pos)
         row = index.data(ROW_ROLE) if index.isValid() else None
@@ -4133,10 +4252,15 @@ class MainWindow(QMainWindow):
         if row["kind"] == db.MOVIE:
             menu.addAction(icons.icon("play"), "Play", lambda: self._play_movie(row))
             menu.addAction(icons.icon("play"), "Play from the beginning", lambda: self._play_movie(row, start_over=True))
+            menu.addAction(icons.icon("download"), "Download", lambda: self._download(db.MOVIE, row))
         else:
-            if db.up_next(self.lib.episodes(self.source_id, row["xid"])):
+            episodes = self.lib.episodes(self.source_id, row["xid"])
+            if db.up_next(episodes):
                 menu.addAction(icons.icon("continue"), "Continue watching", lambda: self._continue_series(row))
             menu.addAction(icons.icon("series"), "Episodes", lambda: self._open_series(row))
+            if episodes:
+                menu.addAction(icons.icon("download"), f"Download all {len(episodes)} episodes",
+                               lambda: self._download_episodes(episodes, row["name"]))
         if field(row, "note"):
             menu.addAction("Remove from Continue watching", lambda: self._hide_from_continue(row))
         fav = "Remove from favorites" if row["xid"] in self.vod_model.favorites else "Add to favorites"

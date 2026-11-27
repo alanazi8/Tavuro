@@ -282,6 +282,7 @@ class VodDetail(QWidget):
     episodesRequested = Signal()
     continueRequested = Signal()     # series: play the next-up episode
     favoriteRequested = Signal()
+    downloadRequested = Signal()
 
     def __init__(self, posters, parent=None):
         super().__init__(parent)
@@ -313,7 +314,10 @@ class VodDetail(QWidget):
         self.restart_button = QPushButton("  Start over", clicked=lambda: self.playRequested.emit(True))
         self.episodes_button = QPushButton("  Episodes", clicked=lambda: self.episodesRequested.emit())
         self.fav_button = QPushButton("  Favorite", clicked=lambda: self.favoriteRequested.emit())
-        self._buttons = (self.play_button, self.restart_button, self.episodes_button, self.fav_button)
+        self.download_button = QPushButton("  Download", clicked=lambda: self.downloadRequested.emit())
+        self.download_button.setToolTip("Save this movie to your recordings folder, to watch without the internet")
+        self._buttons = (self.play_button, self.restart_button, self.episodes_button, self.fav_button,
+                         self.download_button)
         for b in self._buttons:
             b.setFocusPolicy(Qt.NoFocus)
             buttons.addWidget(b)
@@ -335,6 +339,7 @@ class VodDetail(QWidget):
         self.play_button.setIcon(icons.icon("play", "#ffffff", selected_color=None))
         self.restart_button.setIcon(icons.icon("refresh", selected_color=None))
         self.episodes_button.setIcon(icons.icon("series", selected_color=None))
+        self.download_button.setIcon(icons.icon("download", selected_color=None))
 
     def clear(self):
         self._kind = None
@@ -406,6 +411,7 @@ class VodDetail(QWidget):
                                            "#f5c518" if favorite else None, selected_color=None))
         self.fav_button.show()
         self.play_button.show()
+        self.download_button.setVisible(item["kind"] == db.MOVIE)
         self.episodes_button.hide()
         self.restart_button.hide()
         if item["kind"] == db.SERIES:

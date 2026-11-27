@@ -182,6 +182,10 @@ def _draw(p, name, color):
         path.lineTo(4.5, 5)
         path.quadTo(3, 5, 3, 6.5)
         p.drawPath(path)
+    elif name == "download":  # an arrow down onto a tray
+        line(12, 3.5, 12, 15)
+        p.drawPolyline([QPointF(7, 10.5), QPointF(12, 15.5), QPointF(17, 10.5)])
+        p.drawPolyline([QPointF(4, 16), QPointF(4, 20), QPointF(20, 20), QPointF(20, 16)])
     elif name == "close":
         line(6.5, 6.5, 17.5, 17.5)
         line(17.5, 6.5, 6.5, 17.5)

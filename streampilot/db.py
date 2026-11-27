@@ -175,8 +175,8 @@ CREATE TABLE IF NOT EXISTS reminders(  -- programmes the viewer asked to be remi
 CREATE TABLE IF NOT EXISTS recordings(  -- programmes recorded, being recorded, or waiting to be (recorder.py)
     id INTEGER PRIMARY KEY,
     source_id INTEGER NOT NULL,
-    kind TEXT NOT NULL,              -- 'live': recorded as it airs; 'catchup': downloaded from the archive
-    channel TEXT NOT NULL,           -- channel name: ids change with every refresh
+    kind TEXT NOT NULL,              -- 'live': recorded as it airs; 'catchup': from the archive; 'movie', 'episode'
+    channel TEXT NOT NULL,           -- channel name (ids change with every refresh); a series' name for an episode
     epg_key TEXT NOT NULL DEFAULT '',
     title TEXT NOT NULL DEFAULT '',
     start INTEGER NOT NULL,
@@ -185,7 +185,8 @@ CREATE TABLE IF NOT EXISTS recordings(  -- programmes recorded, being recorded, 
     path TEXT NOT NULL DEFAULT '',
     size INTEGER NOT NULL DEFAULT 0,
     error TEXT NOT NULL DEFAULT '',
-    created INTEGER NOT NULL DEFAULT 0
+    created INTEGER NOT NULL DEFAULT 0,
+    xid TEXT NOT NULL DEFAULT ''     -- the movie or episode downloaded
 );
 CREATE INDEX IF NOT EXISTS ix_recordings_status ON recordings(status, start);
 CREATE TABLE IF NOT EXISTS source_state(  -- per playlist: when each part was last updated, and the like
@@ -479,6 +480,8 @@ def connect() -> sqlite3.Connection:
     conn.execute("DROP INDEX IF EXISTS ix_programmes_stop")  # replaced by ix_programmes_ends in 1.11
     if "account" not in {r[1] for r in conn.execute("PRAGMA table_info(sources)")}:  # before 1.13
         conn.execute("ALTER TABLE sources ADD COLUMN account TEXT NOT NULL DEFAULT ''")
+    if "xid" not in {r[1] for r in conn.execute("PRAGMA table_info(recordings)")}:  # recordings made before downloads
+        conn.execute("ALTER TABLE recordings ADD COLUMN xid TEXT NOT NULL DEFAULT ''")
     if "locked" not in {r[1] for r in conn.execute("PRAGMA table_info(group_prefs)")}:
         conn.execute("ALTER TABLE group_prefs ADD COLUMN locked INTEGER NOT NULL DEFAULT 0")
     if conn.execute("PRAGMA user_version").fetchone()[0] < SCHEMA_VERSION:
@@ -781,20 +784,36 @@ class Library:
         return rows
 
     # Recordings (recorder.py does the recording; these keep the list)
-    def add_recording(self, source_id, kind, channel_name, programme, status="scheduled"):
-        """A programme to record (live) or download (catch-up). Returns its id, or None when it's already listed."""
-        exists = self.conn.execute(
-            "SELECT id FROM recordings WHERE source_id=? AND channel=? AND start=? AND kind=?"
-            " AND status IN ('scheduled', 'recording')", (source_id, channel_name, programme["start"], kind)).fetchone()
+    def add_recording(self, source_id, kind, channel_name, programme, status="scheduled", xid=""):
+        """A programme to record (live) or download (catch-up), or a movie / episode (xid) to download. Returns its
+        id, or None when it's already waiting or in progress."""
+        if xid:
+            exists = self.conn.execute(
+                "SELECT id FROM recordings WHERE source_id=? AND kind=? AND xid=? AND status IN ('scheduled',"
+                " 'recording')", (source_id, kind, xid)).fetchone()
+        else:
+            exists = self.conn.execute(
+                "SELECT id FROM recordings WHERE source_id=? AND channel=? AND start=? AND kind=?"
+                " AND status IN ('scheduled', 'recording')",
+                (source_id, channel_name, programme["start"], kind)).fetchone()
         if exists:
             return None
         with self.conn:
             cur = self.conn.execute(
-                "INSERT INTO recordings(source_id, kind, channel, epg_key, title, start, stop, status, created)"
-                " VALUES(?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO recordings(source_id, kind, channel, epg_key, title, start, stop, status, created, xid)"
+                " VALUES(?,?,?,?,?,?,?,?,?,?)",
                 (source_id, kind, channel_name, programme.get("epg_key") or "", programme.get("title") or "",
-                 int(programme["start"]), int(programme["stop"]), status, int(time.time())))
+                 int(programme["start"]), int(programme["stop"]), status, int(time.time()), xid))
         return cur.lastrowid
+
+    def downloaded(self, source_id, kind, xid):
+        """The finished download of this movie or episode, or None."""
+        return self.conn.execute(
+            "SELECT * FROM recordings WHERE source_id=? AND kind=? AND xid=? AND status='done' ORDER BY id DESC"
+            " LIMIT 1", (source_id, kind, xid)).fetchone()
+
+    def episode(self, source_id, xid):
+        return self.conn.execute("SELECT * FROM episodes WHERE source_id=? AND xid=?", (source_id, xid)).fetchone()
 
     def recording(self, rec_id):
         return self.conn.execute("SELECT * FROM recordings WHERE id=?", (rec_id,)).fetchone()

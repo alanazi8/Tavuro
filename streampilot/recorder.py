@@ -37,6 +37,16 @@ def file_name(channel, title, start):
     return f"{name[:150]} - {when}.ts"
 
 
+VIDEO_EXTENSIONS = (".mp4", ".mkv", ".avi", ".mov", ".m4v", ".wmv", ".mpg", ".mpeg", ".webm", ".ts", ".flv")
+
+
+def download_name(title, url):
+    """'Title.mkv' for a movie or episode, keeping the provider's file type (.ts for HLS or when it's unknown)."""
+    ext = os.path.splitext(urllib.parse.urlsplit(url).path)[1].lower()
+    name = UNSAFE_NAME_RE.sub(" ", title).strip(" .") or "Download"
+    return f"{name[:180]}{ext if ext in VIDEO_EXTENSIONS else '.ts'}"
+
+
 def unique_path(folder, name):
     base, ext = os.path.splitext(name)
     path, n = os.path.join(folder, name), 2
@@ -66,15 +76,19 @@ class Recorder(threading.Thread):
     """Save `url` into `path` until `until` (epoch) for a live programme, or to the stream's end for an archive
     download (until=None, with `deadline` as a safety net). Read state, size, error from the window."""
 
-    def __init__(self, url, user_agent, path, until=None, deadline=None):
+    def __init__(self, url, user_agent, path, until=None, deadline=None, resumable=False):
         super().__init__(daemon=True)
         if not url.lower().startswith(("http://", "https://")):
             raise RecordingError("This stream's address isn't http or https")
         self.url, self.user_agent, self.path = url, user_agent or DEFAULT_UA, path
         self.until, self.deadline = until, deadline
         self.live = until is not None
+        self.resumable = resumable  # a movie or episode: a dropped download carries on where it stopped
         self.state = "recording"   # → done, stopped, failed
         self.size = 0
+        self.total = 0             # the file's full size when the server says (downloads), for a percentage
+        if resumable and os.path.isfile(path):  # a stopped download, resumed: carry on after what's saved
+            self.size = os.path.getsize(path)
         self.error = ""
         self._stop = threading.Event()
         self._last_data = time.monotonic()
@@ -92,9 +106,21 @@ class Recorder(threading.Thread):
         now = time.time()
         return (self.until is not None and now >= self.until) or (self.deadline is not None and now >= self.deadline)
 
-    def _open(self, url):
-        req = urllib.request.Request(url, headers={"User-Agent": self.user_agent})
+    def _open(self, url, start=0):
+        headers = {"User-Agent": self.user_agent}
+        if start:
+            headers["Range"] = f"bytes={start}-"
+        req = urllib.request.Request(url, headers=headers)
         return _opener.open(req, timeout=READ_TIMEOUT)
+
+    @staticmethod
+    def _size_from(resp, start):
+        """The whole file's size from the answer's headers (0 when it doesn't say)."""
+        whole = re.search(r"/(\d+)\s*$", resp.headers.get("Content-Range") or "")
+        if whole:
+            return int(whole.group(1))
+        length = resp.headers.get("Content-Length") or ""
+        return start + int(length) if length.isdigit() else 0
 
     def _write(self, out, data):
         out.write(data)
@@ -130,11 +156,18 @@ class Recorder(threading.Thread):
         failures = 0
         while not self._over():
             try:
-                with self._open(self.url) as resp:
+                start = self.size if self.resumable else 0
+                with self._open(self.url, start) as resp:
+                    if start and getattr(resp, "status", 200) != 206:  # the server can't continue: start again
+                        out.truncate(0)
+                        self.size = start = 0
+                    if self.resumable:
+                        self.total = self._size_from(resp, start) or self.total
                     kind = (resp.headers.get("Content-Type") or "").lower()
                     first = resp.read(CHUNK)
                     hls = "mpegurl" in kind or first.lstrip().startswith(b"#EXTM3U")
                     if hls:
+                        self.resumable = False
                         self._hls(resp.geturl(), first + resp.read(HLS_MAX_PLAYLIST), out)
                     else:
                         if first:
@@ -142,18 +175,21 @@ class Recorder(threading.Thread):
                         self._copy(resp, out)
                 failures = 0
                 if not self.live:
-                    return  # the archive's end
+                    if self.resumable and self.total and self.size < self.total:
+                        raise ConnectionError("the download ended early")  # carry on from where it stopped
+                    return  # the file's end
             except RecordingError:
                 raise
             except (OSError, urllib.error.URLError, ValueError) as e:  # dropped, refused, timed out
                 failures += 1
                 self.error = f"Reconnecting: {getattr(e, 'reason', None) or e}"
                 if not self.live:
-                    if failures >= 4:
-                        raise RecordingError(f"The archive stopped sending: {getattr(e, 'reason', None) or e}")
-                    out.truncate(0)  # an archive download starts again from its beginning: no repeated part
-                    self.size = 0
-                    self._done.clear()
+                    if failures >= (8 if self.resumable else 4):
+                        raise RecordingError(f"The server stopped sending: {getattr(e, 'reason', None) or e}")
+                    if not self.resumable:
+                        out.truncate(0)  # an archive download starts again from its beginning: no repeated part
+                        self.size = 0
+                        self._done.clear()
             if self.live and time.monotonic() - self._last_data > MAX_SILENT:
                 raise RecordingError("The channel sent nothing for two minutes")
             self._stop.wait(RETRY_PAUSE)

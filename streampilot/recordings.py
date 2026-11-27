@@ -15,6 +15,8 @@ STATUS = {
     "scheduled": "Waiting", "recording": "● Recording", "done": "Done", "stopped": "Stopped early",
     "failed": "Failed", "missed": "Missed (StreamPilot was closed)",
 }
+DOWNLOAD_STATUS = dict(STATUS, scheduled="Waiting (one download at a time)", recording="↓ Downloading",
+                       stopped="Stopped early", missed="Missed")
 RED = QColor("#ef4444")
 
 
@@ -28,10 +30,11 @@ class RecordingsDialog(QDialog):
     playRequested = Signal(object)    # a recordings row
     stopRequested = Signal(int)       # recording id: stop now, keep what's saved
     cancelRequested = Signal(int)     # recording id: a waiting one, taken off the list
+    resumeRequested = Signal(int)     # recording id: a stopped or failed download, carried on
     folderRequested = Signal()
 
     def __init__(self, lib, live_sizes, parent=None):
-        """live_sizes(): {recording id: bytes so far} for the ones recording now."""
+        """live_sizes(): {recording id: (bytes so far, whole size or 0)} for the ones recording now."""
         super().__init__(parent)
         self.lib, self.live_sizes = lib, live_sizes
         self.setWindowTitle("Recordings")
@@ -42,7 +45,7 @@ class RecordingsDialog(QDialog):
                             "Record, or right-click the video while watching.", objectName="Dim", wordWrap=True)
         layout.addWidget(self.empty)
         self.table = QTableWidget(0, 5)
-        self.table.setHorizontalHeaderLabels(["Programme", "Channel", "When", "Status", "Size"])
+        self.table.setHorizontalHeaderLabels(["Programme", "Channel / series", "When", "Status", "Size"])
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SingleSelection)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
@@ -88,13 +91,18 @@ class RecordingsDialog(QDialog):
         sizes = self.live_sizes()
         self.table.setRowCount(len(self._rows))
         for i, r in enumerate(self._rows):
+            download = r["kind"] in ("movie", "episode")
             kind = "  (from the archive)" if r["kind"] == "catchup" else ""
-            when = f"{day_name(r['start'])}  {hhmm(r['start'])} – {hhmm(r['stop'])}"
-            status = STATUS.get(r["status"], r["status"])
+            when = (f"Added {day_name(r['start'])}  {hhmm(r['start'])}" if download
+                    else f"{day_name(r['start'])}  {hhmm(r['start'])} – {hhmm(r['stop'])}")
+            status = (DOWNLOAD_STATUS if download else STATUS).get(r["status"], r["status"])
             if r["error"] and r["status"] in ("failed", "stopped", "recording"):
                 status += f": {r['error']}"
-            size = sizes.get(r["id"], r["size"])
-            cells = [(r["title"] or "Recording") + kind, r["channel"], when, status, size_text(size)]
+            size, total = sizes.get(r["id"], (r["size"], 0))
+            size_cell = size_text(size)
+            if r["status"] == "recording" and total:
+                size_cell = f"{size_text(size)} of {size_text(total)}  ({100 * size // total}%)"
+            cells = [(r["title"] or "Recording") + kind, r["channel"], when, status, size_cell]
             for col, text in enumerate(cells):
                 item = QTableWidgetItem(text)
                 item.setToolTip(r["path"] if col == 0 and r["path"] else text)
@@ -112,8 +120,11 @@ class RecordingsDialog(QDialog):
         r = self._selected()
         has_file = bool(r and r["path"] and os.path.exists(r["path"]))
         self.play_button.setEnabled(has_file)
-        self.stop_button.setEnabled(bool(r and r["status"] in ("scheduled", "recording")))
-        self.stop_button.setText("  Cancel" if r and r["status"] == "scheduled" else "  Stop recording")
+        download = bool(r and r["kind"] in ("movie", "episode"))
+        resumable = download and r["status"] in ("stopped", "failed")
+        self.stop_button.setEnabled(bool(r and r["status"] in ("scheduled", "recording")) or resumable)
+        self.stop_button.setText("  Resume download" if resumable else "  Cancel" if r and r["status"] == "scheduled"
+                                 else "  Stop download" if download else "  Stop recording")
         self.delete_button.setEnabled(bool(r) and r["status"] != "recording")
 
     def _play(self):
@@ -126,7 +137,9 @@ class RecordingsDialog(QDialog):
         r = self._selected()
         if r is None:
             return
-        if r["status"] == "scheduled":
+        if r["kind"] in ("movie", "episode") and r["status"] in ("stopped", "failed"):
+            self.resumeRequested.emit(r["id"])
+        elif r["status"] == "scheduled":
             self.cancelRequested.emit(r["id"])
         elif r["status"] == "recording":
             self.stopRequested.emit(r["id"])

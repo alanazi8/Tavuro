@@ -18,7 +18,11 @@ from streampilot.recorder import Recorder, RecordingError, file_name  # noqa: E4
 SEGMENTS = {f"/seg{i}.ts": bytes([i]) * 1000 for i in range(6)}
 
 
+MOVIE = bytes(range(256)) * 1200
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
+    plain_requests = {}
     live_window = [0]  # first segment of the live playlist's sliding window
 
     def log_message(self, *args):
@@ -63,6 +67,27 @@ class Handler(http.server.BaseHTTPRequestHandler):
         elif p == "/locked.m3u8":
             self.send(b"#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"k\"\n#EXTINF:2,\nseg0.ts\n#EXT-X-ENDLIST\n",
                       "application/vnd.apple.mpegurl")
+        elif p in ("/movie.mkv", "/no-range.mp4"):  # a 300 kB file; the first plain request drops halfway
+            body = MOVIE
+            ranged = self.headers.get("Range") if p == "/movie.mkv" else None
+            if ranged:
+                start = int(ranged.split("=")[1].split("-")[0])
+                self.send_response(206)
+                self.send_header("Content-Range", f"bytes {start}-{len(body) - 1}/{len(body)}")
+                self.send_header("Content-Length", str(len(body) - start))
+                self.end_headers()
+                self.wfile.write(body[start:])
+                return
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            Handler.plain_requests[p] = Handler.plain_requests.get(p, 0) + 1
+            if Handler.plain_requests[p] == 1:
+                self.wfile.write(body[:len(body) // 2])  # and the connection drops
+                self.wfile.flush()
+                self.connection.close()
+                return
+            self.wfile.write(body)
         elif p == "/to-file":
             self.send_response(302)
             self.send_header("Location", "file:///C:/Windows/win.ini")
@@ -150,6 +175,31 @@ class Recording(unittest.TestCase):
         self.assertEqual(rec.state, "stopped")
         self.assertGreater(os.path.getsize(out), 0)
 
+    def test_a_dropped_download_carries_on(self):
+        Handler.plain_requests.clear()
+        with mock.patch.object(recorder, "RETRY_PAUSE", 0.01):
+            rec, data = self.run_recorder("/movie.mkv", resumable=True)
+        self.assertEqual(rec.state, "done")
+        self.assertEqual(data, MOVIE)  # the second half came from where it stopped: no repeat, nothing missing
+        self.assertEqual(rec.total, len(MOVIE))
+        self.assertEqual(Handler.plain_requests["/movie.mkv"], 1)
+
+    def test_resume_a_stopped_download(self):
+        out = os.path.join(self.folder, "out.ts")
+        Path(out).write_bytes(MOVIE[:100_000])  # what an earlier, stopped download saved
+        rec = Recorder(self.base + "/movie.mkv", "UA", out, resumable=True)
+        rec.start()
+        rec.join(20)
+        self.assertEqual(rec.state, "done")
+        self.assertEqual(Path(out).read_bytes(), MOVIE)
+
+    def test_a_server_without_ranges_starts_again(self):
+        Handler.plain_requests.clear()
+        with mock.patch.object(recorder, "RETRY_PAUSE", 0.01):
+            rec, data = self.run_recorder("/no-range.mp4", resumable=True)
+        self.assertEqual(rec.state, "done")
+        self.assertEqual(data, MOVIE)
+
     def test_only_web_addresses(self):
         for url in ("file:///C:/x.ts", "C:/x.ts", "ftp://host/x.ts"):
             with self.assertRaises(RecordingError):
@@ -157,6 +207,12 @@ class Recording(unittest.TestCase):
 
 
 class FileNames(unittest.TestCase):
+    def test_downloads_keep_the_file_type(self):
+        from streampilot.recorder import download_name
+        self.assertEqual(download_name("Dune: Part Two (2024)", "http://h/movie/u/p/12.mkv"), "Dune  Part Two (2024).mkv")
+        self.assertEqual(download_name("A", "http://h/a/index.m3u8"), "A.ts")
+        self.assertEqual(download_name("A", "http://h/a/12.MP4?token=x"), "A.mp4")
+
     def test_safe_on_every_system(self):
         name = file_name('beIN: Sports 1 | HD', 'Match "Final" / Part 2?', 0)
         self.assertTrue(name.endswith(".ts"))
@@ -181,6 +237,18 @@ class RecordingsList(unittest.TestCase):
         self.assertEqual(self.lib.find_recording(self.sid, "Sport 1", self.prog["start"])["id"], rid)
         self.assertEqual(self.lib.recording_keys(self.sid), {("Sport 1", self.prog["start"])})
         self.assertEqual([r["id"] for r in self.lib.scheduled_recordings()], [rid])
+
+    def test_downloads_are_listed_by_title(self):
+        now = 2_000_000_000
+        first = self.lib.add_recording(self.sid, "movie", "Movie", {"start": now, "stop": now, "title": "Dune"}, xid="12")
+        self.assertIsNotNone(first)
+        self.assertIsNone(self.lib.add_recording(self.sid, "movie", "Movie", {"start": now + 9, "stop": now + 9,
+                                                                             "title": "Dune"}, xid="12"))
+        self.assertIsNone(self.lib.downloaded(self.sid, "movie", "12"))
+        self.lib.update_recording(first, status="done", path="C:/Dune.mkv")
+        self.assertEqual(self.lib.downloaded(self.sid, "movie", "12")["id"], first)
+        self.assertIsNotNone(self.lib.add_recording(self.sid, "movie", "Movie", {"start": now, "stop": now,
+                                                                                "title": "Dune"}, xid="12"))
 
     def test_removing_a_playlist_keeps_finished_recordings(self):
         done = self.lib.add_recording(self.sid, "live", "Sport 1", self.prog)
