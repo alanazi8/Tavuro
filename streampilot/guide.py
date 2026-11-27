@@ -10,7 +10,7 @@ from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPen
 from PySide6.QtWidgets import QAbstractScrollArea
 
 from . import db, icons
-from .common import THEME, day_bounds, day_name, hhmm
+from .common import THEME, day_bounds, day_name, draw_tags, hhmm, name_and_tags, tag_font, tags_width
 
 SLOT = 1800             # the time ruler marks every half hour
 PX_PER_MIN = 6          # at 100% text size: half an hour is 180 px
@@ -366,9 +366,13 @@ class GuideView(QAbstractScrollArea):
             if not shown:
                 box = QRectF(cw + 2, y + 3, w - cw - 4, rh - 6)
                 p.setPen(Qt.NoPen)
-                p.setBrush(t.accent if selected_row and self.hasFocus() else t.panel)
+                p.setBrush(t.selected if selected_row else t.panel)
                 p.drawRoundedRect(box, 6, 6)
-                p.setPen(QColor("#ffffff") if selected_row and self.hasFocus() else t.dim)
+                if selected_row and self.hasFocus():  # the soft selection with an outline, as everywhere else
+                    p.setPen(QPen(t.accent, 2))
+                    p.setBrush(Qt.NoBrush)
+                    p.drawRoundedRect(box.adjusted(1, 1, -1, -1), 6, 6)
+                p.setPen(t.dim)
                 p.setFont(small_font)
                 p.drawText(box.adjusted(12, 0, -12, 0), Qt.AlignVCenter | Qt.AlignLeft, "No information")
                 continue
@@ -379,7 +383,7 @@ class GuideView(QAbstractScrollArea):
                 on = current is q
                 airing = q["start"] <= now < q["stop"]
                 if on:
-                    fill = t.accent if self.hasFocus() else t.selected
+                    fill = t.selected
                 elif airing:
                     fill = t.hover2
                 elif q["stop"] <= now:
@@ -389,7 +393,12 @@ class GuideView(QAbstractScrollArea):
                 p.setPen(Qt.NoPen)
                 p.setBrush(fill)
                 p.drawRoundedRect(box, 6, 6)
-                if airing and not on:  # how far into it we are, along the bottom
+                if on and self.hasFocus():
+                    p.setPen(QPen(t.accent, 2))
+                    p.setBrush(Qt.NoBrush)
+                    p.drawRoundedRect(box.adjusted(1, 1, -1, -1), 6, 6)
+                    p.setPen(Qt.NoPen)
+                if airing:  # how far into it we are, along the bottom
                     frac = (now - q["start"]) / max(1, q["stop"] - q["start"])
                     p.setBrush(t.accent)
                     p.drawRoundedRect(QRectF(box.left(), box.bottom() - 3, box.width() * frac, 3), 1.5, 1.5)
@@ -397,7 +406,7 @@ class GuideView(QAbstractScrollArea):
                 text_w = int(x1 - text_x - 8)
                 if text_w < 18:
                     continue
-                ink = QColor("#ffffff") if on and self.hasFocus() else (t.dim if q["stop"] <= now else t.text)
+                ink = t.text if on else (t.dim if q["stop"] <= now else t.text)
                 marks = (["catchup"] if db.catchup_ok(row, q, now) else []) + (
                     ["bell"] if (row["epg_key"], q["start"]) in self.reminders else []) + (
                     ["record"] if (row["name"], q["start"]) in self.recordings else [])
@@ -407,8 +416,7 @@ class GuideView(QAbstractScrollArea):
                 for name in marks:  # drawn, not emoji: the same on every PC
                     if title_w < mark * 2:
                         break
-                    color = ink if name == "catchup" else RECORD_RED if name == "record" else (
-                        QColor("#ffffff") if on and self.hasFocus() else t.accent)
+                    color = ink if name == "catchup" else RECORD_RED if name == "record" else t.accent_text
                     p.drawPixmap(title_x, top + (title_h - mark) // 2, icons.pixmap(name, mark, color))
                     title_x += mark + 4
                     title_w -= mark + 4
@@ -417,7 +425,7 @@ class GuideView(QAbstractScrollArea):
                 p.drawText(QRect(title_x, top, title_w, title_h), Qt.AlignLeft | Qt.AlignVCenter,
                            QFontMetrics(title_font).elidedText(q["title"] or "No title", Qt.ElideRight, title_w))
                 p.setFont(small_font)
-                p.setPen(QColor(255, 255, 255, 200) if on and self.hasFocus() else t.dim)
+                p.setPen(t.dim)
                 p.drawText(QRect(int(text_x), top + title_h, text_w, small_h), Qt.AlignLeft | Qt.AlignVCenter,
                            QFontMetrics(small_font).elidedText(f"{hhmm(q['start'])} – {hhmm(q['stop'])}",
                                                                Qt.ElideRight, text_w))
@@ -461,12 +469,20 @@ class GuideView(QAbstractScrollArea):
                 p.drawText(box, Qt.AlignCenter, "".join(x[0] for x in row["name"].split()[:2]).upper() or "?")
             playing = self.marks.playing_id if self.marks else None
             favorites = self.marks.favorites if self.marks else ()
-            name = ("▶  " if row["id"] == playing else "") + row["name"] + ("  ★" if row["name"] in favorites else "")
+            clean, tags = name_and_tags(row["name"])  # the provider's tiny tags become badges under the name
+            name = ("▶  " if row["id"] == playing else "") + clean + ("  ★" if row["name"] in favorites else "")
             x = box.right() + THEME.px(10)
             p.setPen(t.text)
             p.setFont(name_font)
-            p.drawText(QRect(x, y, cw - x - 8, rh), Qt.AlignVCenter | Qt.AlignLeft | Qt.TextWordWrap,
-                       QFontMetrics(name_font).elidedText(name, Qt.ElideRight, 2 * (cw - x - 8)))
+            if tags and tags_width(tags) <= cw - x - 8:
+                tag_h = QFontMetrics(tag_font()).height() + THEME.px(6)
+                name_fm = QFontMetrics(name_font)
+                p.drawText(QRect(x, y + 4, cw - x - 8, rh - tag_h - 6), Qt.AlignVCenter | Qt.AlignLeft,
+                           name_fm.elidedText(name, Qt.ElideRight, cw - x - 8))
+                draw_tags(p, x, y + rh - 6 - tag_h / 2, tags)
+            else:
+                p.drawText(QRect(x, y, cw - x - 8, rh), Qt.AlignVCenter | Qt.AlignLeft | Qt.TextWordWrap,
+                           QFontMetrics(name_font).elidedText(name, Qt.ElideRight, 2 * (cw - x - 8)))
             p.restore()
         p.setPen(QPen(t.border, 1))
         p.drawLine(cw, hh, cw, h)

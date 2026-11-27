@@ -1,5 +1,6 @@
 """Main window: Live TV / Movies / Series tabs, categories | list or poster grid | preview + details,
 with a fullscreen player mode and an info banner drawn on the video."""
+import html
 import json
 import math
 import os
@@ -23,7 +24,7 @@ from PySide6.QtWidgets import (
 
 from . import APP_NAME, backup, banner, db, icons, sources, system, vault
 from .banner import AUDIO, EXIT, MUTE, NEXT, PAUSE, SUBS, VOLUME, Banner, badges_for, duration_text
-from .common import (ROW_ROLE, THEME, RowModel, date_text, day_bounds, day_name, day_offset, field, hhmm, local_dt,
+from .common import (ROW_ROLE, THEME, RowModel, date_text, draw_tags, name_and_tags, tags_width, day_bounds, day_name, day_offset, field, hhmm, local_dt,
                      when_text)
 from .guide import GuideView
 from .help import HelpDialog
@@ -146,15 +147,20 @@ class ChannelDelegate(QStyledItemDelegate):
         r = option.rect.adjusted(6, 2, -6, -2)
         selected = bool(option.state & QStyle.State_Selected)
         p.setPen(Qt.NoPen)
-        if selected:
-            p.setBrush(t.accent if self.view.hasFocus() else t.selected)
+        if selected:  # one selection look everywhere: a soft fill, and an accent outline while the list has focus
+            p.setBrush(t.selected)
             p.drawRoundedRect(r, 8, 8)
+            if self.view.hasFocus():
+                p.setPen(QPen(t.accent, 2))
+                p.setBrush(Qt.NoBrush)
+                p.drawRoundedRect(r.adjusted(1, 1, -1, -1), 8, 8)
+                p.setPen(Qt.NoPen)
         elif option.state & QStyle.State_MouseOver:
             p.setBrush(t.hover)
             p.drawRoundedRect(r, 8, 8)
 
-        on_accent = selected and self.view.hasFocus()
-        dim = QColor(255, 255, 255, 190) if on_accent else t.dim
+        on_accent = False
+        dim = t.dim
         x = r.left() + 10
 
         p.setFont(small_font)
@@ -179,19 +185,25 @@ class ChannelDelegate(QStyledItemDelegate):
         x += box.width() + 12
 
         width = r.right() - x - 10
-        name = row["name"]
+        name, tags = name_and_tags(row["name"])  # the provider's tiny tags (ᵁᴴᴰ ³⁸⁴⁰ᵖ) become badges
         if row["id"] == self.model.playing_id:
             name = "▶  " + name
         if row["name"] in self.model.favorites:
             name += "  ★"
         p.setFont(name_font)
         p.setPen(QColor("#ffffff") if on_accent else t.text)
-        name_h, now_h = QFontMetrics(name_font).height(), QFontMetrics(small_font).height()
+        name_fm = QFontMetrics(name_font)
+        name_h, now_h = name_fm.height(), QFontMetrics(small_font).height()
         top = r.top() + (int(3 * k) if compact else int(7 * k))
         if compact and not row["now_title"]:
             top = r.center().y() - name_h // 2
-        p.drawText(QRect(x, top, width, name_h), Qt.AlignLeft | Qt.AlignVCenter,
-                   QFontMetrics(name_font).elidedText(name, Qt.ElideRight, width))
+        badges = tags_width(tags)
+        if badges and badges > width // 3:  # a narrow column: the name comes first
+            tags, badges = (), 0
+        name_w = min(name_fm.horizontalAdvance(name), width - badges - (THEME.px(8) if badges else 0))
+        p.drawText(QRect(x, top, name_w + 2, name_h), Qt.AlignLeft | Qt.AlignVCenter,
+                   name_fm.elidedText(name, Qt.ElideRight, name_w + 2))
+        draw_tags(p, x + name_w + THEME.px(8), top + name_h / 2, tags)
 
         if row["now_title"]:
             p.setFont(small_font)
@@ -208,6 +220,22 @@ class ChannelDelegate(QStyledItemDelegate):
             p.setBrush(QColor("#ffffff") if on_accent else t.accent)
             p.drawRoundedRect(QRect(bar.x(), bar.y(), int(width * frac), 3), 1.5, 1.5)
         p.restore()
+
+
+def list_panel(sort_button, body):
+    """A list with its sort button in a slim header row above it."""
+    panel = QWidget()
+    column = QVBoxLayout(panel)
+    column.setContentsMargins(0, 0, 0, 0)
+    column.setSpacing(0)
+    header = QWidget(objectName="ListHeaderRow")
+    row = QHBoxLayout(header)
+    row.setContentsMargins(6, 4, 6, 6)
+    row.addWidget(sort_button)
+    row.addStretch()
+    column.addWidget(header)
+    column.addWidget(body, 1)
+    return panel
 
 
 def sort_icon():
@@ -669,6 +697,7 @@ class DayBar(QWidget):
 
     changed = Signal()
     watchRequested = Signal()
+    recordRequested = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -683,6 +712,13 @@ class DayBar(QWidget):
         self.watch.setMinimumHeight(THEME.px(38))
         self.watch.hide()
         row.addWidget(self.watch)
+        # Record the picked programme (or download it from the archive): the same as right-click › Record.
+        self.record = QPushButton(GAP + "Record", objectName="TrackPill", clicked=lambda: self.recordRequested.emit())
+        self.record.setIcon(icons.icon("record", RECORD_RED, selected_color=None))
+        self.record.setFocusPolicy(Qt.NoFocus)
+        self.record.setMinimumHeight(THEME.px(38))
+        self.record.hide()
+        row.addWidget(self.record)
         self.earlier = QPushButton("‹  Earlier", clicked=lambda: self.go(self.day - 1))
         self.label = QLabel(objectName="NowTitle", alignment=Qt.AlignCenter)
         self.later = QPushButton("Later  ›", clicked=lambda: self.go(self.day + 1))
@@ -1242,6 +1278,7 @@ class MainWindow(QMainWindow):
         self.play_source = None
         self.previous = None
         self.closing = False
+        self._recordable = None  # the programme picked in the info panel, for its Record button
         self._restored = False  # a backup was restored: the app restarts without saving over its settings
         self.settings_dialog = None  # while open: told when a cleared guide has reloaded
         self.info_row = None         # the channel shown under the player
@@ -1387,8 +1424,18 @@ class MainWindow(QMainWindow):
         self.source_combo = QComboBox(minimumWidth=200)
         self.source_combo.currentIndexChanged.connect(self._on_source_changed)
         top.addWidget(self.source_combo)
-        self.search = QLineEdit(placeholderText=SEARCH_HINT, clearButtonEnabled=True)
+        self.search = QLineEdit(placeholderText=SEARCH_HINT)
         self.search_icon = self.search.addAction(icons.icon("search"), QLineEdit.LeadingPosition)
+        # A full-size clear button (Qt's own is a 16 px target).
+        self.search_clear = QToolButton(self.search, objectName="ClearButton", cursor=Qt.PointingHandCursor,
+                                        toolTip="Clear the search", focusPolicy=Qt.NoFocus)
+        self.search_clear.clicked.connect(self.search.clear)
+        inside = QHBoxLayout(self.search)
+        inside.setContentsMargins(0, 0, THEME.px(4), 0)
+        inside.addStretch()
+        inside.addWidget(self.search_clear, 0, Qt.AlignVCenter)
+        self.search.textChanged.connect(lambda text: self.search_clear.setVisible(bool(text)))
+        self.search_clear.hide()
         self.search.setMaximumWidth(420)
         self.search.setMinimumWidth(170)
         self.search.textChanged.connect(lambda: self.search_timer.start())
@@ -1409,11 +1456,12 @@ class MainWindow(QMainWindow):
         popup.installEventFilter(self)
         popup.viewport().installEventFilter(self)
         top.addWidget(self.search)
-        self.group_sort_button = QPushButton(clicked=self._show_group_sort_menu)
-        self.sort_button = QPushButton(clicked=self._show_item_sort_menu)
+        # The sort buttons sit above the lists they sort (not up here with the navigation).
+        self.group_sort_button = QPushButton(clicked=self._show_group_sort_menu, objectName="ListHeader")
+        self.sort_button = QPushButton(clicked=self._show_item_sort_menu, objectName="ListHeader")
         for button in (self.group_sort_button, self.sort_button):
             button.setFocusPolicy(Qt.NoFocus)
-            top.addWidget(button)
+            button.setMinimumHeight(THEME.px(34))
         self._update_sort_button()
         top.addStretch()
         # Busy while playlists and guides load: the status bar says what's going on.
@@ -1453,9 +1501,10 @@ class MainWindow(QMainWindow):
         root.addWidget(self.topbar)
 
         self.categories = QListWidget()
-        self.splitter = EdgeSplitter(Qt.Horizontal, self.categories)
+        self.categories_panel = list_panel(self.group_sort_button, self.categories)
+        self.splitter = EdgeSplitter(Qt.Horizontal, self.categories_panel)
         self.splitter.setHandleWidth(self.splitter.edge_handle_width())  # room for the show / hide tab
-        self.categories.setMinimumWidth(180)
+        self.categories_panel.setMinimumWidth(180)
         self.categories.currentItemChanged.connect(self._on_category_changed)
         self.categories.setDragDropMode(QAbstractItemView.InternalMove)
         self.categories.setDefaultDropAction(Qt.MoveAction)
@@ -1465,7 +1514,7 @@ class MainWindow(QMainWindow):
         self.categories.customContextMenuRequested.connect(self._category_menu)
         self.categories.itemDoubleClicked.connect(self._on_category_double_clicked)
         self.categories.viewport().installEventFilter(self)  # clicks on a folder's arrow open / close it
-        self.splitter.addWidget(self.categories)
+        self.splitter.addWidget(self.categories_panel)
 
         self.middle = QStackedWidget()
         self.model = RowModel(self)
@@ -1556,7 +1605,12 @@ class MainWindow(QMainWindow):
         # Back up into the box without popping up the recent searches (that reason doesn't open them).
         self.search_page.focusSearch.connect(lambda: self.search.setFocus(Qt.BacktabFocusReason))
         self.middle.addWidget(self.search_page)
-        self.splitter.addWidget(self.middle)
+        self.middle_panel = list_panel(self.sort_button, self.middle)
+        self.middle_header = self.sort_button.parentWidget()
+        # Search has a sort button on each row of its own, and the welcome page has nothing to sort.
+        self.middle.currentChanged.connect(lambda _i: self.middle_header.setVisible(
+            self.middle.currentWidget() not in (self.search_page, self.welcome)))
+        self.splitter.addWidget(self.middle_panel)
 
         right = self.player_panel = QWidget()
         self.right_layout = QVBoxLayout(right)
@@ -1584,6 +1638,7 @@ class MainWindow(QMainWindow):
         self.transport.pauseRequested.connect(self._toggle_pause)
         self.transport.nextRequested.connect(lambda: self.zap(1))
         self.transport.liveRequested.connect(self._go_live)
+        self.transport.recordRequested.connect(self._transport_record)
         self.transport.volumeRequested.connect(self._set_volume)
         self.transport.muteRequested.connect(self._toggle_mute)
         self.transport.audioRequested.connect(lambda: self._track_menu_at_button("audio", self.transport.audio_button))
@@ -1598,7 +1653,7 @@ class MainWindow(QMainWindow):
         info = QVBoxLayout(self.info_panel)
         info.setContentsMargins(4, 4, 4, 0)
         # Names and descriptions come from the provider: shown as text, never as HTML.
-        self.info_title = QLabel(objectName="ChannelTitle", textFormat=Qt.PlainText)
+        self.info_title = QLabel(objectName="ChannelTitle", textFormat=Qt.RichText)
         self.info_now = QLabel(objectName="NowTitle", wordWrap=True, textFormat=Qt.PlainText)
         self.info_desc = QLabel(objectName="Dim", wordWrap=True, textFormat=Qt.PlainText)
         self.info_desc.setMaximumHeight(64)
@@ -1606,6 +1661,7 @@ class MainWindow(QMainWindow):
         self.day_bar = DayBar()
         self.day_bar.changed.connect(lambda: self._show_info(self.info_row))
         self.day_bar.watchRequested.connect(self._watch_picked)
+        self.day_bar.recordRequested.connect(self._record_picked)
         self.schedule = QListWidget()
         self.schedule.setFocusPolicy(Qt.NoFocus)
         self.schedule.itemClicked.connect(lambda item: self._show_programme(item.data(Qt.UserRole)))
@@ -1764,8 +1820,7 @@ class MainWindow(QMainWindow):
         elif not empty and showing:
             self.middle.setCurrentWidget(self._live_page() if self.tab == LIVE else self.grid)
         if empty or showing:
-            for widget in (self.categories, self.group_sort_button, self.sort_button):
-                widget.setVisible(not empty and not self.searching)
+            self.categories_panel.setVisible(not empty and not self.searching)
             self.player_panel.setVisible(not empty)  # a black player and an empty schedule say nothing yet
 
     def _add_first_source(self, kind):
@@ -2357,8 +2412,7 @@ class MainWindow(QMainWindow):
         self.series = None
         self.search_tab.show()
         self.search_tab.setChecked(True)
-        for widget in (self.categories, self.group_sort_button, self.sort_button):
-            widget.hide()
+        self.categories_panel.hide()
         self.middle.setCurrentWidget(self.search_page)
 
     def _leave_search(self, focus=True):
@@ -2374,9 +2428,7 @@ class MainWindow(QMainWindow):
             self.search.blockSignals(False)
         self.search_tab.hide()
         self._check_tab_button()
-        self.categories.setVisible(not self.fullscreen)
-        self.group_sort_button.show()
-        self.sort_button.show()
+        self.categories_panel.setVisible(not self.fullscreen)
         page, self.series, self.season = self._before_search or (None, None, None)
         if page is self.episodes_page and self.series is None or page in (None, self.search_page):
             page = self._live_page() if self.tab == LIVE else self.grid
@@ -2461,10 +2513,10 @@ class MainWindow(QMainWindow):
                 reminded = (row["epg_key"], row["start"]) in self.lib.reminder_keys(self.source_id)
                 menu.addAction(icons.icon("bell"), "Cancel reminder" if reminded else "Remind me", lambda: self._toggle_reminder(row, row))
             self._add_record_actions(menu, row, row)
-            menu.addAction(icons.icon("play"), "Play channel", lambda: self._play_channel_of(row))
-            menu.addAction(icons.icon("fullscreen"), "Play channel fullscreen", lambda: (self._play_channel_of(row), self.set_fullscreen(True)))
+            menu.addAction(icons.icon("play"), "Play", lambda: self._play_channel_of(row))
+            menu.addAction(icons.icon("fullscreen"), "Play fullscreen", lambda: (self._play_channel_of(row), self.set_fullscreen(True)))
             fav = row["name"] in self.lib.favorite_names(self.source_id)
-            menu.addAction("Remove channel from favorites" if fav else "Add channel to favorites",
+            menu.addAction(icons.icon("star"), "Remove from favorites" if fav else "Add to favorites",
                            lambda: self._toggle_favorite(row))
         elif kind == LIVE:
             rows = self.search_page.sections[LIVE][3].rows
@@ -2484,7 +2536,7 @@ class MainWindow(QMainWindow):
                     menu.addAction(icons.icon("continue"), "Continue watching", lambda: self._continue_series(row))
                 menu.addAction(icons.icon("series"), "Episodes", lambda: self._open_series(row))
             fav = row["xid"] in self.lib.vod_favorites(self.source_id, kind)
-            menu.addAction("Remove from favorites" if fav else "Add to favorites",
+            menu.addAction(icons.icon("star"), "Remove from favorites" if fav else "Add to favorites",
                            lambda: self._toggle_vod_favorite(kind, row["xid"], row["name"]))
         menu.exec(pos)
 
@@ -2628,6 +2680,7 @@ class MainWindow(QMainWindow):
             self.lib.add_recent(sid, row["name"])
             self._update_recent_count()
         self.transport.set_live(True)
+        self._update_transport_record()
         self.transport.set_next(None)
         self.transport.set_paused(False)
         self.transport.setVisible(not self.fullscreen)
@@ -2868,6 +2921,22 @@ class MainWindow(QMainWindow):
         menu.addAction(icons.icon("stop"), "Stop", lambda: (self.set_fullscreen(False), self._stop_playback()))
         menu.exec(QCursor.pos())
 
+    def _transport_record(self):
+        """The control bar's Record button: the record choices for what's playing, as a menu above it."""
+        if not self.playing:
+            return
+        menu = self._menu()
+        self._add_playing_record_actions(menu)
+        if not menu.actions():
+            menu.addAction("This programme can't be recorded").setEnabled(False)
+        button = self.transport.record_button
+        menu.exec(button.mapToGlobal(QPoint(0, -menu.sizeHint().height())))
+
+    def _update_transport_record(self):
+        p, kind = self.playing, self._playing_kind()
+        if kind == LIVE and self.play_source is not None:
+            self.transport.set_recording(self.lib.running_recording(self.play_source, p["name"]) is not None)
+
     def _add_playing_record_actions(self, menu):
         """Right-click the video: record the programme on now, or download the catch-up programme playing."""
         p, kind = self.playing, self._playing_kind()
@@ -2945,6 +3014,36 @@ class MainWindow(QMainWindow):
         watchable = self.info_row is not None and db.catchup_ok(self.info_row, p)
         self.picked_programme = p if watchable else None
         self.day_bar.watch.setVisible(watchable)
+        self._recordable = p if self.info_row is not None else None
+        self._update_record_picked()
+
+    def _update_record_picked(self):
+        """The info panel's Record button for the picked programme: Record, Cancel / Stop, or Download."""
+        p, row, button = self._recordable, self.info_row, self.day_bar.record
+        label = None
+        if p is not None and row is not None and self.source_id is not None:
+            if p["stop"] > time.time():
+                active = self.lib.find_recording(self.source_id, row["name"], p["start"])
+                label = ("Record" if active is None else
+                         "Stop recording" if active["status"] == "recording" else "Cancel recording")
+            elif db.catchup_ok(row, p):
+                label = "Download"
+        button.setVisible(label is not None)
+        if label:
+            button.setText(GAP + label)
+            button.setToolTip({"Download": "Save this programme from the archive to your recordings"}.get(
+                label, "Record this programme  ·  Recordings at the top lists them"))
+
+    def _record_picked(self):
+        p, row = self._recordable, self.info_row
+        if p is None or row is None:
+            return
+        active = self.lib.find_recording(self.source_id, row["name"], p["start"]) if p["stop"] > time.time() else None
+        if active is not None:
+            self._stop_recording(active["id"])
+        else:
+            self._record(row, p, "live" if p["stop"] > time.time() else "catchup")
+        self._update_record_picked()
 
     def _watch_picked(self):
         if self.picked_programme is not None:
@@ -2958,6 +3057,8 @@ class MainWindow(QMainWindow):
         self.schedule.clear()
         self.info_row, self.picked, self.picked_programme = row, False, None
         self.day_bar.watch.hide()
+        self._recordable = None
+        self.day_bar.record.hide()
         if row is None:
             for label in (self.info_title, self.info_now, self.info_desc):
                 label.clear()
@@ -2965,7 +3066,10 @@ class MainWindow(QMainWindow):
             return
         days = row["archive_days"]
         archive = f"   ·   ⟲ catch-up {days} day{'s' * (days != 1)}" if days else ""
-        self.info_title.setText(f"{row['num']}.  {row['name']}{archive}")
+        clean, tags = name_and_tags(row["name"])
+        badges = (f'&nbsp;&nbsp;<span style="color:{THEME.dim.name()}; font-size:70%; font-weight:700">'
+                  + "&nbsp;·&nbsp;".join(html.escape(t) for t in tags) + "</span>") if tags else ""
+        self.info_title.setText(f"{row['num']}.&nbsp;&nbsp;{html.escape(clean)}{badges}{html.escape(archive)}")
         now = int(time.time())
         first, last = self.lib.guide_range(self.source_id, row["epg_key"]) if row["epg_key"] else (None, None)
         self.day_bar.setVisible(first is not None)
@@ -3002,7 +3106,7 @@ class MainWindow(QMainWindow):
                 font = item.font()
                 font.setBold(True)
                 item.setFont(font)
-                item.setForeground(THEME.accent)
+                item.setForeground(THEME.accent_text)
                 current_item = item
             elif p["stop"] <= now:
                 item.setForeground(THEME.dim)
@@ -3088,8 +3192,8 @@ class MainWindow(QMainWindow):
             return
         menu = QMenu(self)
         now = time.time()
-        menu.addAction(icons.icon("play"), "Play channel", lambda: self._play_channel_of(row))
-        menu.addAction(icons.icon("fullscreen"), "Play channel fullscreen", lambda: (self._play_channel_of(row), self.set_fullscreen(True)))
+        menu.addAction(icons.icon("play"), "Play", lambda: self._play_channel_of(row))
+        menu.addAction(icons.icon("fullscreen"), "Play fullscreen", lambda: (self._play_channel_of(row), self.set_fullscreen(True)))
         if programme is not None:
             menu.addSeparator()
             if db.catchup_ok(row, programme):
@@ -3122,7 +3226,7 @@ class MainWindow(QMainWindow):
             menu.addAction(icons.icon("bell"), "Cancel reminder" if reminded else "Remind me",
                            lambda: self._toggle_reminder(row, programme))
         self._add_record_actions(menu, row, programme)
-        menu.addAction(icons.icon("play"), "Play channel", lambda: self._play_channel_of(row))
+        menu.addAction(icons.icon("play"), "Play", lambda: self._play_channel_of(row))
         menu.exec(self.schedule.viewport().mapToGlobal(pos))
 
     # Recording: live programmes as they air, and downloads from the archive
@@ -3222,6 +3326,9 @@ class MainWindow(QMainWindow):
         waiting = bool(self.lib.scheduled_recordings())
         self.keep_awake.set(bool(self.recorders) or (waiting and self.prefs["record_keep_awake"]))
         self._update_recordings_button()
+        self._update_transport_record()
+        if self._recordable is not None:
+            self._update_record_picked()
         keys = self.lib.recording_keys(self.source_id) if self.source_id is not None else set()
         if keys != self.guide_view.recordings:
             self.guide_view.recordings = keys
@@ -4046,7 +4153,7 @@ class MainWindow(QMainWindow):
         if on:
             self._was_maximized = self.isMaximized()
             self._splitter_state = self.splitter.saveState()
-        for w in (self.topbar, self.categories, self.middle, self.lower, self.statusBar()):
+        for w in (self.topbar, self.categories_panel, self.middle_panel, self.lower, self.statusBar()):
             w.setVisible(not on)
         self.transport.setVisible(not on and bool(self.playing))
         self.banner.set_enabled(on)
@@ -4057,7 +4164,7 @@ class MainWindow(QMainWindow):
             self.banner.show()
         else:
             self.showMaximized() if self._was_maximized else self.showNormal()
-            self.categories.setVisible(not self.searching)
+            self.categories_panel.setVisible(not self.searching)
             self.splitter.restoreState(self._splitter_state)
             self._follow_playing()
             self._refresh_now()
@@ -4575,6 +4682,13 @@ class MainWindow(QMainWindow):
             button.setIcon(icons.icon(name, selected_color=None))
             button.setIconSize(icons.icon_size(17 if button.objectName() == "IconButton" else 16))
         self.search_icon.setIcon(icons.icon("search", THEME.dim, selected_color=None))
+        self.search_clear.setIcon(icons.icon("close", THEME.dim, selected_color=None))
+        self.search_clear.setIconSize(QSize(THEME.px(14), THEME.px(14)))
+        self.search_clear.setFixedSize(THEME.px(30), THEME.px(30))
+        self.search.setTextMargins(0, 0, THEME.px(30), 0)
+        for button, name in self._icon_buttons:
+            if button.objectName() == "IconButton":
+                button.setMinimumSize(THEME.px(36), THEME.px(36))
         icon = sort_icon()
         for button in (self.group_sort_button, self.sort_button):
             button.setIcon(icon)

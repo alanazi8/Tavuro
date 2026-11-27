@@ -183,7 +183,7 @@ class ProgrammeCardDelegate(ChannelCardDelegate):
         sfm = QFontMetrics(small)
         p.setFont(small)
         bottom = r.bottom() - sfm.height() - 6
-        p.setPen(t.accent if row["start"] <= time.time() < row["stop"] else t.text)
+        p.setPen(t.accent_text if row["start"] <= time.time() < row["stop"] else t.text)
         p.drawText(QRect(x, bottom - sfm.height(), width, sfm.height()), Qt.AlignHCenter | Qt.AlignTop,
                    sfm.elidedText(when_text(row["start"], row["stop"]), Qt.ElideRight, width))
         p.setPen(t.dim)

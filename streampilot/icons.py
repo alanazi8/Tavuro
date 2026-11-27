@@ -182,6 +182,9 @@ def _draw(p, name, color):
         path.lineTo(4.5, 5)
         path.quadTo(3, 5, 3, 6.5)
         p.drawPath(path)
+    elif name == "close":
+        line(6.5, 6.5, 17.5, 17.5)
+        line(17.5, 6.5, 6.5, 17.5)
     elif name == "record":  # a filled dot in a ring, like a recorder's button
         p.drawEllipse(QPointF(12, 12), 9.3, 9.3)
         p.setBrush(color)

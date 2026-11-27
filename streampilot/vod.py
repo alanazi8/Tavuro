@@ -25,6 +25,8 @@ from .banner import (
 from .common import IMDB_YELLOW, THEME, field, provider_rating, score_text, votes_text
 
 GOLD = QColor("#ffc940")
+RECORD_RED = QColor("#ef4444")
+GAP = "  "
 IMDB_ID_RE = re.compile(r"tt\d{7,10}")
 
 
@@ -155,7 +157,7 @@ class PosterDelegate(QStyledItemDelegate):
         if frac == 1.0 and not note:
             tick = QRectF(poster.left() + 6, y, 24, 24)
             p.setPen(Qt.NoPen)
-            p.setBrush(t.accent)
+            p.setBrush(t.accent_fill)
             p.drawEllipse(tick)
             p.setPen(QColor("#ffffff"))
             p.drawText(tick, Qt.AlignCenter, "✓")
@@ -192,7 +194,7 @@ class PosterDelegate(QStyledItemDelegate):
         if caption:
             small = t.font(8, QFont.DemiBold if note else QFont.Normal)
             p.setFont(small)
-            p.setPen(t.accent if note else t.dim)
+            p.setPen(t.accent_text if note else t.dim)
             p.drawText(QRect(x, y + 2 * fm.height() + 1, width, QFontMetrics(small).height()),
                        Qt.AlignHCenter | Qt.AlignTop, QFontMetrics(small).elidedText(caption, Qt.ElideRight, width))
         p.restore()
@@ -217,15 +219,20 @@ class EpisodeDelegate(QStyledItemDelegate):
         p.setRenderHint(QPainter.Antialiasing)
         r = option.rect.adjusted(6, 2, -6, -2)
         selected = bool(option.state & QStyle.State_Selected)
-        on_accent = selected and self.view.hasFocus()
         p.setPen(Qt.NoPen)
-        if selected:
-            p.setBrush(t.accent if on_accent else t.selected)
+        if selected:  # the same selection look as the channel list
+            p.setBrush(t.selected)
             p.drawRoundedRect(r, 8, 8)
+            if self.view.hasFocus():
+                p.setPen(QPen(t.accent, 2))
+                p.setBrush(Qt.NoBrush)
+                p.drawRoundedRect(r.adjusted(1, 1, -1, -1), 8, 8)
+                p.setPen(Qt.NoPen)
         elif option.state & QStyle.State_MouseOver:
             p.setBrush(t.hover)
             p.drawRoundedRect(r, 8, 8)
-        dim = QColor(255, 255, 255, 190) if on_accent else t.dim
+        on_accent = False
+        dim = t.dim
         x = r.left() + 12
         p.setFont(small_font)
         p.setPen(dim)
@@ -634,6 +641,7 @@ class Transport(QWidget):
     fullscreenRequested = Signal()
     volumeRequested = Signal(int)
     muteRequested = Signal()
+    recordRequested = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -681,6 +689,12 @@ class Transport(QWidget):
         self.live_button.setToolTip("Back to the channel live  (L)")
         self.live_button.hide()
         controls.addWidget(self.live_button)
+        # Record what's on (live) or save the programme (catch-up): opens the same choices as right-click.
+        self.record_button = QPushButton(GAP + "Record", objectName="TrackPill",
+                                         clicked=lambda: self.recordRequested.emit())
+        self.record_button.setFocusPolicy(Qt.NoFocus)
+        self.record_button.hide()
+        controls.addWidget(self.record_button)
         self.badge_row = QHBoxLayout()
         self.badge_row.setSpacing(4)
         controls.addLayout(self.badge_row)
@@ -752,6 +766,17 @@ class Transport(QWidget):
         self.seek_row.setVisible(not live)
         self.live_tag.setVisible(live)
         self.live_button.setVisible(catchup)
+        self.record_button.setVisible(live or catchup)
+        self.set_recording(False, catchup)
+
+    def set_recording(self, recording, catchup=False):
+        """The Record button's look: red "Recording" while this channel records."""
+        self.record_button.setIcon(icons.icon("record", RECORD_RED, selected_color=None))
+        self.record_button.setText(GAP + ("Recording" if recording else "Save" if catchup else "Record"))
+        self.record_button.setStyleSheet(f"color: {RECORD_RED.name()};" if recording else "")
+        self.record_button.setToolTip("Recording this channel: click to stop" if recording else
+                                      "Save this programme to your recordings" if catchup else
+                                      "Record this programme, or the channel for a set time")
         self.next_button.setToolTip("Next programme  (PgDn in fullscreen)" if catchup
                                     else "Next episode  (PgDn in fullscreen)")
 

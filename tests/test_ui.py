@@ -214,6 +214,59 @@ class RecordForCustomTime(unittest.TestCase):
         self.assertEqual(d.minutes(), 165)
 
 
+class TransportRecordButton(unittest.TestCase):
+    def test_shown_for_live_and_catchup_only(self):
+        bar = Transport()
+        clicks = []
+        bar.recordRequested.connect(lambda: clicks.append(1))
+        bar.show()
+        bar.set_live(True)
+        self.assertTrue(bar.record_button.isVisible())
+        bar.set_recording(True)
+        self.assertIn("Recording", bar.record_button.text())
+        bar.record_button.click()
+        self.assertEqual(clicks, [1])
+        bar.set_live(False, catchup=True)
+        self.assertIn("Save", bar.record_button.text())
+        bar.set_live(False)
+        self.assertFalse(bar.record_button.isVisible())
+        bar.hide()
+        bar.deleteLater()
+        QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+
+
+class ReadableThemes(unittest.TestCase):
+    """Every theme with every accent keeps WCAG AA: 4.5:1 for text, 3:1 for the edges of controls."""
+
+    def test_every_theme_and_accent(self):
+        from streampilot.common import ACCENTS, THEME, THEMES, contrast
+        try:
+            for theme in THEMES:
+                for accent in ACCENTS:
+                    THEME.apply(theme, accent)
+                    c = THEME.colors
+                    where = f"{theme}/{accent}"
+                    self.assertGreaterEqual(contrast(c["control"], c["input"]), 3.0, where)
+                    self.assertGreaterEqual(contrast(c["control"], c["bg"]), 3.0, where)
+                    self.assertGreaterEqual(contrast("#ffffff", c["accent_fill"]), 4.5, where)
+                    for ground in ("bg", "panel", "input"):
+                        self.assertGreaterEqual(contrast(c["accent_text"], c[ground]), 4.5, where)
+                    for ground in ("bg", "panel", "input", "selected"):
+                        self.assertGreaterEqual(contrast(c["dim"], c[ground]), 4.5, where)
+        finally:
+            THEME.apply()
+
+
+class ProviderTags(unittest.TestCase):
+    def test_tiny_tags_become_badges(self):
+        from streampilot.common import name_and_tags
+        self.assertEqual(name_and_tags("AR 4K: MOVIES 1 ᵁᴴᴰ ³⁸⁴⁰ᵖ"), ("AR 4K: MOVIES 1", ("UHD", "3840P")))
+        self.assertEqual(name_and_tags("TUBI: UFC ᴿᴬᵂ"), ("TUBI: UFC", ("RAW",)))
+        self.assertEqual(name_and_tags("PT: RTP 1 HD ◉"), ("PT: RTP 1 HD ◉", ()))  # other symbols stay
+        self.assertEqual(name_and_tags("Tedʼs channel"), ("Tedʼs channel", ()))  # one stray mark is the name's
+        self.assertEqual(name_and_tags("ᴴᴰ"), ("ᴴᴰ", ("HD",)))  # never an empty name
+
+
 class ImdbLink(unittest.TestCase):
     def test_only_imdb_title_pages(self):
         from streampilot.vod import imdb_url, open_imdb
