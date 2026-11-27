@@ -173,10 +173,29 @@ def mpv_app():
     return shutil.which("mpv") or next((p for p in MPV_APP_PATHS if os.access(p, os.X_OK)), None)
 
 
-def dolby_vision_args(program, ipc_path, user_agent):
+def dolby_vision_keys(live, seek_step):
+    """input.conf for the Dolby Vision window: the arrows, wheel and + / − work as in StreamPilot's own fullscreen.
+    Movies and episodes: ← → skip seek_step seconds, Shift+← → a minute, ↑ ↓ volume. Live TV: the arrows are
+    volume (there are no channels to change in that window). mpv's own keys (Space, M, F, Q …) stay as they are."""
+    lines = ["UP add volume 5", "DOWN add volume -5", "WHEEL_UP add volume 5", "WHEEL_DOWN add volume -5",
+             "+ add volume 5", "= add volume 5", "- add volume -5", "KP_ADD add volume 5", "KP_SUBTRACT add volume -5"]
+    if live:
+        lines += ["LEFT add volume -5", "RIGHT add volume 5"]
+    else:
+        step = int(seek_step)
+        lines += [f"LEFT seek -{step}", f"RIGHT seek {step}", "Shift+LEFT seek -60", "Shift+RIGHT seek 60"]
+    return "\n".join(lines) + "\n"
+
+
+def dolby_vision_args(program, ipc_path, user_agent, input_conf=None, volume=None, muted=False):
     """mpv's command line for the Dolby Vision window. The stream address (which can hold a provider login) is
     sent over the private control socket instead: another account on the Mac can read any program's arguments."""
-    return [
+    extra = [f"--volume-max={VOLUME_MAX}", f"--mute={'yes' if muted else 'no'}"]  # up to 200%, as in the app
+    if input_conf:
+        extra.append(f"--input-conf={input_conf}")
+    if volume is not None:
+        extra.append(f"--volume={max(0, min(VOLUME_MAX, int(volume)))}")
+    return [program] + extra + [
         program, "--no-config", "--idle=once", "--force-window=yes", "--fs", "--keep-open=no",
         "--vo=gpu-next", "--gpu-context=macvk", "--hwdec=auto-safe", "--ytdl=no", "--load-scripts=no",
         "--osc=yes", "--sub-auto=no", f"--sub-font={MPV_FONT}", "--cache=yes", "--demuxer-max-bytes=96MiB",
@@ -196,13 +215,18 @@ class _DolbyVisionWindow(QObject):
     position = Signal(float, float)   # seconds, duration
     closed = Signal(bool)             # True when the title played to its end
 
-    def __init__(self, program, url, user_agent, file_options, parent=None):
+    def __init__(self, program, url, user_agent, file_options, parent=None, live=False, seek_step=10, volume=None,
+                 muted=False):
         super().__init__(parent)
         self._dir = tempfile.mkdtemp(prefix="streampilot-")  # private to this account (0700)
         self._ipc = os.path.join(self._dir, "mpv.sock")
+        keys = os.path.join(self._dir, "input.conf")
+        with open(keys, "w", encoding="utf-8") as f:
+            f.write(dolby_vision_keys(live, seek_step))
         self._load = {"command": ["loadfile", url, "replace", -1,
                                   ",".join(f"{k}={v}" for k, v in file_options.items() if v != "")]}
         self._pos = self._dur = None
+        self.volume = None  # the window's volume, as last read
         self._eof = False
         self._buf = b""
         self._socket = QLocalSocket(self)
@@ -211,7 +235,7 @@ class _DolbyVisionWindow(QObject):
         self._timer = QTimer(self, interval=500, timeout=self._tick)
         self._process = QProcess(self)
         self._process.finished.connect(self._on_exit)
-        self._process.start(program, dolby_vision_args(program, self._ipc, user_agent)[1:])
+        self._process.start(program, dolby_vision_args(program, self._ipc, user_agent, keys, volume, muted)[1:])
         self._timer.start()
 
     def _send(self, message):
@@ -225,6 +249,7 @@ class _DolbyVisionWindow(QObject):
         if self._socket.state() == QLocalSocket.ConnectedState:
             self._send({"command": ["get_property", "time-pos"], "request_id": 1})
             self._send({"command": ["get_property", "duration"], "request_id": 2})
+        self._send({"command": ["get_property", "volume"], "request_id": 3})
 
     def _read(self):
         self._buf += bytes(self._socket.readAll())
@@ -241,6 +266,9 @@ class _DolbyVisionWindow(QObject):
                     self._pos = float(msg["data"])
                 elif msg.get("request_id") == 2:
                     self._dur = float(msg["data"])
+                elif msg.get("request_id") == 3:
+                    self.volume = float(msg["data"])  # kept when the window closes
+                    continue
                 if self._pos is not None:
                     self.position.emit(self._pos, self._dur or 0.0)
 
@@ -294,6 +322,7 @@ class VideoView(_Surface):
         self.setMinimumSize(320, 180)
         self.setMouseTracking(True)
         self._last_press, self._last_press_pos = 0.0, QPointF()
+        self.seek_step = 10  # seconds per ← →: Settings › Player (also used by the macOS Dolby Vision window)
         self._cursor_timer = QTimer(self, singleShot=True, interval=CURSOR_HIDE_MS, timeout=self._hide_cursor)
 
         self._url = None
@@ -640,7 +669,8 @@ class VideoView(_Surface):
         file_options = dict(self._track_options())
         if not self._live:
             file_options.update(VOD_FILE_OPTIONS, start=f"{start:.1f}")
-        self._dv = _DolbyVisionWindow(program, self._url, self._user_agent, file_options, self)
+        self._dv = _DolbyVisionWindow(program, self._url, self._user_agent, file_options, self, live=self._live,
+                                      seek_step=self.seek_step, volume=self.volume, muted=self.muted)
         self._dv.position.connect(self._on_dv_position)
         self._dv.closed.connect(self._on_dv_closed)
         self.status.emit("Dolby Vision: playing in mpv's window (Q or closing it comes back here)")
@@ -659,6 +689,8 @@ class VideoView(_Surface):
     def _on_dv_closed(self, reached_end):
         dv, self._dv = self._dv, None
         if dv is not None:
+            if dv.volume is not None:
+                self.volume = dv.volume  # a change made in mpv's window carries on here
             dv.deleteLater()
         self._url = None
         if reached_end and not self._live:

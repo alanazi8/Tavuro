@@ -243,6 +243,23 @@ class PlaylistNamedLogins(unittest.TestCase):
 class MacDolbyVisionWindow(unittest.TestCase):
     """macOS plays Dolby Vision in the mpv app; the provider login must never be on its command line."""
 
+    def test_the_window_has_the_apps_keys_and_volume(self):
+        from streampilot import player
+        args = player.dolby_vision_args("/opt/homebrew/bin/mpv", "/tmp/sp/mpv.sock", "UA/1", "/tmp/sp/input.conf",
+                                        volume=140, muted=False)
+        self.assertEqual(args[0], "/opt/homebrew/bin/mpv")
+        self.assertIn("--input-conf=/tmp/sp/input.conf", args)
+        self.assertIn("--volume=140", args)
+        self.assertIn("--volume-max=200", args)
+        vod = player.dolby_vision_keys(live=False, seek_step=25)
+        self.assertIn("LEFT seek -25", vod)
+        self.assertIn("RIGHT seek 25", vod)
+        self.assertIn("Shift+RIGHT seek 60", vod)
+        self.assertIn("UP add volume 5", vod)
+        live = player.dolby_vision_keys(live=True, seek_step=25)
+        self.assertIn("LEFT add volume -5", live)
+        self.assertNotIn("seek", live)
+
     def test_the_address_is_not_on_the_command_line(self):
         from streampilot import player
         args = player.dolby_vision_args("/opt/homebrew/bin/mpv", "/tmp/sp/mpv.sock", "UA/1")

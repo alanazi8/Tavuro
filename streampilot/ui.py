@@ -3959,6 +3959,7 @@ class MainWindow(QMainWindow):
         self.video.preferred_subs = prefs["subs_lang"]
         self._apply_sub_prefs(prefs)
         self.video.set_decoder(prefs["decoder"])
+        self.video.seek_step = prefs["seek_step"]
         left = prefs["player_side"] == "left"
         if left != (self.splitter.indexOf(self.player_panel) == 0):
             self.splitter.insertWidget(0 if left else 2, self.player_panel)
