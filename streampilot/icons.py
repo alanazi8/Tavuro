@@ -186,6 +186,11 @@ def _draw(p, name, color):
         line(12, 3.5, 12, 15)
         p.drawPolyline([QPointF(7, 10.5), QPointF(12, 15.5), QPointF(17, 10.5)])
         p.drawPolyline([QPointF(4, 16), QPointF(4, 20), QPointF(20, 20), QPointF(20, 16)])
+    elif name == "category":  # a list: three short rows with a dot each
+        for y in (7, 12, 17):
+            p.setBrush(color)
+            p.drawEllipse(QPointF(6, y), 1.3, 1.3)
+            line(10, y, 19, y)
     elif name == "close":
         line(6.5, 6.5, 17.5, 17.5)
         line(17.5, 6.5, 6.5, 17.5)
@@ -238,16 +243,19 @@ def icon(name, color=None, selected_color="#ffffff", size=24):
     return _cache[key]
 
 
+LIST_ICON_W, LIST_ICON_H = 20, 16  # the category list's icon column: every row has its icon in the same place
+
+
 def list_icon(name, color=None):
-    """For the category list, whose icons are 34 x 16 (an arrow and a folder): the symbol sits where the folder
-    does, so names line up."""
+    """For the category list: the symbol in the middle of the list's 20 x 16 icon column, so every row's icon and
+    name start at the same place. Selected rows (a soft fill) show it in the text color."""
     color = QColor(color) if color is not None else THEME.dim
     key = ("list", name, color.name(QColor.HexArgb), THEME.light)
     if key not in _cache:
-        ic = QIcon(pixmap(name, 16, color, canvas=(34, 16), offset=(15, 0)))
-        # White suits the dark themes' selection; on Light's pale one it would vanish.
-        selected = THEME.text if THEME.light else QColor("#ffffff")
-        ic.addPixmap(pixmap(name, 16, selected, canvas=(34, 16), offset=(15, 0)), QIcon.Selected)
+        canvas, offset = (LIST_ICON_W, LIST_ICON_H), ((LIST_ICON_W - 16) / 2, 0)
+        ic = QIcon(pixmap(name, 16, color, canvas=canvas, offset=offset))
+        if color.alpha():
+            ic.addPixmap(pixmap(name, 16, THEME.text, canvas=canvas, offset=offset), QIcon.Selected)
         _cache[key] = ic
     return _cache[key]
 

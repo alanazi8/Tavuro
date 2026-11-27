@@ -334,43 +334,40 @@ def pinned_icon(key):
 
 
 def folder_icon(is_open):
-    """Arrow (› closed, ⌄ open) and an amber folder for a folder in the category list; white while selected."""
-    icon = QIcon(_folder_pixmap(is_open, THEME.dim, FOLDER_COLOR))
-    icon.addPixmap(_folder_pixmap(is_open, QColor("#ffffff"), QColor("#ffffff")), QIcon.Selected)
-    return icon
+    """An amber folder for a folder in the category list, in the icon column like every other row. The mark on it
+    says whether it's open (⌄) or closed (›); clicking the folder opens or closes it."""
+    return QIcon(_folder_pixmap(is_open, FOLDER_COLOR))
 
 
-def _folder_pixmap(is_open, arrow, color):
+def _folder_pixmap(is_open, color):
     k = 4
-    pixmap = QPixmap(34 * k, 16 * k)
+    pixmap = QPixmap(icons.LIST_ICON_W * k, icons.LIST_ICON_H * k)
     pixmap.fill(Qt.transparent)
     p = QPainter(pixmap)
     p.setRenderHint(QPainter.Antialiasing)
     p.scale(k, k)
-    pen = QPen(arrow, 1.6)
+    p.setPen(Qt.NoPen)
+    p.setBrush(color)
+    p.drawRoundedRect(QRectF(0.5, 1.5, 8, 4), 1.2, 1.2)  # the tab
+    p.setBrush(QColor(color).lighter(115) if is_open else color)
+    p.drawRoundedRect(QRectF(0.5, 3.5, 19, 11.5), 1.8, 1.8)
+    pen = QPen(QColor("#3a2a00"), 1.6)  # dark on amber, in every theme
     pen.setCapStyle(Qt.RoundCap)
     pen.setJoinStyle(Qt.RoundJoin)
     p.setPen(pen)
     if is_open:
-        p.drawPolyline([QPointF(1.5, 6), QPointF(5, 9.5), QPointF(8.5, 6)])
+        p.drawPolyline([QPointF(6.5, 7.5), QPointF(10, 11), QPointF(13.5, 7.5)])
     else:
-        p.drawPolyline([QPointF(3.5, 4.5), QPointF(7, 8), QPointF(3.5, 11.5)])
-    p.setPen(Qt.NoPen)
-    p.setBrush(color)
-    p.drawRoundedRect(QRectF(13, 2.5, 8, 4), 1.2, 1.2)  # the tab
-    body = QColor(color)
-    if is_open:
-        body = body.lighter(115)
-    p.setBrush(body)
-    p.drawRoundedRect(QRectF(13, 4.5, 19, 10), 1.8, 1.8)
+        p.drawPolyline([QPointF(8.5, 5.8), QPointF(12, 9.3), QPointF(8.5, 12.8)])
     p.end()
+    pixmap.setDevicePixelRatio(1)
     return pixmap
 
 
 def branch_icon():
     """A tree branch under the folder icon, marking a category that sits in a folder."""
     k = 4
-    pixmap = QPixmap(34 * k, 16 * k)
+    pixmap = QPixmap(icons.LIST_ICON_W * k, icons.LIST_ICON_H * k)
     pixmap.fill(Qt.transparent)
     p = QPainter(pixmap)
     p.setRenderHint(QPainter.Antialiasing)
@@ -378,7 +375,7 @@ def branch_icon():
     pen = QPen(THEME.outline, 1.2)
     pen.setCapStyle(Qt.RoundCap)
     p.setPen(pen)
-    p.drawPolyline([QPointF(18, 0), QPointF(18, 8), QPointF(27, 8)])
+    p.drawPolyline([QPointF(6, 0), QPointF(6, 8), QPointF(17, 8)])
     p.end()
     return QIcon(pixmap)
 
@@ -1890,7 +1887,7 @@ class MainWindow(QMainWindow):
                     entries += [(g["grp"], g["grp"], g["n"], "child") for g in kids]
             entries += [(g["grp"], g["grp"], g["n"], "group") for g in shown if g["grp"] not in members]
             kind_icons = {"folder": folder_icon(False), "folder_open": folder_icon(True), "child": branch_icon()}
-            blank = icons.list_icon("all", QColor(0, 0, 0, 0))
+            category = icons.list_icon("category")
             for label, key, count, kind in entries:
                 # Isolated in a left-to-right line, so the count stays on the right of Arabic names too
                 # (digits after Arabic text would otherwise join it and show on its left).
@@ -1901,7 +1898,7 @@ class MainWindow(QMainWindow):
                 if kind in kind_icons:
                     item.setIcon(kind_icons[kind])
                 elif kind == "group":
-                    item.setIcon(blank)  # names line up with the entries above
+                    item.setIcon(category)  # every row has an icon in the same column, so names line up
                 elif kind == "pinned":
                     item.setIcon(pinned_icon(key))
                 if key in locked:
@@ -4501,7 +4498,8 @@ class MainWindow(QMainWindow):
                                                                   QEvent.MouseButtonDblClick):
             item = self.categories.itemAt(event.position().toPoint())
             if event.button() == Qt.LeftButton and item is not None and item.data(KIND_ROLE) in FOLDER_KINDS:
-                arrow = self.categories.visualItemRect(item).left() + self.categories.iconSize().width() // 2 + 18
+                # A click on the folder icon (or left of it) opens or closes the folder; on its name, selects it.
+                arrow = self.categories.visualItemRect(item).left() + self.categories.iconSize().width() + 22
                 if event.position().x() <= arrow:
                     if event.type() == QEvent.MouseButtonPress:
                         name = item.data(Qt.UserRole)[len(db.FOLDER):]
@@ -4794,7 +4792,7 @@ class MainWindow(QMainWindow):
         self.detail.apply_theme()
         self.transport.apply_theme()
         self.search_page.apply_theme(prefs["imdb"])
-        self.categories.setIconSize(QSize(THEME.px(34), THEME.px(16)))
+        self.categories.setIconSize(QSize(THEME.px(icons.LIST_ICON_W), THEME.px(icons.LIST_ICON_H)))
         self.splitter.setHandleWidth(self.splitter.edge_handle_width())  # follows the text size
         if not initial:
             self._reload_categories(load=False)  # folder icons follow the theme
