@@ -182,6 +182,14 @@ def _draw(p, name, color):
         path.lineTo(4.5, 5)
         path.quadTo(3, 5, 3, 6.5)
         p.drawPath(path)
+    elif name in ("eye", "eye_off"):  # show / hide what's typed in a password box
+        path = QPainterPath(QPointF(2.5, 12))
+        path.quadTo(12, 2.5, 21.5, 12)
+        path.quadTo(12, 21.5, 2.5, 12)
+        p.drawPath(path)
+        p.drawEllipse(QPointF(12, 12), 3.2, 3.2)
+        if name == "eye_off":
+            line(4, 20, 20, 4)
     else:
         raise KeyError(name)
 

@@ -800,6 +800,22 @@ def expiry_warning(source):
 
 # Dialogs
 
+def eye_button():
+    """The eye next to a password box: click to see what's typed, again to hide it."""
+    eye = QToolButton(checkable=True, objectName="ShowPassword")
+    eye.setIconSize(QSize(THEME.px(20), THEME.px(20)))
+    eye.setFixedSize(THEME.px(40), THEME.px(34))
+    eye.setCursor(Qt.PointingHandCursor)
+    eye.setFocusPolicy(Qt.NoFocus)  # Tab goes from box to box
+    set_eye(eye, False)
+    return eye
+
+
+def set_eye(eye, shown):
+    eye.setIcon(icons.icon("eye_off" if shown else "eye", selected_color=None))
+    eye.setToolTip("Hide the password" if shown else "Show the password")
+
+
 class BackupPasswordDialog(QDialog):
     """The password that protects a backup's logins: typed twice when saving, once when restoring."""
 
@@ -816,10 +832,21 @@ class BackupPasswordDialog(QDialog):
             else "Enter the password this backup was saved with.", wordWrap=True))
         form = QFormLayout()
         self.password = QLineEdit(echoMode=QLineEdit.Password)
-        form.addRow("Password", self.password)
         self.again = QLineEdit(echoMode=QLineEdit.Password)
-        if saving:
-            form.addRow("Again", self.again)
+        # The eye next to each box shows what's typed (in both boxes), and hides it again.
+        self.eyes = []
+        for label, box in (("Password", self.password), ("Again", self.again)):
+            if box is self.again and not saving:
+                continue
+            row = QHBoxLayout()
+            row.setSpacing(6)
+            eye = eye_button()
+            box.setMinimumHeight(eye.height())
+            eye.toggled.connect(self._set_shown)
+            row.addWidget(box, 1)
+            row.addWidget(eye)
+            form.addRow(label, row)
+            self.eyes.append(eye)
         layout.addLayout(form)
         self.error = QLabel(error, objectName="Dim", wordWrap=True)
         self.error.setStyleSheet("color: #e5484d;")
@@ -831,6 +858,15 @@ class BackupPasswordDialog(QDialog):
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
         self.password.setFocus()
+
+    def _set_shown(self, shown):
+        for box in (self.password, self.again):
+            box.setEchoMode(QLineEdit.Normal if shown else QLineEdit.Password)
+        for eye in self.eyes:  # both eyes stay in step
+            eye.blockSignals(True)
+            eye.setChecked(shown)
+            eye.blockSignals(False)
+            set_eye(eye, shown)
 
     def _check(self):
         text = self.password.text()
@@ -864,11 +900,12 @@ class SourceForm(QDialog):
             self.url = QLineEdit(placeholderText="http://server:port")
             self.username = QLineEdit()
             self.password = QLineEdit(echoMode=QLineEdit.Password)
-            show = QPushButton("Show", checkable=True)
-            show.setFocusPolicy(Qt.NoFocus)
+            show = eye_button()
+            self.password.setMinimumHeight(show.height())
             show.toggled.connect(lambda on: (self.password.setEchoMode(QLineEdit.Normal if on else QLineEdit.Password),
-                                             show.setText("Hide" if on else "Show")))
+                                             set_eye(show, on)))
             secret = QHBoxLayout()
+            secret.setSpacing(6)
             secret.addWidget(self.password)
             secret.addWidget(show)
             form.addRow("Server", self.url)

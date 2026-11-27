@@ -14,7 +14,7 @@ import tempfile  # noqa: E402
 from pathlib import Path  # noqa: E402
 from unittest import mock  # noqa: E402
 
-from PySide6.QtWidgets import QApplication, QLineEdit, QPushButton  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLineEdit, QPushButton, QToolButton  # noqa: E402
 
 from streampilot import db  # noqa: E402
 from streampilot.settings import DEFAULTS, SettingsDialog  # noqa: E402
@@ -50,8 +50,25 @@ class EditPlaylist(unittest.TestCase):
         self.assertEqual(form.values(), {k: v for k, v in self.SAVED.items()})
         self.assertEqual(form.password.echoMode(), QLineEdit.Password)
         form.show()
-        click(next(b for b in form.findChildren(QPushButton) if b.text() == "Show"))
+        eye = form.findChild(QToolButton, "ShowPassword")
+        click(eye)
         self.assertEqual(form.password.echoMode(), QLineEdit.Normal)
+        self.assertEqual(eye.toolTip(), "Hide the password")
+        click(eye)
+        self.assertEqual(form.password.echoMode(), QLineEdit.Password)
+
+    def test_backup_password_eye_shows_both_boxes(self):
+        from streampilot.ui import BackupPasswordDialog
+        dialog = BackupPasswordDialog(None, saving=True)
+        dialog.show()
+        first, second = dialog.findChildren(QToolButton, "ShowPassword")
+        click(second)
+        self.assertEqual(dialog.password.echoMode(), QLineEdit.Normal)
+        self.assertEqual(dialog.again.echoMode(), QLineEdit.Normal)
+        self.assertTrue(first.isChecked())
+        click(first)
+        self.assertEqual(dialog.again.echoMode(), QLineEdit.Password)
+        dialog.close()
 
     def test_m3u_form_too(self):
         saved = dict(self.SAVED, kind="m3u", url="D:/lists/mine.m3u", username="", password="")
