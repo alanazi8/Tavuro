@@ -103,6 +103,59 @@ class TransportFitsNarrowColumns(unittest.TestCase):
         self.assertTrue(all(b.isVisible() for b in bar._badges))  # everything comes back
 
 
+class SearchSorting(unittest.TestCase):
+    """Each Search row has its own order and an arrow that flips it."""
+
+    MOVIES = [
+        {"xid": "10", "num": 1, "name": "UFC 333: Volkanovski", "added": 300, "year": "2026", "rating": "8.3",
+         "imdb_rating": None, "imdb_votes": None},
+        {"xid": "12", "num": 2, "name": "UFC 334: Gane vs. Hokit", "added": 500, "year": "2026", "rating": "7.0",
+         "imdb_rating": 7.0, "imdb_votes": 26},
+        {"xid": "11", "num": 3, "name": "UFC 289: Rosas", "added": 100, "year": "", "rating": "", "imdb_rating": None,
+         "imdb_votes": None},
+    ]
+
+    def names(self, rows):
+        return [r["name"][:7] for r in rows]
+
+    def test_orders(self):
+        from streampilot.search import sort_results
+        self.assertEqual(self.names(sort_results(self.MOVIES, db.MOVIE, "added", True)),
+                         ["UFC 334", "UFC 333", "UFC 289"])
+        self.assertEqual(self.names(sort_results(self.MOVIES, db.MOVIE, "name", False)),
+                         ["UFC 289", "UFC 333", "UFC 334"])
+        self.assertEqual(self.names(sort_results(self.MOVIES, db.MOVIE, "name", True)),
+                         ["UFC 334", "UFC 333", "UFC 289"])
+        # Same year: the newer event first. No year: last, whichever way the arrow points.
+        self.assertEqual(self.names(sort_results(self.MOVIES, db.MOVIE, "year", True)),
+                         ["UFC 334", "UFC 333", "UFC 289"])
+        self.assertEqual(self.names(sort_results(self.MOVIES, db.MOVIE, "year", False))[-1], "UFC 289")
+        self.assertEqual(self.names(sort_results(self.MOVIES, db.MOVIE, "default", False)),
+                         ["UFC 333", "UFC 334", "UFC 289"])
+
+    def test_the_arrow_flips_the_row(self):
+        from streampilot.search import SearchPage
+        page = SearchPage(LogoStub(), LogoStub())
+        self.addCleanup(page.deleteLater)
+        page.show_results("ufc", {db.MOVIE: self.MOVIES}, {})
+        model = page.sections[db.MOVIE][3]
+        self.assertEqual(self.names(model.rows), ["UFC 334", "UFC 333", "UFC 289"])  # year, newest first
+        page.sort_buttons[db.MOVIE][1].click()
+        self.assertEqual(self.names(model.rows), ["UFC 333", "UFC 334", "UFC 289"])  # no year: still last
+        self.assertEqual(page.sort_buttons[db.MOVIE][1].text(), "▲")
+
+
+class LogoStub:
+    class _Signal:
+        def connect(self, _slot):
+            pass
+
+    changed = _Signal()
+
+    def get(self, _key):
+        return None
+
+
 class Badges(unittest.TestCase):
     def test_old_badges_leave_at_once(self):
         """Not only once Qt gets round to deleting them: a busy event loop must not pile them up."""

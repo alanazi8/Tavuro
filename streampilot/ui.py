@@ -1362,7 +1362,8 @@ class MainWindow(QMainWindow):
         self.welcome.addRequested.connect(self._add_first_source)
         self.middle.addWidget(self.welcome)
 
-        self.search_page = SearchPage(self.logos, self.posters)
+        self.search_page = SearchPage(self.logos, self.posters, settings=self.settings)
+        self.search_page.apply_theme(self.prefs["imdb"])
         self.search_page.selected.connect(self._on_search_selected)
         self.search_page.activated.connect(self._on_search_activated)
         self.search_page.menuRequested.connect(self._search_menu)
@@ -2206,10 +2207,11 @@ class MainWindow(QMainWindow):
         text, sid = self.search.text().strip(), self.source_id
         results, favorites = {}, {}
         if sid is not None and len(text) >= SEARCH_MIN_CHARS:
-            results[LIVE] = self.lib.channels(sid, db.ALL, text, self.sorts[LIVE]["items"])
+            # The Search page orders each row itself (its Sort buttons), so the lists come in provider order.
+            results[LIVE] = self.lib.channels(sid, db.ALL, text, "number")
             favorites[LIVE] = self.lib.favorite_names(sid)
             for kind in (db.MOVIE, db.SERIES):
-                results[kind] = self.lib.vod_items(sid, kind, db.ALL, text, self.sorts[kind]["items"])
+                results[kind] = self.lib.vod_items(sid, kind, db.ALL, text, "default")
                 favorites[kind] = self.lib.vod_favorites(sid, kind)
             results[db.EPG] = self.lib.search_programmes(sid, text)
             results[CATCHUP] = self.lib.search_catchup(sid, text)

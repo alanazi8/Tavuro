@@ -880,7 +880,7 @@ class Library:
         if group == CONTINUE and not search:
             return self.continue_watching(source_id, kind)
         sql = [
-            "SELECT v.id, v.kind, v.xid, v.name, v.cat, v.poster, v.year, v.rating, v.url,"
+            "SELECT v.id, v.kind, v.xid, v.num, v.name, v.cat, v.poster, v.year, v.rating, v.url, v.added,"
             " r.position, r.duration, i.rating AS imdb_rating, i.votes AS imdb_votes"
             " FROM vod v LEFT JOIN resume r ON r.source_id=v.source_id AND r.key=v.kind || ':' || v.xid"
             " LEFT JOIN imdb i ON i.source_id=v.source_id AND i.kind=v.kind AND i.xid=v.xid"

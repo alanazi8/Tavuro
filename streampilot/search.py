@@ -4,7 +4,8 @@ import time
 from PySide6.QtCore import QEvent, QRect, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPen
 from PySide6.QtWidgets import (
-    QAbstractItemView, QFrame, QLabel, QListView, QScrollArea, QStyle, QStyledItemDelegate, QVBoxLayout, QWidget,
+    QAbstractItemView, QFrame, QHBoxLayout, QLabel, QListView, QMenu, QPushButton, QScrollArea, QStyle,
+    QStyledItemDelegate, QVBoxLayout, QWidget,
 )
 
 from . import db
@@ -16,6 +17,62 @@ RESULT_LIMIT = 500  # per row; the heading gives the full count
 SECTIONS = [(LIVE, "Live TV"), (db.EPG, "TV guide"), (db.CATCHUP, "Catch-up"), (db.MOVIE, "Movies"),
             (db.SERIES, "Series")]
 CARD_KINDS = (LIVE, db.EPG, db.CATCHUP)  # the rows drawn as cards rather than posters
+
+
+def _int(text):
+    text = str(text or "").strip()
+    return int(text) if text.isdigit() else None
+
+
+def _rating(row):
+    try:
+        value = float(row["rating"] or 0)
+    except (TypeError, ValueError):
+        return None
+    return value if 0 < value <= 10 else None  # some panels send vote counts or 0-100 scores
+
+
+def _imdb(row):
+    rating, votes = row["imdb_rating"], row["imdb_votes"] or 0
+    return None if rating is None else (votes * rating + db.IMDB_MIN_VOTES * db.IMDB_MEAN) / (votes + db.IMDB_MIN_VOTES)
+
+
+def _added(row):
+    xid = _int(row["xid"])  # Xtream ids grow as titles are added: the order when the provider sends no date
+    return None if not row["added"] and xid is None else (row["added"] or 0, xid or 0)
+
+
+# Each row's sort choices: key -> (label, sort value of a row (None: has none, goes last), newest/highest first
+# by default). The arrow next to the choice flips the order.
+NAME = ("Name", lambda r: db.title_key(r["name"]), False)
+PREFIX = ("Prefix", lambda r: db.prefix_key(r["name"]), False)
+TITLE = ("Title", lambda r: db.title_key(r["title"]), False)
+CHANNEL = ("Channel", lambda r: db.title_key(r["name"]), False)
+VOD = {
+    "added": ("Date added", _added, True),
+    "year": ("Year", lambda r: _int(r["year"]), True),
+    "name": NAME,
+    "prefix": PREFIX,
+    "rating": ("Rating", _rating, True),
+    "imdb": ("IMDb rating", _imdb, True),
+    "default": ("Provider order", lambda r: r["num"], False),
+}
+SEARCH_SORTS = {
+    LIVE: {"number": ("Channel number", lambda r: r["num"], False), "name": NAME, "prefix": PREFIX},
+    db.EPG: {"time": ("Time", lambda r: r["start"], False), "title": TITLE, "channel": CHANNEL},
+    db.CATCHUP: {"time": ("Time", lambda r: r["start"], True), "title": TITLE, "channel": CHANNEL},
+    db.MOVIE: VOD,
+    db.SERIES: VOD,
+}
+
+
+def sort_results(rows, kind, key, descending):
+    """The results in this order; rows without the value (no year, no rating …) last either way. Ties go by name."""
+    _label, value, _desc = SEARCH_SORTS[kind][key]
+    name = (lambda r: db.title_key(r["title"])) if kind in (db.EPG, db.CATCHUP) else (lambda r: db.title_key(r["name"]))
+    keyed = [(value(r), r) for r in rows]
+    have = sorted(((v, name(r), r) for v, r in keyed if v is not None), key=lambda t: (t[0], t[1]), reverse=descending)
+    return [t[2] for t in have] + sorted((r for v, r in keyed if v is None), key=name)
 
 
 class ChannelCardDelegate(QStyledItemDelegate):
@@ -184,8 +241,13 @@ class SearchPage(QScrollArea):
     menuRequested = Signal(str, object, object)   # kind, row, global position
     focusSearch = Signal()                        # ↑ from the top row
 
-    def __init__(self, logos, posters, parent=None):
+    def __init__(self, logos, posters, parent=None, settings=None):
         super().__init__(parent)
+        self.settings = settings  # remembers each row's order (QSettings); None in tests
+        self.show_imdb = True
+        self.sorts = {}           # kind -> [sort key, descending]
+        self._results = {}        # kind -> every result, as found
+        self.sort_buttons = {}    # kind -> (choice button, arrow button)
         self.setWidgetResizable(True)
         self.setFrameShape(QFrame.NoFrame)
         body = QWidget()
@@ -200,8 +262,25 @@ class SearchPage(QScrollArea):
         self._text = None
         self._last = None  # kind of the row that had focus last
         for kind, label in SECTIONS:
-            header = QLabel(objectName="NowTitle")
-            header.setContentsMargins(0, 10, 0, 0)
+            header = QWidget()
+            line = QHBoxLayout(header)
+            line.setContentsMargins(0, 10, 0, 2)
+            line.setSpacing(8)
+            count = QLabel(objectName="NowTitle")
+            choice = QPushButton(clicked=lambda _=False, k=kind: self._sort_menu(k))
+            arrow = QPushButton(clicked=lambda _=False, k=kind: self._flip(k))
+            for button in (choice, arrow):
+                button.setFocusPolicy(Qt.NoFocus)  # ↑ ↓ keep moving between the rows
+                button.setCursor(Qt.PointingHandCursor)
+            line.addWidget(count)
+            line.addSpacing(10)
+            line.addWidget(choice)
+            line.addWidget(arrow)
+            line.addStretch(1)
+            header.count = count
+            self.sort_buttons[kind] = (choice, arrow)
+            self.sorts[kind] = self._saved_sort(kind)
+            self._update_sort_buttons(kind)
             model = RowModel(self, key={LIVE: "id", db.EPG: "pid", db.CATCHUP: "pid"}.get(kind, "xid"))
             view = ResultRow()
             view.setModel(model)
@@ -229,6 +308,13 @@ class SearchPage(QScrollArea):
 
     def apply_theme(self, show_imdb=None):
         bar = THEME.px(14) + 8  # the horizontal scroll bar and its margins
+        if show_imdb is not None:
+            self.show_imdb = show_imdb
+        for kind, (choice, arrow) in self.sort_buttons.items():
+            choice.setMinimumHeight(THEME.px(34))
+            arrow.setMinimumSize(THEME.px(42), THEME.px(34))
+            if self.sorts[kind][0] == "imdb" and not self.show_imdb:  # IMDb ratings switched off
+                self._set_sort(kind, "rating")
         for kind, (_label, _header, view, _model, delegate) in self.sections.items():
             if kind in CARD_KINDS:
                 view.setFixedHeight(ChannelCardDelegate.card_size().height() + bar)
@@ -245,25 +331,11 @@ class SearchPage(QScrollArea):
         self._text = text
         self.title.setText(f"Search:  “{text}”")
         total = 0
-        for kind, (label, header, view, model, _delegate) in self.sections.items():
-            rows = results.get(kind) or []
-            total += len(rows)
-            current = view.currentIndex().data(ROW_ROLE)
-            keep = None if new or current is None else current[model.key]
-            model.favorites = favorites.get(kind, set())
-            model.set_rows(rows[:RESULT_LIMIT])
-            more = f"   (showing the first {RESULT_LIMIT:,})" if len(rows) > RESULT_LIMIT else ""
-            header.setText(f"<b>{label}:</b>&nbsp;&nbsp;{len(rows):,}{more}")
-            header.setVisible(bool(rows))
-            view.setVisible(bool(rows))
-            if rows:
-                i = max(0, model.row_of(lambda r: r[model.key] == keep)) if keep is not None else 0
-                view.selectionModel().blockSignals(True)
-                view.setCurrentIndex(model.index(min(i, len(model.rows) - 1)))
-                view.selectionModel().blockSignals(False)
-                view.viewport().update()
-                if new:
-                    view.horizontalScrollBar().setValue(0)
+        for kind, section in self.sections.items():
+            self._results[kind] = list(results.get(kind) or [])
+            total += len(self._results[kind])
+            section[3].favorites = favorites.get(kind, set())
+            self._fill(kind, start=new)
         if len(text) < 2:
             self.empty.setText("Type at least 2 letters to search Live TV, Movies, Series and the TV guide.")
         else:
@@ -272,6 +344,83 @@ class SearchPage(QScrollArea):
         self.empty.setVisible(not total)
         if new:
             self.verticalScrollBar().setValue(0)
+
+    def _fill(self, kind, start):
+        """Show this row's results in its chosen order. start: from the beginning, else the highlight stays put."""
+        label, header, view, model, _delegate = self.sections[kind]
+        rows = self._results.get(kind) or []
+        current = view.currentIndex().data(ROW_ROLE)
+        keep = None if start or current is None else current[model.key]
+        key, descending = self.sorts[kind]
+        model.set_rows(sort_results(rows, kind, key, descending)[:RESULT_LIMIT])
+        more = f"   (showing the first {RESULT_LIMIT:,})" if len(rows) > RESULT_LIMIT else ""
+        header.count.setText(f"<b>{label}:</b>&nbsp;&nbsp;{len(rows):,}{more}")
+        header.setVisible(bool(rows))
+        view.setVisible(bool(rows))
+        if rows:
+            i = max(0, model.row_of(lambda r: r[model.key] == keep)) if keep is not None else 0
+            view.selectionModel().blockSignals(True)
+            view.setCurrentIndex(model.index(min(i, len(model.rows) - 1)))
+            view.selectionModel().blockSignals(False)
+            view.viewport().update()
+            if start:
+                view.horizontalScrollBar().setValue(0)
+
+    # Each row's order: a choice (Date added, Name …) and an arrow that flips it
+    def _saved_sort(self, kind):
+        choices = SEARCH_SORTS[kind]
+        key, _, way = str(self.settings.value(f"search_sort/{kind}", "") if self.settings else "").partition(":")
+        if key not in choices:
+            # Year, newest first: same-year titles by name, so "UFC 334" comes before "UFC 333" even when the
+            # provider added them the other way round.
+            key = "year" if kind in (db.MOVIE, db.SERIES) else next(iter(choices))
+            way = ""
+        return [key, way == "desc" if way in ("asc", "desc") else choices[key][2]]
+
+    def _set_sort(self, kind, key, descending=None):
+        self.sorts[kind] = [key, SEARCH_SORTS[kind][key][2] if descending is None else descending]
+        if self.settings is not None:
+            self.settings.setValue(f"search_sort/{kind}", f"{key}:{'desc' if self.sorts[kind][1] else 'asc'}")
+        self._update_sort_buttons(kind)
+        if kind in self._results:
+            self._fill(kind, start=True)
+
+    def _flip(self, kind):
+        key, descending = self.sorts[kind]
+        self._set_sort(kind, key, not descending)
+
+    def _sort_menu(self, kind):
+        choice = self.sort_buttons[kind][0]
+        menu = QMenu(self)
+        for key, (label, _value, _desc) in SEARCH_SORTS[kind].items():
+            if key == "imdb" and not self.show_imdb:
+                continue
+            action = menu.addAction(label, lambda k=key: self._set_sort(kind, k))
+            action.setCheckable(True)
+            action.setChecked(self.sorts[kind][0] == key)
+        menu.exec(choice.mapToGlobal(choice.rect().bottomLeft()))
+
+    def _update_sort_buttons(self, kind):
+        choice, arrow = self.sort_buttons[kind]
+        key, descending = self.sorts[kind]
+        label = SEARCH_SORTS[kind][key][0]
+        choice.setText(f"Sort: {label}  ▾")
+        choice.setToolTip("How this row is ordered. Click to change it.")
+        arrow.setText("▼" if descending else "▲")
+        arrow.setToolTip(f"{self._direction(kind, key, descending)}. Click to flip.")
+
+    @staticmethod
+    def _direction(kind, key, descending):
+        """The order in words: "Newest first", "A to Z" …"""
+        if key in ("name", "prefix", "title", "channel"):
+            return "Z to A" if descending else "A to Z"
+        if key == "time":
+            return "Latest first" if descending else "Earliest first"
+        if key in ("added", "year"):
+            return "Newest first" if descending else "Oldest first"
+        if key in ("rating", "imdb"):
+            return "Highest first" if descending else "Lowest first"
+        return "Last to first" if descending else "First to last"
 
     def set_favorites(self, kind, favorites):
         model = self.sections[kind][3]
