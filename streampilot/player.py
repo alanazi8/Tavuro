@@ -20,7 +20,7 @@ from PySide6.QtNetwork import QLocalSocket
 from PySide6.QtWidgets import QWidget
 
 from .banner import VOLUME_MAX
-from .system import MACOS, MPV_FONT, MPV_GPU_API, MPV_VO
+from .system import MACOS, MPV_FONT, MPV_GPU_API, MPV_VO, WINDOWS
 
 # How the picture reaches the screen. Windows and Linux hand mpv a native window to draw into (wid). macOS mpv
 # no longer embeds into another app's window, so there mpv renders each frame through its render API into a Qt
@@ -177,6 +177,11 @@ PICTURE_MODES = {
     "16:9": ("Force 16:9", {"keepaspect": True, "panscan": 0.0, "video-aspect-override": "16:9"}),
     "4:3": ("Force 4:3", {"keepaspect": True, "panscan": 0.0, "video-aspect-override": "4:3"}),
 }
+# Settings › Video. Each is a group of mpv options; "standard" / off puts back what mpv started with.
+HDR_HINT = {"auto": "auto", "on": "yes", "off": "no"}  # target-colorspace-hint: HDR to an HDR screen
+SMOOTH_MOTION = {"video-sync": "display-resample", "interpolation": True, "tscale": "oversample"}
+HIGH_QUALITY = {"scale": "ewa_lanczossharp", "cscale": "ewa_lanczossharp", "dscale": "mitchell", "deband": True}
+VSR_MIN_GAIN = 1.1  # NVIDIA RTX Video Super Resolution only when the screen is at least this much taller
 SUBTITLE_FILES = "Subtitles (*.srt *.ass *.ssa *.vtt *.sub *.smi *.sup);;All files (*)"
 
 
@@ -338,6 +343,12 @@ class VideoView(_Surface):
         self.setMinimumSize(320, 180)
         self.setMouseTracking(True)
         self._last_press, self._last_press_pos = 0.0, QPointF()
+        self.hdr_output = "auto"  # Settings › Video (see set_video_options)
+        self.smooth_motion = False
+        self.picture_quality = "standard"
+        self.super_resolution = False
+        self._mpv_defaults = {}
+        self._vsr = None          # the upscale factor in use, or None
         self.speed = 1.0          # kept while the app runs; applies to everything but live TV
         self.picture = "fit"      # PICTURE_MODES key, kept while the app runs
         self._extra_subs = []     # subtitle files loaded for the current title (added again after a reconnect)
@@ -425,6 +436,12 @@ class VideoView(_Surface):
         self._close_dolby_vision()
         if url != self._url:
             self._extra_subs = []  # another title: its own subtitles only
+        if self._vsr:  # the upscaler is set again once the new stream's size is known
+            try:
+                self._mpv.command("vf", "clr", "")
+            except Exception:  # noqa: BLE001
+                pass
+            self._vsr = None
         self._url, self._user_agent, self._live = url, user_agent, live
         self._last_pos = float(start or 0)
         self._window, self._reopen, self._retries = window, reopen, retries
@@ -564,6 +581,59 @@ class VideoView(_Surface):
         except SystemError:
             pass
 
+    def set_video_options(self, hdr_output="auto", smooth_motion=False, picture_quality="standard",
+                          super_resolution=False):
+        """Settings › Video, applied to what's playing as well."""
+        self.hdr_output, self.smooth_motion = hdr_output, smooth_motion
+        self.picture_quality, self.super_resolution = picture_quality, super_resolution
+        for key in ("target-colorspace-hint", *SMOOTH_MOTION, *HIGH_QUALITY):  # mpv's own, to put back
+            if key not in self._mpv_defaults:
+                try:
+                    self._mpv_defaults[key] = self._mpv[key]
+                except Exception:  # noqa: BLE001 - an option this mpv doesn't have
+                    pass
+        wanted = {"target-colorspace-hint": HDR_HINT.get(hdr_output, "auto")}
+        for group, on in ((SMOOTH_MOTION, smooth_motion), (HIGH_QUALITY, picture_quality == "high")):
+            for key, value in group.items():
+                wanted[key] = value if on else self._mpv_defaults.get(key)
+        for key, value in wanted.items():
+            if value is None:
+                continue
+            try:
+                self._mpv[key] = value
+            except Exception:  # noqa: BLE001 - not every mpv build or platform takes every option
+                pass
+        self._apply_super_resolution()
+
+    def _apply_super_resolution(self):
+        """NVIDIA RTX Video Super Resolution (Windows): the graphics card upscales the picture to the screen's
+        height through Direct3D 11's video processor. Only for hardware-decoded video smaller than the screen."""
+        factor = None
+        if self.super_resolution and WINDOWS and self._url:
+            height = self._info.get("h") or 0
+            screen = self.screen()
+            try:
+                decoding = str(self._mpv.hwdec_current or "")
+            except Exception:  # noqa: BLE001
+                decoding = ""
+            if height and screen is not None and decoding.startswith("d3d11va") and not decoding.endswith("copy"):
+                screen_h = screen.size().height() * screen.devicePixelRatio()
+                if screen_h / height >= VSR_MIN_GAIN:
+                    factor = round(min(4.0, screen_h / height), 2)
+        if factor == self._vsr:
+            return
+        try:
+            if factor:
+                self._mpv.command("vf", "set", f"d3d11vpp=scale={factor}:scaling-mode=nvidia")
+            else:
+                self._mpv.command("vf", "clr", "")
+            self._vsr = factor
+        except Exception:  # noqa: BLE001 - an older driver or another graphics card: play without it
+            self._vsr = None
+
+    def super_resolution_text(self):
+        return f"RTX Super Resolution ×{self._vsr:g}" if self._vsr else ""
+
     def set_decoder(self, mode):
         """'hardware' or 'software'; mpv switches the running stream over too."""
         self._mpv["hwdec"] = HWDEC.get(mode, HWDEC["hardware"])
@@ -603,6 +673,11 @@ class VideoView(_Surface):
                  f"{buffered:.0f} s buffered" if buffered is not None else ""]
         if any(parts):
             lines.append("Download: " + " · ".join(x for x in parts if x))
+        picture = [x for x in (self.super_resolution_text(),
+                               "smooth motion" if self.smooth_motion else "",
+                               "high quality" if self.picture_quality == "high" else "") if x]
+        if picture:
+            lines.append("Picture: " + " · ".join(picture))
         t = self._timing
         if t.get("first"):
             lines.append(f"Started in {t['first']:.1f} s (the server took {t['opened']:.1f} s to open it)")
@@ -933,6 +1008,7 @@ class VideoView(_Surface):
         if info["h"] and not info["fps"]:
             self._fps_timer.start()
         self._set_info(info)
+        self._apply_super_resolution()
         if MACOS and self._dv is None and str(video.get("colormatrix", "")).lower() == "dolbyvision":
             self._hand_off_dolby_vision()
 

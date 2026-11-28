@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (
     QStyledItemDelegate, QStyleFactory, QSystemTrayIcon, QVBoxLayout, QWidget,
 )
 
-from . import APP_NAME, backup, banner, db, icons, sources, system, vault
+from . import APP_NAME, backup, banner, db, externals, icons, sources, system, vault
 from .banner import AUDIO, EXIT, MUTE, NEXT, PAUSE, SUBS, VOLUME, Banner, badges_for, duration_text
 from .common import (ROW_ROLE, THEME, RowModel, date_text, draw_tags, name_and_tags, tags_width, day_bounds, day_name, day_offset, field, hhmm, local_dt,
                      when_text)
@@ -1794,7 +1794,8 @@ class MainWindow(QMainWindow):
             return
         self._auto_update(opening=True)
         last = self.settings.value("channel")
-        if last and self.source_id is not None and self.prefs["play_last_channel"]:
+        # (Not when live TV goes to another player: that would open it by itself every time StreamPilot starts.)
+        if last and self.source_id is not None and self.prefs["play_last_channel"] and not self._external(live=True):
             rows = self.model.rows if self.tab == LIVE else self.lib.channels(
                 self.source_id, self._group_filter(LIVE), sort=self.sorts[LIVE]["items"])
             i = next((i for i, r in enumerate(rows) if r["name"] == last), -1)
@@ -2676,6 +2677,10 @@ class MainWindow(QMainWindow):
             self.previous = (self.playing, self.play_list, self.play_index, self.play_source)
         sid = self.source_id if sid is None else sid
         source = self.lib.source(sid)
+        chosen = self._external(live=True)
+        if chosen and self._play_external(chosen, sources.stream_address(source, row["url"]), row["name"],
+                                          source["user_agent"] if source else ""):
+            return
         self.playing = dict(row) | {"kind": LIVE}
         self.play_list, self.play_index = play_list, index
         self.play_source = sid
@@ -2925,6 +2930,32 @@ class MainWindow(QMainWindow):
         self._sleep_menu(menu)
         menu.addAction(icons.icon("stop"), "Stop", lambda: (self.set_fullscreen(False), self._stop_playback()))
         menu.exec(QCursor.pos())
+
+    # Another player (Settings › Video)
+    def _external(self, live=False):
+        """(key, program) of the player chosen for movies and episodes (for live TV and catch-up when that's
+        ticked too), or None to play in StreamPilot."""
+        key = self.prefs["external_player"]
+        if not key or (live and not self.prefs["external_live"]):
+            return None
+        return key, self.prefs["external_player_path"] or externals.find(key)
+
+    def _play_external(self, chosen, url, title, user_agent="", start=0.0):
+        """True once the other player has it; False (StreamPilot plays it) when it can't be started."""
+        key, program = chosen
+        try:
+            externals.play(key, program, url, title, user_agent, start)
+        except OSError as e:
+            QMessageBox.warning(self, APP_NAME, f"The other player couldn't be opened, so StreamPilot plays it.\n\n{e}")
+            return False
+        if self.playing:
+            self._stop_playback()  # not both at once (and one provider connection)
+        self.set_fullscreen(False)
+        name = externals.PLAYERS[key][0] if key in externals.PLAYERS else os.path.splitext(
+            os.path.basename(program or ""))[0]
+        self.statusBar().showMessage(f"Opened “{title}” in {name}" + (f" from {duration_text(start)}" if start >= 1
+                                                                      else ""), 8000)
+        return True
 
     def _transport_record(self):
         """The control bar's Record button: the record choices for what's playing, as a menu above it."""
@@ -3487,6 +3518,9 @@ class MainWindow(QMainWindow):
     def _play_recording(self, r):
         self._save_resume()
         self.seek_timer.stop()
+        chosen = self._external(live=r["kind"] not in DOWNLOAD_KINDS)
+        if chosen and self._play_external(chosen, r["path"], r["title"] or "Recording"):
+            return
         key = f"recording:{r['id']}"
         start = self.lib.resume_position(r["source_id"], key)
         when = f"{day_name(r['start'])}  {hhmm(r['start'])}"
@@ -3914,6 +3948,18 @@ class MainWindow(QMainWindow):
     def _play_catchup(self, channel, programme, offset=0.0):
         self._save_resume()
         start, stop = programme["start"], programme["stop"]
+        chosen = self._external(live=True)
+        if chosen:
+            source = self.lib.source(self.source_id)
+            begin = int(start + offset) // 60 * 60
+            minutes = max(1, math.ceil((min(stop, time.time() - CATCHUP_LAG) - begin) / 60))
+            try:
+                url = sources.catchup_url(source, channel, begin, minutes)
+            except sources.SourceError as e:
+                self.statusBar().showMessage(f"Catch-up: {e}", 8000)
+                return
+            if self._play_external(chosen, url, programme["title"] or channel["name"], source["user_agent"]):
+                return
         self.play_source = self.source_id
         self.playing = {
             "kind": CATCHUP, "channel": dict(channel), "id": channel["id"], "epg_key": channel["epg_key"],
@@ -4012,6 +4058,11 @@ class MainWindow(QMainWindow):
         key = f"{entry['kind']}:{entry['xid']}"
         start = 0.0 if start_over else self.lib.resume_position(sid, key)
         source = self.lib.source(sid)
+        chosen = self._external()
+        if chosen and self._play_external(chosen, sources.stream_address(source, entry["url"]),
+                                          field(entry, "title") or field(entry, "name") or "",
+                                          source["user_agent"] if source else "", start):
+            return
         self.playing = dict(entry) | {"key": key, "source_id": sid, "pos": start, "dur": 0.0}
         self.play_list, self.play_index = play_list, index
         self.play_source = sid
@@ -4826,6 +4877,8 @@ class MainWindow(QMainWindow):
         self._apply_sub_prefs(prefs)
         self.video.set_decoder(prefs["decoder"])
         self.video.seek_step = prefs["seek_step"]
+        self.video.set_video_options(prefs["hdr_output"], prefs["smooth_motion"], prefs["picture_quality"],
+                                     prefs["super_resolution"])
         left = prefs["player_side"] == "left"
         if left != (self.splitter.indexOf(self.player_panel) == 0):
             self.splitter.insertWidget(0 if left else 2, self.player_panel)

@@ -9,12 +9,14 @@ from PySide6.QtWidgets import (
     QScrollArea, QStackedWidget, QVBoxLayout, QWidget,
 )
 
-from . import icons
+from . import externals, icons
 from .common import ACCENTS, DENSITIES, POSTER_SIZES, THEME, TEXT_SIZES, THEMES
 from .db import DEFAULT_PAST_DAYS, DEFAULT_UPDATE_DAYS, GUIDE_PAST_DAYS, PART_NAMES, PARTS, UPDATE_CHOICES
 
 DEFAULTS = dict(
     theme="dark", accent="blue", text_size=100, poster="medium", density="comfortable", player_side="right",
+    hdr_output="auto", smooth_motion=False, picture_quality="standard", super_resolution=False,
+    external_player="", external_player_path="", external_live=False,
     banner_secs=5, seek_step=10, show_clock=True, record_folder="", record_keep_awake=True, close_to_tray=False, autoplay_next=True, audio_lang="", subs_lang="", sub_scale=100, sub_offset=0, sub_bg="none", sub_bg_opacity=75, imdb=True,
     decoder="hardware", guide_past_days=DEFAULT_PAST_DAYS, autoplay_catchup=True, play_last_channel=True,
     # Settings › Updates: each part on its own schedule (UPDATE_CHOICES), so a slow line isn't asked for everything
@@ -80,7 +82,7 @@ def _swatch(color):
     return QIcon(pixmap)
 
 
-PAGE_ICONS = {"Appearance": "all", "Layout": "guide", "Player": "play", "Updates": "refresh", "TV guide": "recent",
+PAGE_ICONS = {"Video": "fullscreen", "Appearance": "all", "Layout": "guide", "Player": "play", "Updates": "refresh", "TV guide": "recent",
               "Ratings": "star", "Parental control": "lock", "Recording": "record", "Backup": "folder"}
 PART_ICONS = {"live": "live", "guide": "guide", "movie": "movie", "series": "series"}
 
@@ -285,6 +287,51 @@ class SettingsDialog(PrefsDialog):
         form.addRow(note)
         tabs.addTab(player, "Player")
 
+        video, form = page()
+        combo(form, "HDR on HDR screens", "hdr_output",
+              [("Automatic  (default)", "auto"), ("Always send HDR", "on"), ("Off: convert to normal", "off")])
+        self.smooth = QCheckBox("Smooth motion: no judder on films (24 fps) and slow pans")
+        self.smooth.toggled.connect(lambda on: self._set("smooth_motion", on))
+        form.addRow("", self.smooth)
+        combo(form, "Picture quality", "picture_quality",
+              [("Standard  (default)", "standard"), ("High: sharper, less banding", "high")])
+        self.vsr = QCheckBox("NVIDIA RTX Video Super Resolution: the graphics card upscales lower-resolution video")
+        self.vsr.toggled.connect(lambda on: self._set("super_resolution", on))
+        form.addRow("", self.vsr)
+        self.external = QComboBox()
+        self.external.addItem("StreamPilot  (built in, default)", "")
+        for key, path in externals.installed().items():
+            self.external.addItem(externals.PLAYERS[key][0], key)
+        self.external.addItem("Another program…", externals.CUSTOM)
+        self.external.currentIndexChanged.connect(self._external_changed)
+        form.addRow("Play movies and episodes in", self.external)
+        self.external_path = QLabel(objectName="Dim", wordWrap=True)
+        choose = QPushButton("Choose the program…", clicked=self._choose_player)
+        choose.setMinimumHeight(THEME.px(34))
+        self.external_row = QWidget()
+        row = QHBoxLayout(self.external_row)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.addWidget(self.external_path, 1)
+        row.addWidget(choose)
+        form.addRow("", self.external_row)
+        self.external_live = QCheckBox("Live TV and catch-up too")
+        self.external_live.toggled.connect(lambda on: self._set("external_live", on))
+        form.addRow("", self.external_live)
+        form.addRow(QLabel(
+            "⚠  Windows only, for now: HDR output, Super Resolution, MPC-HC and MPC-BE. On a Mac these settings "
+            "are kept but do nothing.\n\n"
+            "HDR: with Windows' \u201cUse HDR\u201d on, Automatic and Always send HDR video to the screen as HDR; "
+            "otherwise it's converted to normal brightness.\n\n"
+            "Smooth motion fits the video to your screen's refresh rate and blends frames, so a 24 fps film "
+            "doesn't judder on a 60 or 240 Hz screen. Picture quality High uses sharper scaling and removes "
+            "banding (steps in skies and water), at the cost of more graphics-card work.\n\n"
+            "Super Resolution needs an NVIDIA RTX graphics card with \u201cRTX Video Enhancement › Super "
+            "resolution\u201d switched on in the NVIDIA app or Control Panel, and hardware decoding. It upscales "
+            "video smaller than your screen (1080p on a 1440p or 4K screen); Playback info shows when it's on.\n\n"
+            "Another player: StreamPilot opens the movie in it, from where you stopped. Your position isn't saved "
+            "back, so Continue watching doesn't follow what you watch there.", objectName="Dim", wordWrap=True))
+        tabs.addTab(video, "Video")
+
         updates, form = page()
         self.update_times = {}
         intro = QLabel("Each part of your playlists updates on its own, so a slow connection never has to download "
@@ -446,9 +493,43 @@ class SettingsDialog(PrefsDialog):
         self.play_last.setChecked(prefs["play_last_channel"])
         self.imdb.setChecked(prefs["imdb"])
         self.keep_awake.setChecked(prefs["record_keep_awake"])
+        self.smooth.setChecked(prefs["smooth_motion"])
+        self.vsr.setChecked(prefs["super_resolution"])
+        self.external_live.setChecked(prefs["external_live"])
+        i = self.external.findData(prefs["external_player"])
+        self.external.setCurrentIndex(max(0, i))
+        self._show_external()
         self.to_tray.setChecked(prefs["close_to_tray"])
         self.folder_label.setText(record_folder(prefs))
         self._loading = False
+
+    def _external_changed(self):
+        if self._loading:
+            return
+        key = self.external.currentData()
+        self._set("external_player", key)
+        if key and key != externals.CUSTOM:
+            self._set("external_player_path", externals.find(key) or "")
+        elif key == externals.CUSTOM and not self.prefs.get("external_player_path"):
+            self._choose_player()
+        self._show_external()
+
+    def _choose_player(self):
+        path, _ = QFileDialog.getOpenFileName(self, "Choose the player program", os.environ.get("ProgramFiles", ""),
+                                              "Programs (*.exe);;All files (*)" if os.name == "nt" else "All files (*)")
+        if path:
+            self._set("external_player", externals.CUSTOM)
+            self._set("external_player_path", os.path.normpath(path))
+            self._loading = True
+            self.external.setCurrentIndex(self.external.findData(externals.CUSTOM))
+            self._loading = False
+        self._show_external()
+
+    def _show_external(self):
+        key = self.prefs.get("external_player") or ""
+        self.external_row.setVisible(bool(key))
+        self.external_live.setVisible(bool(key))
+        self.external_path.setText(self.prefs.get("external_player_path") or "No program chosen yet")
 
     def _choose_folder(self):
         folder = QFileDialog.getExistingDirectory(self, "Save recordings in", record_folder(self.prefs))

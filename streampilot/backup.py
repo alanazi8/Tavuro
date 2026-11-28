@@ -41,7 +41,7 @@ class WrongPassword(BackupError):
 
 def keep_setting(key):
     """Whether a settings key travels in a backup."""
-    if key == "prefs/record_folder":  # a folder on this computer
+    if key in ("prefs/record_folder", "prefs/external_player_path"):  # places on this computer
         return False
     top = key.split("/")[0]
     return not any(top == k or top.startswith(k) for k in LOCAL_SETTINGS)
