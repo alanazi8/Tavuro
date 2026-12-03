@@ -4,7 +4,7 @@ StreamPilot runs on **Windows 10 and 11, 64-bit**: download the ready-made app, 
 
 ## Download the app
 
-The [Releases](../../releases) page has three downloads. None needs administrator rights.
+The [Releases](../../releases) page has three Windows downloads (none needs administrator rights), a Mac zip (see [macOS](#macos)), and a short `HOW TO INSTALL.txt` that says which to pick. Each zip has a `START HERE.txt` with the steps.
 
 **Installer (recommended): `StreamPilot-<version>-setup.exe`**
 

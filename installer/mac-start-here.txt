@@ -56,12 +56,25 @@ Keep the Terminal window open while you watch: closing it closes StreamPilot.
   - Press F1 (or the ? button) for the keyboard shortcuts.
 
 
+Worth knowing
+-------------
+  - Right-click almost anything for more: Record a programme, Download a movie or episode,
+    Add to favorites. The Recordings button at the top lists recordings and downloads; the files
+    go to Movies/StreamPilot Recordings.
+  - A recording only happens while StreamPilot is running, so leave it (and its Terminal window)
+    open. With Settings > Recording > "Closing the window keeps StreamPilot running", closing the
+    window leaves an icon in the menu bar at the top of the screen instead.
+  - Settings (the gear, top right) has themes, text size, picture quality, smooth motion, a
+    parental PIN, and Backup to move everything to another computer.
+
+
 Some 4K titles open in a separate window
 ----------------------------------------
 Titles in Dolby Vision (some 4K series and films) open fullscreen in the mpv player's own
 window, which shows their colours correctly. There:
   Space          pause / play
-  Left / Right   back / forward
+  Left / Right   back / forward (by the time set in Settings > Player, 10 seconds at first)
+  Up / Down      volume
   F              leave or enter fullscreen
   Q              close it and go back to StreamPilot (your place is saved; press Resume)
 Everything else plays inside StreamPilot.

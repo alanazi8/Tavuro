@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.17.0: recording, downloads, a Mac version, and a better picture
+
+- **Recording.** Right-click a programme in the TV guide, a channel's schedule or search › **Record**: it starts a minute early and runs three minutes past the end. Record what's on now from the video's menu or the **Record** button next to LIVE, or a channel without a guide for 30 minutes to 3 hours or a time you choose. A programme still in the archive can be **downloaded from the archive**. The **Recordings** button lists everything, to play (with resume), stop or delete. The computer is kept awake while recordings wait or run.
+- **Downloads.** Right-click a movie or episode › **Download**, a whole season, or every episode of a series. One at a time, continuing where it stopped if the connection drops; a stopped download can be resumed.
+- **System tray.** Settings › Recording can keep StreamPilot running in the tray when its window closes. Quitting with recordings waiting asks first.
+- **Backup and restore.** Settings › Backup saves your playlists, logins (encrypted with a password you choose), favorites, folders, category settings, resume points, reminders and settings in one file, to restore on this or another computer.
+- **Settings › Video.** HDR on HDR screens, **Smooth motion** (no judder on 24 fps films), **Picture quality: High** (sharper scaling, less banding), **NVIDIA RTX Video Super Resolution**, and playing movies, episodes or live TV in **MPC-HC, MPC-BE, VLC** or another player.
+- **Player.** Playback speed (0.5×–2×, or [ and ]), picture shape (fit, fill, stretch, 16:9, 4:3), loading a subtitle file (.srt and others), a click pauses outside fullscreen too. In fullscreen, ↑ ↓ change the volume in movies and episodes, Shift+← → jump a minute, and the skip length is a setting (3–30 seconds); the banner shows how far your skips have moved, like `[+1:20]`.
+- **Search.** Each row has its own sort (year, date added, name, rating, IMDb, time, channel) and an arrow that hides it. The IMDb badge in a movie's details opens its IMDb page.
+- **Mac.** StreamPilot now runs on macOS from the same code (Windows, Mac and Linux): unzip and run `run-macos.sh`. Dolby Vision titles play in mpv's own window with the right colours and the same keys.
+- **Easier on the eyes.** Buttons and boxes have visible edges, text on the accent colour is readable with every accent, selection looks the same in every list, the provider's tiny tags (ᵁᴴᴰ ³⁸⁴⁰ᵖ) show as badges, the sort buttons sit above their lists, and the category list lines up. Panel dividers drag smoothly. Password boxes have an eye to show what's typed.
+
 ## 1.16.3: an installer, a portable copy, and two more security fixes
 
 - **Installer**: `StreamPilot-<version>-setup.exe` installs for your Windows account only (no administrator prompt) into `%LOCALAPPDATA%\Programs\StreamPilot`, with a Start-menu entry, an optional desktop shortcut and an uninstaller. Updating keeps your playlists and settings.

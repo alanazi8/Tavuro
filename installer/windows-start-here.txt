@@ -1,0 +1,59 @@
+StreamPilot for Windows: how to start it
+=========================================
+
+StreamPilot is an IPTV player: it plays the channels, TV guide, catch-up, movies and series
+from your own provider (an Xtream Codes account or an M3U playlist). It comes with no channels
+of its own.
+
+You need: Windows 10 or 11 (64-bit) and an internet connection. No installing, no admin rights.
+
+
+1. Start it
+-----------
+  a. Keep everything in this StreamPilot folder together: StreamPilot.exe needs the _internal
+     folder next to it. Put the folder somewhere you'll keep it (for example Documents).
+  b. Double-click StreamPilot.exe.
+  c. The first time, Windows may say "Windows protected your PC". That's because the app isn't
+     signed by a paid certificate. Click "More info", then "Run anyway". It only asks once.
+
+
+2. Add your provider
+--------------------
+  - Click "Add Xtream Codes account" and type the server address, username and password your
+    provider gave you, or "Add M3U playlist" and paste the playlist's web address (or pick a file).
+  - The channels, TV guide, movies and series then load. A big playlist takes a minute the
+    first time; after that it opens straight away.
+
+
+3. Watch
+--------
+  - Pick a category on the left, then a channel, movie or series. Enter (or double-click) plays it,
+    Enter again (or F) goes fullscreen.
+  - TV Guide at the top shows every channel on a timeline.
+  - Right-click almost anything for more: Record, Download, Add to favorites, and so on.
+  - Press F1 (or the ? button, top right) for all the keyboard shortcuts.
+
+
+Worth knowing
+-------------
+  - Recording and downloads: right-click a programme › Record, or a movie or episode › Download.
+    The Recordings button at the top lists them. StreamPilot has to be open for a recording to
+    happen (minimized is fine). Files go to Videos\StreamPilot Recordings.
+  - Settings (the gear, top right): themes, text size, picture quality, smooth motion, NVIDIA
+    RTX Super Resolution, playing in another player (MPC-HC, VLC), parental PIN, and Backup to
+    move everything to another computer.
+  - Your logins are saved encrypted for your Windows account.
+
+
+Updating
+--------
+Close StreamPilot, then replace this folder with the new one. Your playlists and settings are
+kept (they're stored in your Windows account, not in this folder; the portable copy keeps them
+in its own "data" folder, so copy that across).
+
+
+Removing it
+-----------
+Delete this folder. To remove your playlists and settings too, delete the folder
+  %APPDATA%\StreamPilot
+(paste that into the File Explorer address bar and press Enter).

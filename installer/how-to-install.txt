@@ -1,0 +1,44 @@
+StreamPilot {version}: which file do I download?
+=============================================
+
+StreamPilot is a free IPTV player for your own provider's channels, TV guide, catch-up, movies
+and series (an Xtream Codes account or an M3U playlist). It comes with no channels of its own.
+
+
+WINDOWS 10 / 11 (64-bit)
+------------------------
+Pick ONE of these three. They're the same app; none needs administrator rights.
+
+  StreamPilot-{version}-setup.exe                 <- easiest, recommended
+      Double-click it and follow the steps. It adds StreamPilot to the Start menu (and the
+      desktop if you tick it). To update later, run a newer setup: your playlists are kept.
+      To remove it: Windows Settings > Apps > StreamPilot.
+
+  StreamPilot-{version}-windows-x64.zip
+      The app without an installer. Unzip it, open the StreamPilot folder, double-click
+      StreamPilot.exe. "START HERE.txt" inside has the steps.
+
+  StreamPilot-{version}-portable-windows-x64.zip
+      For a USB stick or a computer you don't want to change: it keeps its playlists and
+      settings in its own folder instead of your Windows account. (Recordings and downloads go
+      to Videos unless you pick another folder in Settings > Recording.)
+      Unzip and run StreamPilot.exe. "START HERE.txt" inside has the steps.
+
+The first time, Windows may say "Windows protected your PC" (the app isn't signed with a paid
+certificate). Click "More info", then "Run anyway". It only asks once.
+
+
+MAC (macOS 14 or later, Apple Silicon or Intel)
+-----------------------------------------------
+  StreamPilot-{version}-macos.zip
+      Unzip it and open "START HERE.txt" inside: about 10 minutes the first time (it installs
+      the free Homebrew tool, Python and the mpv video player), a few seconds after that.
+
+
+AFTER INSTALLING
+----------------
+  1. Click "Add Xtream Codes account" (server, username, password from your provider) or
+     "Add M3U playlist" (a web address or a file).
+  2. Wait a minute while the channels and TV guide load the first time.
+  3. Pick a category, then a channel or movie. Enter plays, F goes fullscreen, F1 shows all
+     the shortcuts. Right-click anything for more (Record, Download, Favorites...).
