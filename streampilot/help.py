@@ -147,10 +147,22 @@ class HelpDialog(QDialog):
         foot.addWidget(QLabel(f"{APP_NAME} {APP_VERSION}  ·  Free software (GNU GPL v3 or later), no warranty: see "
                               "LICENSE next to the app  ·  A player only: it comes with no channels",
                               objectName="Dim", wordWrap=True), 1)
+        logs = QPushButton("Open logs folder", clicked=self._open_logs)
+        logs.setToolTip("streampilot.log, and freeze.log or crash.log if StreamPilot ever froze or crashed. "
+                        "Logins and stream addresses are left out.")
+        foot.addWidget(logs)
         close = QPushButton("Close", clicked=self.accept)
         close.setDefault(True)
         foot.addWidget(close)
         layout.addLayout(foot)
+
+    @staticmethod
+    def _open_logs():
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QDesktopServices
+        from . import diagnostics
+        if diagnostics.folder():
+            QDesktopServices.openUrl(QUrl.fromLocalFile(diagnostics.folder()))
 
     def _apply_filter(self, text):
         words = text.casefold().split()

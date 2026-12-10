@@ -30,7 +30,8 @@ def main():
         fmt.setProfile(QSurfaceFormat.CoreProfile)
         QSurfaceFormat.setDefaultFormat(fmt)
 
-    from streampilot import APP_NAME
+    from streampilot import APP_NAME, APP_VERSION, diagnostics, system
+    diagnostics.setup(system.data_dir(), APP_VERSION)  # logs, freeze and crash reports (Help › Open logs folder)
     from streampilot.ui import MainWindow
 
     app = QApplication(sys.argv)

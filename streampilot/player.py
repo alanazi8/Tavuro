@@ -19,6 +19,7 @@ from PySide6.QtGui import QCursor, QGuiApplication, QImage
 from PySide6.QtNetwork import QLocalSocket
 from PySide6.QtWidgets import QWidget
 
+from . import diagnostics
 from .banner import VOLUME_MAX
 from .system import MACOS, MPV_FONT, MPV_GPU_API, MPV_VO, WINDOWS
 
@@ -400,10 +401,10 @@ class VideoView(_Surface):
             options.update(log_file=os.environ["STREAMPILOT_MPV_LOG"], msg_level="all=v")
         if MACOS:
             options.pop("gpu_api", None)
-            self._mpv = mpv.MPV(**dict(options, vo="libmpv"))
+            self._mpv = mpv.MPV(log_handler=diagnostics.mpv_log, loglevel="v", **dict(options, vo="libmpv"))
             self._frame.connect(self.update)
         else:
-            self._mpv = mpv.MPV(wid=str(int(self.winId())), **options)
+            self._mpv = mpv.MPV(wid=str(int(self.winId())), log_handler=diagnostics.mpv_log, loglevel="v", **options)
         self._register(self._mpv)
 
     def _register(self, player):
@@ -438,10 +439,12 @@ class VideoView(_Surface):
             self._extra_subs = []  # another title: its own subtitles only
         if self._vsr:  # the upscaler is set again once the new stream's size is known
             try:
-                self._mpv.command("vf", "clr", "")
+                self._mpv.command_async("vf", "clr", "")  # not waited for: the window never stalls on it
             except Exception:  # noqa: BLE001
                 pass
             self._vsr = None
+        diagnostics.log.info("Play %s%s", "live" if live else "file" if local else "on demand",
+                             f" from {start:.0f} s" if start else "")
         self._url, self._user_agent, self._live = url, user_agent, live
         self._last_pos = float(start or 0)
         self._window, self._reopen, self._retries = window, reopen, retries
@@ -586,6 +589,8 @@ class VideoView(_Surface):
         """Settings › Video, applied to what's playing as well."""
         self.hdr_output, self.smooth_motion = hdr_output, smooth_motion
         self.picture_quality, self.super_resolution = picture_quality, super_resolution
+        diagnostics.log.info("Video settings: HDR %s, smooth motion %s, quality %s, super resolution %s",
+                             hdr_output, smooth_motion, picture_quality, super_resolution)
         for key in ("target-colorspace-hint", *SMOOTH_MOTION, *HIGH_QUALITY):  # mpv's own, to put back
             if key not in self._mpv_defaults:
                 try:
@@ -622,12 +627,13 @@ class VideoView(_Surface):
                     factor = round(min(4.0, screen_h / height), 2)
         if factor == self._vsr:
             return
-        try:
+        try:  # async: rebuilding mpv's video pipeline must never keep the window waiting
             if factor:
-                self._mpv.command("vf", "set", f"d3d11vpp=scale={factor}:scaling-mode=nvidia")
+                self._mpv.command_async("vf", "set", f"d3d11vpp=scale={factor}:scaling-mode=nvidia")
             else:
-                self._mpv.command("vf", "clr", "")
+                self._mpv.command_async("vf", "clr", "")
             self._vsr = factor
+            diagnostics.log.info("RTX Super Resolution %s", f"x{factor}" if factor else "off")
         except Exception:  # noqa: BLE001 - an older driver or another graphics card: play without it
             self._vsr = None
 
@@ -1030,5 +1036,8 @@ class VideoView(_Surface):
 
     def _set_info(self, info):
         if info != self._info:
+            if info.get("h") and (info.get("h"), info.get("w")) != (self._info.get("h"), self._info.get("w")):
+                diagnostics.log.info("Stream %sx%s %.3g fps, %s channels, decoding %s", info.get("w"), info["h"],
+                                     info.get("fps") or 0, info.get("channels") or "?", self.decoder_text())
             self._info = info
             self.streamInfo.emit(dict(info))

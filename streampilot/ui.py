@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (
     QStyledItemDelegate, QStyleFactory, QSystemTrayIcon, QVBoxLayout, QWidget,
 )
 
-from . import APP_NAME, backup, banner, db, externals, icons, sources, system, vault
+from . import APP_NAME, APP_VERSION, backup, banner, db, diagnostics, externals, icons, sources, system, vault
 from .banner import AUDIO, EXIT, MUTE, NEXT, PAUSE, SUBS, VOLUME, Banner, badges_for, duration_text
 from .common import (ROW_ROLE, THEME, RowModel, date_text, draw_tags, name_and_tags, tags_width, day_bounds, day_name, day_offset, field, hhmm, local_dt,
                      when_text)
@@ -1342,6 +1342,10 @@ class MainWindow(QMainWindow):
         if hasattr(app, "commitDataRequest"):  # Windows shutting down or signing out: no questions then
             app.commitDataRequest.connect(lambda *_: setattr(self, "_session_ending", True))
         self._recover_recordings()
+        # The freeze recorder: this timer is the window's heartbeat; if it stops, freeze.log says where it was stuck.
+        self.watchdog = diagnostics.start_watchdog(APP_VERSION, self._freeze_context)
+        self.heartbeat = QTimer(self, interval=500, timeout=self.watchdog.beat)
+        self.heartbeat.start()
         self.record_timer = QTimer(self, interval=RECORD_CHECK_MS, timeout=self._tick_recordings)
         self.record_timer.start()
         QTimer.singleShot(0, self._tick_recordings)
@@ -2677,6 +2681,7 @@ class MainWindow(QMainWindow):
             self.previous = (self.playing, self.play_list, self.play_index, self.play_source)
         sid = self.source_id if sid is None else sid
         source = self.lib.source(sid)
+        diagnostics.log.info("Open channel: %s", row["name"])
         chosen = self._external(live=True)
         if chosen and self._play_external(chosen, sources.stream_address(source, row["url"]), row["name"],
                                           source["user_agent"] if source else ""):
@@ -3276,6 +3281,15 @@ class MainWindow(QMainWindow):
         menu.exec(self.schedule.viewport().mapToGlobal(pos))
 
     # Recording: live programmes as they air, and downloads from the archive
+    def _freeze_context(self):
+        """For freeze.log (read from another thread while the window is stuck): what was on, and the settings."""
+        p = self.playing or {}
+        return {"Playing": f"{p.get('kind', 'nothing')}: {p.get('title') or p.get('name') or ''}",
+                "Stream": self.video.stream_info, "Fullscreen": self.fullscreen,
+                "Video settings": {k: self.prefs.get(k) for k in ("hdr_output", "smooth_motion", "picture_quality",
+                                                                  "super_resolution", "decoder", "external_player")},
+                "Recordings running": len(self.recorders)}
+
     def _recover_recordings(self):
         """At start: a recording that was running when StreamPilot closed keeps what it saved."""
         for r in self.lib.recordings():
@@ -4058,6 +4072,7 @@ class MainWindow(QMainWindow):
         key = f"{entry['kind']}:{entry['xid']}"
         start = 0.0 if start_over else self.lib.resume_position(sid, key)
         source = self.lib.source(sid)
+        diagnostics.log.info("Open %s: %s", entry["kind"], field(entry, "title") or field(entry, "name") or "")
         chosen = self._external()
         if chosen and self._play_external(chosen, sources.stream_address(source, entry["url"]),
                                           field(entry, "title") or field(entry, "name") or "",
@@ -4925,6 +4940,9 @@ class MainWindow(QMainWindow):
                 event.ignore()
                 return
         self.closing = True
+        self.heartbeat.stop()
+        self.watchdog.stop()
+        diagnostics.log.info("StreamPilot closed")
         for rec_id, rec in self.recorders.items():  # what's been saved is kept
             rec.stop()
         for rec_id, rec in self.recorders.items():
