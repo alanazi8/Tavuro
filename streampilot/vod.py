@@ -817,14 +817,16 @@ class Transport(QWidget):
         self.full_button.clicked.connect(lambda: self.fullscreenRequested.emit())
         outer.addWidget(self.full_button, 0, Qt.AlignVCenter)
         self._badges = []
+        self._record_text = GAP + "Record"
         self._track_texts = (self.audio_button.text(), self.subs_button.text())
         # With everything showing, the bar needs ~780 px, which kept the player column (and so the panel dividers)
         # from moving freely on narrower windows. It gives way instead: see _fit_width.
         self.setMinimumWidth(THEME.px(300))
 
     # Narrow player column: first the badges go (the fullscreen banner has them), then the track buttons shorten,
-    # then they go (A / S and the fullscreen banner still switch tracks). Everything comes back when there's room.
-    FIT_LEVELS = 4
+    # then they go (A / S and the fullscreen banner still switch tracks), then Record keeps only its icon.
+    # Everything comes back when there's room.
+    FIT_LEVELS = 5
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -853,6 +855,7 @@ class Transport(QWidget):
         self.subs_button.setText(subs if level < 2 else "Subs  ▾")
         for b in (self.audio_button, self.subs_button):
             b.setVisible(level < 3)
+        self.record_button.setText(self._record_text if level < 4 else "")
 
     def apply_theme(self):
         for widget in (self.pause_button, self.next_button, self.full_button, self.volume):
@@ -878,7 +881,9 @@ class Transport(QWidget):
     def set_recording(self, recording, catchup=False):
         """The Record button's look: red "Recording" while this channel records."""
         self.record_button.setIcon(icons.icon("record", RECORD_RED, selected_color=None))
-        self.record_button.setText(GAP + ("Recording" if recording else "Save" if catchup else "Record"))
+        self._record_text = GAP + ("Recording" if recording else "Save" if catchup else "Record")
+        self.record_button.setText(self._record_text)
+        self._fit_width()
         self.record_button.setStyleSheet(f"color: {RECORD_RED.name()};" if recording else "")
         self.record_button.setToolTip("Recording this channel: click to stop" if recording else
                                       "Save this programme to your recordings" if catchup else

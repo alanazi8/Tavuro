@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (
     QStyledItemDelegate, QStyleFactory, QSystemTrayIcon, QVBoxLayout, QWidget,
 )
 
-from . import APP_NAME, APP_VERSION, backup, banner, db, diagnostics, externals, icons, sources, system, vault
+from . import APP_NAME, APP_VERSION, backup, banner, db, diagnostics, externals, fonts, icons, sources, system, vault
 from .banner import AUDIO, EXIT, MUTE, NEXT, PAUSE, SUBS, VOLUME, Banner, badges_for, duration_text
 from .common import (ROW_ROLE, THEME, RowModel, SectionLabel, css_family, date_text, draw_tags, name_and_tags, tags_width, day_bounds, day_name, day_offset, field, hhmm, local_dt,
                      minutes_left, paint_logo, paint_playing, paint_progress, row_look, when_text)
@@ -768,19 +768,14 @@ def idle_card(width, height):
     image.fill(Qt.transparent)
     p = QPainter(image)
     p.setRenderHint(QPainter.Antialiasing)
-    font = QFont()
-    font.setFamilies(system.DISPLAY_FONTS)
+    font = fonts.make("display", QFont.DemiBold)
     font.setPixelSize(int(24 * scale))
-    font.setWeight(QFont.DemiBold)
     p.setFont(font)
     p.setPen(QColor(236, 234, 229))
     p.drawText(QRect(0, 0, image.width(), int(40 * scale)), Qt.AlignCenter, "Nothing playing")
     hints = (("Enter", "play the channel"), ("Enter", "again for fullscreen"), ("Ctrl G", "TV guide"))
-    key_font, text_font = QFont(), QFont()
-    key_font.setFamilies(system.NUMBER_FONTS)
+    key_font, text_font = fonts.make("num", QFont.DemiBold), fonts.make("ui")
     key_font.setPixelSize(int(13 * scale))
-    key_font.setWeight(QFont.DemiBold)
-    text_font.setFamilies(system.UI_FONTS)
     text_font.setPixelSize(int(14 * scale))
     kfm, tfm = QFontMetrics(key_font), QFontMetrics(text_font)
     gap, pad = int(22 * scale), int(9 * scale)
@@ -1874,8 +1869,9 @@ class MainWindow(QMainWindow):
         page.setContentsMargins(0, 8, 0, 0)
         header = QHBoxLayout()
         header.setContentsMargins(8, 0, 8, 0)
-        back = QPushButton("‹  Back", clicked=self._close_series)
+        back = self.series_back = QPushButton("Back", clicked=self._close_series, objectName="Ghost")
         back.setFocusPolicy(Qt.NoFocus)
+        back.setToolTip("Back to the series  (Esc)")
         header.addWidget(back)
         self.series_title = QLabel(objectName="Title", textFormat=Qt.PlainText)
         header.addWidget(self.series_title, 1)
@@ -5239,6 +5235,7 @@ class MainWindow(QMainWindow):
             button.setIcon(icons.icon(name, selected_color=None))
             button.setIconSize(icons.icon_size(17 if button.objectName() == "IconButton" else 16))
         self.search_icon.setIcon(icons.icon("search", THEME.dim, selected_color=None))
+        self.series_back.setIcon(icons.icon("chevron_left", THEME.dim, selected_color=None))
         self.search_clear.setIcon(icons.icon("close", THEME.dim, selected_color=None))
         self.search_clear.setIconSize(QSize(THEME.px(14), THEME.px(14)))
         self.search_clear.setFixedSize(THEME.px(30), THEME.px(30))

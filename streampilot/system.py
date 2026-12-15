@@ -34,11 +34,6 @@ MPV_GPU_API = "d3d11" if WINDOWS else "auto"
 MPV_VO = "gpu-next" if WINDOWS or MACOS else "gpu-next,gpu,xv,x11"
 
 
-def css_fonts():
-    """UI_FONTS for a style sheet's font-family."""
-    return ", ".join(f"'{name}'" for name in UI_FONTS) + ", sans-serif"
-
-
 PORTABLE_MARKER = "portable.txt"
 
 

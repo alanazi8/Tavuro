@@ -131,7 +131,9 @@ Movies, episodes and catch-up in fullscreen: ← → seek 10 s (3–30 s in Sett
 
 ## Look and feel
 
-The app uses its own set of line icons, drawn in the theme's colors, so it looks the same on every PC and stays sharp at any text size. Refresh, Settings and Help are the icon buttons at the right of the top bar; hover one to see its shortcut, and a thin bar shows there while playlists and guides load. Empty lists say how to fill them (for example "No favorite channels yet: press Ctrl+D"), movies and series without a poster get a drawn placeholder, and while nothing plays the player shows a short how-to.
+StreamPilot looks like a TV box rather than a dashboard: warm dark neutrals so logos, posters and the picture bring the colour, an amber accent (the studio's cue light) for what's on, playing or picked, and red only for LIVE and recording. The row the keyboard is on is lit like a TV's highlight, so it's easy to follow from across the room. Times, channel numbers and the small labels use Bahnschrift, Windows' DIN face, like a TV guide. Every channel logo sits on a dark plate, so white logos show in every theme. The theme (Dark, Midnight, Slate, Light), the accent and the text size are in Settings › Appearance.
+
+The app draws its own line icons in the theme's colors, so it looks the same on every PC and stays sharp at any text size. Empty lists say how to fill them, movies and series without a poster get a drawn placeholder, and while nothing plays the player shows the keys that start something. With nothing playing in Movies or Series, the details of the selected title take the whole right-hand column. [docs/DESIGN.md](docs/DESIGN.md) explains the system behind the look.
 
 ## What's new
 

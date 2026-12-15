@@ -9,9 +9,9 @@ from PySide6.QtCore import QAbstractListModel, QModelIndex, QPointF, QRectF, QSi
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QImage, QPainter, QPen
 from PySide6.QtWidgets import QLabel, QStyle
 
+from . import fonts
 from .banner import clock_text
 from .db import data_dir
-from .system import DISPLAY_FONTS, NUMBER_FONTS, UI_FONTS, css_fonts
 
 ROW_ROLE = Qt.UserRole + 1
 
@@ -120,11 +120,8 @@ def mix(a, b, amount):
 TEXT_CONTRAST, CONTROL_CONTRAST = 4.5, 3.0
 
 
-FAMILIES = {"ui": UI_FONTS, "display": DISPLAY_FONTS, "num": NUMBER_FONTS}
-
-
 def css_family(kind):
-    return ", ".join(f"'{name}'" for name in FAMILIES[kind]) + ", sans-serif"
+    return ", ".join(f"'{name}'" for name in fonts.FAMILIES[kind]) + ", sans-serif"
 
 
 class Theme:
@@ -189,10 +186,8 @@ class Theme:
 
     def font(self, points, weight=QFont.Normal, kind="ui"):
         """kind: "ui" for reading, "display" for big titles, "num" for times, numbers and labels."""
-        f = QFont()
-        f.setFamilies(FAMILIES[kind])
+        f = fonts.make(kind, weight)
         f.setPointSizeF(points * self.scale)
-        f.setWeight(weight)
         if kind == "display" and points >= 13:
             f.setLetterSpacing(QFont.PercentageSpacing, 98.5)  # big type sits a little tighter
         return f
@@ -213,9 +208,9 @@ class Theme:
         px = self.px
         on_accent = c["on_accent"]
         box, check = px(17), check_image(on_accent)
-        ui, display, num = css_family("ui"), css_family("display"), css_family("num")
+        font = fonts.css
         return f"""
-QWidget {{ background: {c['bg']}; color: {c['text']}; font-family: {ui}; font-size: {pt(10)}; }}
+QWidget {{ background: {c['bg']}; color: {c['text']}; {font('ui', 400)} font-size: {pt(10)}; }}
 QToolTip {{ background: {c['input']}; color: {c['text']}; border: 1px solid {c['control']}; padding: 6px 9px; }}
 
 /* Lists. The painted lists (categories, channels, posters, the guide) draw their own rows; these rules are for the
@@ -242,12 +237,12 @@ QComboBox QAbstractItemView {{ background: {c['input']}; border: 1px solid {c['c
 
 /* Buttons: one primary (the spotlight colours: "Play", "Add"), tonal for the rest, ghost in bars. */
 QPushButton {{ background: {c['raise_']}; border: 1px solid {c['border']}; border-radius: {px(10)}px;
-    padding: {px(7)}px {px(16)}px; font-weight: 600; }}
+    padding: {px(7)}px {px(16)}px; {font('ui', 600)} }}
 QPushButton:hover {{ background: {c['selected']}; border-color: {c['hover_outline']}; }}
 QPushButton:pressed {{ background: {c['hover2']}; }}
 QPushButton:focus {{ border-color: {c['accent']}; }}
 QPushButton:disabled {{ color: {c['faint']}; background: transparent; border-color: {c['border']}; }}
-QPushButton#Primary {{ background: {c['spot']}; border: 1px solid {c['spot']}; color: {c['spot_ink']}; font-weight: 700;
+QPushButton#Primary {{ background: {c['spot']}; border: 1px solid {c['spot']}; color: {c['spot_ink']}; {font('ui', 700)}
     padding: {px(10)}px {px(22)}px; }}
 QPushButton#Primary:hover {{ background: {c['text'] if self.light else '#ffffff'}; border-color: {c['accent']}; }}
 QPushButton#Primary:pressed {{ background: {c['dim']}; }}
@@ -262,7 +257,7 @@ QPushButton#Ghost:checked {{ color: {c['text']}; }}
 
 /* The main tabs: words, with an accent bar under the one you're on. */
 QPushButton#Tab {{ background: transparent; border: none; border-bottom: 2px solid transparent; border-radius: 0;
-    color: {c['dim']}; font-family: {display}; font-size: {pt(11)}; font-weight: 600;
+    color: {c['dim']}; {font('display', 600)} font-size: {pt(11)};
     padding: {px(8)}px {px(2)}px {px(7)}px {px(2)}px; margin: 0 {px(11)}px; }}
 QPushButton#Tab:hover {{ color: {c['text']}; }}
 QPushButton#Tab:checked {{ color: {c['text']}; border-bottom-color: {c['accent']}; }}
@@ -280,14 +275,14 @@ QToolButton#ClearButton:hover {{ background: {c['hover2']}; }}
 /* The small bar above each list: its name, and how it's sorted. */
 QWidget#ListHeaderRow {{ background: {c['panel']}; }}
 QWidget#ListHeaderRow[content="true"] {{ background: {c['bg']}; }}
-QPushButton#ListHeader {{ background: transparent; border: 1px solid transparent; color: {c['dim']}; font-weight: 600;
+QPushButton#ListHeader {{ background: transparent; border: 1px solid transparent; color: {c['dim']}; {font('ui', 600)}
     font-size: {pt(9)}; padding: {px(5)}px {px(10)}px; text-align: left; border-radius: {px(8)}px; }}
 QPushButton#ListHeader:hover {{ background: {c['hover2']}; color: {c['text']}; }}
 
 QProgressBar#Busy {{ background: {c['hover2']}; border: none; border-radius: 2px; }}
 QProgressBar#Busy::chunk {{ background: {c['accent']}; border-radius: 2px; }}
 
-#Hero {{ font-family: {display}; font-size: {pt(26)}; font-weight: 700; }}
+#Hero {{ {font('display', 700)} font-size: {pt(26)}; }}
 #Lead {{ font-size: {pt(12)}; color: {c['dim']}; }}
 QListWidget#SettingsNav {{ background: {c['panel']}; border-radius: {px(14)}px; padding: {px(8)}px; }}
 QListWidget#SettingsNav::item {{ padding: {px(10)}px {px(12)}px; border-left: 3px solid transparent; }}
@@ -297,15 +292,15 @@ QListWidget#SettingsNav::item:selected {{ background: {c['hover2']}; color: {c['
 QFrame#Card {{ background: {c['panel']}; border: 1px solid {c['border']}; border-radius: {px(14)}px; }}
 QFrame#Card QLabel, QFrame#Card QWidget {{ background: transparent; }}
 QLabel#Key {{ background: {c['input']}; border: 1px solid {c['outline']}; border-bottom-width: 2px; border-radius: 6px;
-    padding: 1px 7px; font-family: {num}; font-size: {pt(9)}; font-weight: 600; }}
+    padding: 1px 7px; {font('num', 600)} font-size: {pt(9)}; }}
 
 /* Pills: the player's Audio and Subtitles, Record, Watch from start. */
 QPushButton#TrackPill {{ background: {c['raise_']}; border: 1px solid {c['border']}; border-radius: {px(17)}px;
-    padding: {px(7)}px {px(16)}px; font-weight: 600; }}
+    padding: {px(7)}px {px(16)}px; {font('ui', 600)} }}
 QPushButton#TrackPill:hover {{ background: {c['selected']}; border-color: {c['hover_outline']}; }}
 QPushButton#TrackPill:pressed {{ background: {c['spot']}; color: {c['spot_ink']}; border-color: {c['spot']}; }}
 QPushButton#TrackPill:disabled {{ background: transparent; border: 1px solid {c['border']}; color: {c['faint']};
-    font-weight: normal; }}
+    {font('ui', 400)} }}
 
 QCheckBox {{ spacing: {px(10)}px; background: transparent; }}
 QCheckBox::indicator {{ width: {box}px; height: {box}px; border: 2px solid {c['outline']}; border-radius: {px(6)}px;
@@ -338,27 +333,37 @@ QMenu::item:selected {{ background: {c['hover2']}; color: {c['text']}; }}
 QMenu::item:disabled {{ color: {c['faint']}; }}
 QMenu::separator {{ height: 1px; background: {c['border']}; margin: {px(5)}px {px(10)}px; }}
 QMenu::indicator {{ width: 14px; left: 9px; }}
+QTableView, QTreeView {{ background: {c['panel']}; border: 1px solid {c['border']}; border-radius: {px(12)}px;
+    gridline-color: {c['border']}; outline: 0; selection-background-color: {c['selected']};
+    selection-color: {c['text']}; }}
+QTableView::item, QTreeView::item {{ padding: {px(6)}px {px(8)}px; border: none; }}
+QTableView::item:hover, QTreeView::item:hover {{ background: {c['hover']}; }}
+QTableView::item:selected, QTreeView::item:selected {{ background: {c['selected']}; color: {c['text']}; }}
+QHeaderView {{ background: transparent; border: none; }}
+QHeaderView::section {{ background: {c['panel']}; color: {c['dim']}; border: none; border-bottom: 1px solid {c['border']};
+    padding: {px(8)}px {px(10)}px; {font('num', 600)} font-size: {pt(8.5)}; }}
+QTableCornerButton::section {{ background: {c['panel']}; border: none; }}
 QTabWidget::pane {{ border: 1px solid {c['border']}; border-radius: {px(10)}px; top: -1px; }}
 QTabBar::tab {{ background: transparent; color: {c['dim']}; padding: 7px 16px; border-bottom: 2px solid transparent; }}
 QTabBar::tab:selected {{ color: {c['text']}; border-bottom: 2px solid {c['accent']}; }}
-#Title {{ font-family: {display}; font-size: {pt(14)}; font-weight: 600; }}
+#Title {{ {font('display', 600)} font-size: {pt(14)}; }}
 QWidget#TopBar {{ background: {c['bg']}; border-bottom: 1px solid {c['border']}; }}
 QWidget#TopBar QLabel {{ background: transparent; }}
 #Detail QLabel {{ background: transparent; }}
-#DetailTitle {{ font-family: {display}; font-size: {pt(21)}; font-weight: 700; }}
-#InfoChannel {{ font-family: {display}; font-size: {pt(14)}; font-weight: 600; }}
-#NowHeadline {{ font-family: {display}; font-size: {pt(18)}; font-weight: 600; }}
-#DayLabel {{ font-family: {num}; font-size: {pt(10.5)}; font-weight: 600; }}
-#Brand {{ font-family: {display}; font-size: {pt(12.5)}; font-weight: 700; }}
-#ChannelTitle {{ font-family: {display}; font-size: {pt(17)}; font-weight: 600; }}
+#DetailTitle {{ {font('display', 700)} font-size: {pt(21)}; }}
+#InfoChannel {{ {font('display', 600)} font-size: {pt(14)}; }}
+#NowHeadline {{ {font('display', 600)} font-size: {pt(18)}; }}
+#DayLabel {{ {font('num', 600)} font-size: {pt(10.5)}; }}
+#Brand {{ {font('display', 700)} font-size: {pt(12.5)}; }}
+#ChannelTitle {{ {font('display', 600)} font-size: {pt(17)}; }}
 #NowTitle {{ font-size: {pt(10.5)}; color: {c['text']}; }}
 #Dim {{ color: {c['dim']}; }}
 #Faint {{ color: {c['faint']}; }}
-#Times {{ font-family: {num}; font-size: {pt(10)}; color: {c['dim']}; }}
+#Times {{ {font('num', 400)} font-size: {pt(10)}; color: {c['dim']}; }}
 #Badge {{ background: transparent; color: {c['dim']}; border: 1px solid {c['outline']};
-    border-radius: 5px; padding: 0px 5px; font-family: {num}; font-size: {pt(8)}; font-weight: 600; }}
-#LiveTag {{ background: #e5312f; color: #ffffff; border-radius: {px(5)}px; padding: 1px {px(7)}px; font-family: {num};
-    font-size: {pt(8.5)}; font-weight: 700; }}
+    border-radius: 5px; padding: 0px 5px; {font('num', 600)} font-size: {pt(8)}; }}
+#LiveTag {{ background: #e5312f; color: #ffffff; border-radius: {px(5)}px; padding: 1px {px(7)}px; {font('num', 700)}
+    font-size: {pt(8.5)}; }}
 """
 THEME = Theme()
 
@@ -482,13 +487,14 @@ class SectionLabel(QLabel):
         super().__init__(text, parent)
         self.color_key = color_key
         self.setTextFormat(Qt.PlainText)
+        self.setStyleSheet("background: transparent;")
 
     def sizeHint(self):
         fm = QFontMetrics(THEME.label_font())
         return QSize(fm.horizontalAdvance(self.text().upper()) + THEME.px(6), fm.height() + THEME.px(4))
 
     def minimumSizeHint(self):
-        return self.sizeHint()
+        return QSize(0, self.sizeHint().height())  # in a tight header it gives way before the buttons do
 
     def paintEvent(self, _event):
         p = QPainter(self)

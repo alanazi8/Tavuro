@@ -11,10 +11,10 @@ import time
 from PySide6.QtCore import QDateTime, QLocale, QObject, QPointF, QRect, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QImage, QLinearGradient, QPainter, QPainterPath, QPen, QPolygonF
 
-from .system import UI_FONTS
+from .system import DISPLAY_FONTS, NUMBER_FONTS, UI_FONTS
 
 BANNER_ID, CLOCK_ID = 1, 2
-ACCENT = QColor("#3d8bfd")  # replaced by the window when the theme changes
+ACCENT = QColor("#f2a93b")  # replaced by the window when the theme changes
 LIVE_RED = QColor("#e5312f")
 HIDE_AFTER_MS = 5000
 # "Hide instantly" (0): gone this soon after the mouse stops (not at once, which would flicker during tiny pauses),
@@ -81,11 +81,18 @@ def duration_text(seconds):
     return f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}"
 
 
-def _font(px, weight=QFont.Normal):
-    f = QFont()
-    f.setFamilies(UI_FONTS)
+def _font(px, weight=QFont.Normal, families=None):
+    from .fonts import make  # (fonts and common import from this module's neighbours; kept local)
+    f = make(families or UI_FONTS, weight)
     f.setPixelSize(max(9, int(px)))
-    f.setWeight(weight)
+    return f
+
+
+def _label_font(px):
+    """Small capitals in the DIN face: the channel line, NEXT, PAUSED."""
+    f = _font(px, QFont.DemiBold, NUMBER_FONTS)
+    f.setCapitalization(QFont.AllUppercase)
+    f.setLetterSpacing(QFont.AbsoluteSpacing, px * 0.13)
     return f
 
 
@@ -201,9 +208,19 @@ def snap_volume(value):
 
 def render_banner(data, osd_w, osd_h, info, logo):
     """Return (image, hit rects in image coordinates: {"seek"|"pause"|"next"|"mute"|"volume"|"audio"|"subs"|"exit":
-    QRect})."""
+    QRect}).
+
+    Live:    [logo]   9   ATLAS SPORTS 1   UHD  4K  50 FPS  5.1
+                      Tennis Masters Final
+                      6:45 PM ━━━━━━━━━━━━━━━━━━━━━━━──────────── 8:45 PM    54 min left
+                      (❚❚)  NEXT  8:45 PM  Golf Open: Round 3      (🔊)━━━●━━ 100%  [Audio] [Subtitles] [Exit]
+    Movies:  [poster] 2025   4K  24 FPS  5.1
+                      North of Nowhere
+                      40:10 ━━━━━━━━━━━━━━━━●──────────────────────────────── 1:45:00
+                      (❚❚) (▶|)                                    (🔊)━━━●━━ 100%  [Audio] [Subtitles] [Exit]
+    """
     s = max(0.5, osd_w / REF_WIDTH)
-    height = int(min(osd_h * 0.5, 250 * s))
+    height = int(min(osd_h * 0.56, 300 * s))
     img = QImage(osd_w, height, QImage.Format_ARGB32_Premultiplied)
     img.fill(Qt.transparent)
     p = QPainter(img)
@@ -212,302 +229,321 @@ def render_banner(data, osd_w, osd_h, info, logo):
     p.setRenderHint(QPainter.SmoothPixmapTransform)
     hits = {}
     hover = data.get("hover")
+    live = data["live"]
+    white, dim, faint = QColor("#ffffff"), QColor(255, 255, 255, 190), QColor(255, 255, 255, 135)
 
     grad = QLinearGradient(0, 0, 0, height)
-    grad.setColorAt(0.0, QColor(0, 0, 0, 0))
-    grad.setColorAt(0.35, QColor(0, 0, 0, 150))
-    grad.setColorAt(1.0, QColor(0, 0, 0, 225))
+    grad.setColorAt(0.0, QColor(8, 8, 10, 0))
+    grad.setColorAt(0.32, QColor(8, 8, 10, 150))
+    grad.setColorAt(1.0, QColor(8, 8, 10, 238))
     p.fillRect(img.rect(), grad)
 
-    pad = int(56 * s)
-    live = data["live"]
-    box = QRect(pad, int(40 * s), int(150 * s), int(150 * s)) if live else \
-        QRect(pad, int(22 * s), int(130 * s), int(195 * s))
-    box.moveBottom(height - int(30 * s))
-    if logo is not None and not logo.isNull():
-        scaled = logo.scaled(box.size(), Qt.KeepAspectRatio, Qt.SmoothTransformation)
-        p.drawPixmap(box.x() + (box.width() - scaled.width()) // 2,
-                     box.y() + (box.height() - scaled.height()) // 2, scaled)
-    else:
-        p.setPen(Qt.NoPen)
-        p.setBrush(QColor(255, 255, 255, 28))
-        p.drawRoundedRect(box, 10 * s, 10 * s)
-        p.setPen(QColor(255, 255, 255, 200))
-        p.setFont(_font(40 * s, QFont.Bold))
-        p.drawText(box, Qt.AlignCenter, _initials(data["name"]))
+    pad = int(64 * s)
+    bottom = height - int(36 * s)
+    controls_cy = bottom - 26 * s
+    progress_cy = controls_cy - 62 * s
+    title_rect = QRect(0, int(progress_cy - 26 * s - 58 * s), 0, int(58 * s))
+    label_rect = QRect(0, title_rect.top() - int(34 * s), 0, int(30 * s))
 
-    x = box.right() + int(36 * s)
+    # The logo on its plate (live), or the poster (movies, episodes, catch-up).
+    if live:
+        box = QRectF(pad, 0, 224 * s, 140 * s)
+    else:
+        box = QRectF(pad, 0, 140 * s, 210 * s)
+    box.moveBottom(bottom)
+    radius = 14 * s
+    clip = QPainterPath()
+    clip.addRoundedRect(box, radius, radius)
+    p.setPen(Qt.NoPen)
+    p.setBrush(QColor(22, 22, 25, 235))
+    p.drawRoundedRect(box, radius, radius)
+    if logo is not None and not logo.isNull():
+        p.save()
+        p.setClipPath(clip)
+        inner = box.adjusted(18 * s, 14 * s, -18 * s, -14 * s) if live else box
+        scaled = logo.scaled(inner.size().toSize(), Qt.KeepAspectRatio if live else Qt.KeepAspectRatioByExpanding,
+                             Qt.SmoothTransformation)
+        p.drawPixmap(int(inner.center().x() - scaled.width() / 2), int(inner.center().y() - scaled.height() / 2),
+                     scaled)
+        p.restore()
+    else:
+        p.setPen(QColor(255, 255, 255, 200))
+        p.setFont(_font(40 * s, QFont.Bold, NUMBER_FONTS))
+        p.drawText(box, Qt.AlignCenter, _initials(data["name"]))
+    p.setPen(QPen(QColor(255, 255, 255, 34), max(1.0, 1.2 * s)))
+    p.setBrush(Qt.NoBrush)
+    p.drawRoundedRect(box.adjusted(0.5, 0.5, -0.5, -0.5), radius, radius)
+
+    x = int(box.right() + 40 * s)
     right = osd_w - pad
     width = max(10, right - x)
-    white, dim = QColor("#ffffff"), QColor(255, 255, 255, 185)
-    row1_y = box.top() + int(78 * s)
-    row2_y = row1_y + int(42 * s)
-    title_rect = QRect(x, box.top() + int(6 * s), width, int(54 * s))
-    if not live:
-        title_rect.moveTop(box.top() + int(40 * s))
-        row1_y = title_rect.bottom() + int(6 * s)
-        row2_y = row1_y + int(46 * s)
+    for r in (title_rect, label_rect):
+        r.setLeft(x)
+        r.setRight(right)
 
-    small = _font(22 * s)
-    small_fm = QFontMetrics(small)
-    row_h = int(34 * s)
+    num = _font(23 * s, QFont.Normal, NUMBER_FONTS)
+    num_bold = _font(23 * s, QFont.DemiBold, NUMBER_FONTS)
+    num_fm = QFontMetrics(num)
+    body = _font(22 * s)
+    body_fm = QFontMetrics(body)
+    label = _label_font(18 * s)
+    label_fm = QFontMetrics(label)
 
-    # Buttons on the right: [Audio · Arabic] [Subtitles · Off] [⤡ Exit fullscreen]
-    pill_font = _font(19 * s, QFont.DemiBold)
-    pill_fm = QFontMetrics(pill_font)
-    pill_h, pill_gap, pill_pad = int(38 * s), int(12 * s), int(16 * s)
-    pills = []
-    if data.get("audio"):
-        pills.append((AUDIO, f"Audio  ·  {data['audio']}"))
-    if data.get("subs"):
-        pills.append((SUBS, f"Subtitles  ·  {data['subs']}"))
-    pills.append((EXIT, "Exit fullscreen"))
-    icon_w = int(30 * s)  # room for the exit pill's corner icon
-    pill_w = lambda text, key=None: pill_fm.horizontalAdvance(text) + 2 * pill_pad + (icon_w if key == EXIT else 0)
-    pills_w = sum(pill_w(t, k) + pill_gap for k, t in pills)
+    # The first line: the channel (or the year / episode), then the stream's badges, outlined.
+    lx = x
+    if data.get("paused"):
+        text = "Paused"
+        tw = label_fm.horizontalAdvance(text.upper()) + int(22 * s)
+        tag = QRectF(lx, label_rect.center().y() - 15 * s, tw, 30 * s)
+        p.setPen(Qt.NoPen)
+        p.setBrush(ACCENT)
+        p.drawRoundedRect(tag, 6 * s, 6 * s)
+        p.setFont(label)
+        p.setPen(QColor("#121212"))
+        p.drawText(tag, Qt.AlignCenter, text)
+        lx = int(tag.right() + 18 * s)
+    from .common import name_and_tags  # (common imports this module)
+    tags = ()
+    if live:
+        name, tags = name_and_tags(data["name"])  # the provider's tiny tags (ᵁᴴᴰ) join the badges
+        line = f"{data['number']}     {name}" if data.get("number") else name
+    else:
+        line = data.get("subtitle") or ""
+    badges = list(tags) + [b for b in badges_for(info) if b not in tags]
+    badge_font = _font(16 * s, QFont.DemiBold, NUMBER_FONTS)
+    badge_fm = QFontMetrics(badge_font)
+    badges_w = sum(badge_fm.horizontalAdvance(b) + int(22 * s) for b in badges)
+    p.setFont(label)
+    p.setPen(dim)
+    avail = max(0, right - lx - badges_w - int(24 * s))
+    line = label_fm.elidedText(line.upper(), Qt.ElideRight, avail)
+    p.drawText(QRect(lx, label_rect.top(), avail + 2, label_rect.height()), Qt.AlignLeft | Qt.AlignVCenter, line)
+    bx = lx + (label_fm.horizontalAdvance(line) + int(22 * s) if line else 0)
+    p.setFont(badge_font)
+    for b in badges:
+        bw = badge_fm.horizontalAdvance(b) + int(16 * s)
+        if bx + bw > right:
+            break
+        r = QRectF(bx, label_rect.center().y() - 13 * s, bw, 26 * s)
+        p.setPen(QPen(QColor(255, 255, 255, 110), max(1.0, 1.3 * s)))
+        p.setBrush(Qt.NoBrush)
+        p.drawRoundedRect(r.adjusted(0.5, 0.5, -0.5, -0.5), 5 * s, 5 * s)
+        p.setPen(dim)
+        p.drawText(r, Qt.AlignCenter, b)
+        bx += bw + int(6 * s)
 
-    # Volume, just left of the buttons: (speaker) ━━━━━━●━━━━ 120%
-    show_volume = data.get("volume") is not None
-    volume, muted = data.get("volume") or 0, bool(data.get("muted"))
-    speaker_w, track_w = int(42 * s), int(200 * s)
-    pct_font = _font(19 * s, QFont.DemiBold)
-    pct_w = QFontMetrics(pct_font).horizontalAdvance("Muted") + int(8 * s)
-    volume_w = speaker_w + int(8 * s) + track_w + int(14 * s) + pct_w + int(10 * s) if show_volume else 0
-    pills_w += volume_w  # everything on the buttons' row, right-aligned
-
-    def draw_volume(cy):
-        vx = right - pills_w + pill_gap
-        speaker = QRectF(vx, cy - speaker_w / 2, speaker_w, speaker_w)
-        if hover == MUTE:
-            p.setPen(Qt.NoPen)
-            p.setBrush(QColor(255, 255, 255, 50))
-            p.drawEllipse(speaker)
-        draw_speaker(p, speaker.adjusted(5 * s, 5 * s, -5 * s, -5 * s), volume, muted, white)
-        hits[MUTE] = speaker.toAlignedRect()
-        track = QRectF(speaker.right() + 8 * s, cy - 3 * s, track_w, 6 * s)
-        draw_volume_track(p, track, volume, muted, white, (11 if hover == VOLUME else 9) * s)
-        hits[VOLUME] = QRect(int(track.x()), int(cy - 18 * s), int(track.width()), int(36 * s))
-        p.setFont(pct_font)
-        p.setPen(dim if muted else volume_color(volume, white))
-        p.drawText(QRectF(track.right() + 14 * s, cy - 20 * s, pct_w, 40 * s), Qt.AlignLeft | Qt.AlignVCenter,
-                   "Muted" if muted else f"{volume}%")
-
-    def draw_pills(cy):
-        if show_volume:
-            draw_volume(cy)
-        px = right - pills_w + volume_w + pill_gap
-        p.setFont(pill_font)
-        for key, text in pills:
-            w = pill_w(text, key)
-            r = QRectF(px, cy - pill_h / 2, w, pill_h)
-            p.setPen(QColor(255, 255, 255, 120))
-            p.setBrush(QColor(255, 255, 255, 70 if hover == key else 22))
-            p.drawRoundedRect(r, pill_h / 2, pill_h / 2)
-            if key == EXIT:
-                icon = QRectF(r.x() + pill_pad * 0.6, r.y(), icon_w, r.height())
-                draw_fullscreen_icon(p, icon, True, white, k=0.26)
-                p.setPen(white)
-                p.drawText(r.adjusted(icon_w, 0, 0, 0), Qt.AlignCenter, text)
-            else:
-                p.setPen(white)
-                p.drawText(r, Qt.AlignCenter, text)
-            hits[key] = r.toAlignedRect()
-            px += w + pill_gap
-
-    title_font = _font(34 * s, QFont.DemiBold)
+    title_font = _font(46 * s, QFont.DemiBold, DISPLAY_FONTS)
     p.setFont(title_font)
     p.setPen(white)
-    title_w = width - (pills_w if live else 0)  # live: the pills sit beside the next-up row, not the title
-
-    def draw_round_button(bx, cy, key, draw_icon, enabled=True):
-        button = QRectF(bx, cy - 24 * s, 48 * s, 48 * s)
-        p.setOpacity(1.0 if enabled else 0.35)
-        p.setPen(QColor(255, 255, 255, 120))
-        p.setBrush(QColor(255, 255, 255, 70 if hover == key and enabled else 22))
-        p.drawEllipse(button)
-        draw_icon(button)
-        p.setOpacity(1.0)
-        if enabled:
-            hits[key] = button.toAlignedRect()
-        return int(button.right() + 20 * s)
-
-    def draw_pause_button(cy):
-        """The round play/pause button at the start of the second row (movies and live alike), followed by
-        the next-episode button for series."""
-        bx = draw_round_button(x, cy, PAUSE, lambda r: draw_play_pause(p, r, data.get("paused"), white))
-        if data.get("has_next") is not None:
-            bx = draw_round_button(bx - int(8 * s), cy, NEXT, lambda r: draw_next_icon(p, r, white),
-                                   bool(data["has_next"]))
-        return bx
-
     p.drawText(title_rect, Qt.AlignLeft | Qt.AlignVCenter,
-               QFontMetrics(title_font).elidedText(data["title"], Qt.ElideRight, max(10, title_w)))
+               QFontMetrics(title_font).elidedText(data["title"], Qt.ElideRight, width))
 
-    if data.get("paused"):  # ❚❚ PAUSED above the title, the bars drawn like the button's
-        label = QRect(x, title_rect.top() - int(36 * s), width, int(30 * s))
-        icon = 46 * s
-        draw_play_pause(p, QRectF(x - icon * 0.3, label.center().y() - icon / 2, icon, icon), False, white)
-        p.setFont(_font(20 * s, QFont.DemiBold))
-        p.setPen(white)
-        p.drawText(label.adjusted(int(icon * 0.62), 0, 0, 0), Qt.AlignLeft | Qt.AlignVCenter, "PAUSED")
-
-    badges = badges_for(info)
-    badge_font = _font(17 * s, QFont.DemiBold)
-    badge_fm = QFontMetrics(badge_font)
-    badge_pad, badge_gap = int(10 * s), int(10 * s)
-    badges_w = sum(badge_fm.horizontalAdvance(b) + 2 * badge_pad + badge_gap for b in badges)
-
-    def draw_badges(bx, cy, limit):
-        p.setFont(badge_font)
-        bh = int(30 * s)
-        for b in badges:
-            bw = badge_fm.horizontalAdvance(b) + 2 * badge_pad
-            if bx + bw > limit:
-                break
-            r = QRectF(bx, cy - bh / 2, bw, bh)
-            p.setPen(Qt.NoPen)
-            p.setBrush(QColor(255, 255, 255, 230))
-            p.drawRoundedRect(r, 5 * s, 5 * s)
-            p.setPen(QColor("#111318"))
-            p.drawText(r, Qt.AlignCenter, b)
-            bx += bw + badge_gap
-
-    cy = row1_y + row_h // 2
+    # The progress line: how far into the programme, or where you are in the film.
+    p.setFont(num)
     if live:
-        cx = x
-        p.setFont(small)
-        now = time.time()
         if data.get("now"):
             start, stop = data["now"]
-            text = time_range(start, stop)
-            p.setPen(dim)
-            p.drawText(QRect(cx, row1_y, width, row_h), Qt.AlignLeft | Qt.AlignVCenter, text)
-            cx += small_fm.horizontalAdvance(text) + int(22 * s)
-            bar = QRectF(cx, cy - 2.5 * s, 90 * s, 5 * s)
+            now = time.time()
+            a, b = clock_text(start), clock_text(stop)
+            left = f"{max(0, round((stop - now) / 60))} min left"
+            aw, bw, lw = num_fm.horizontalAdvance(a), num_fm.horizontalAdvance(b), num_fm.horizontalAdvance(left)
+            row = QRect(x, int(progress_cy - 18 * s), width, int(36 * s))
+            p.setPen(white)
+            p.drawText(row, Qt.AlignLeft | Qt.AlignVCenter, a)
+            bar = QRectF(x + aw + 18 * s, progress_cy - 3 * s, max(10, width - aw - bw - lw - 18 * s * 3 - 30 * s),
+                         6 * s)
             frac = min(1.0, max(0.0, (now - start) / max(1, stop - start)))
             p.setPen(Qt.NoPen)
-            p.setBrush(QColor(255, 255, 255, 70))
-            p.drawRoundedRect(bar, 2.5 * s, 2.5 * s)
-            p.setBrush(white)
-            p.drawRoundedRect(QRectF(bar.x(), bar.y(), bar.width() * frac, bar.height()), 2.5 * s, 2.5 * s)
-            cx = int(bar.right() + 18 * s)
-            left = f"{max(0, round((stop - now) / 60))} min"
-            p.setPen(dim)
-            p.setFont(small)
-            p.drawText(QRect(cx, row1_y, width, row_h), Qt.AlignLeft | Qt.AlignVCenter, left)
-            cx += small_fm.horizontalAdvance(left) + int(36 * s)
-        name_font = _font(25 * s, QFont.DemiBold)
-        name_fm = QFontMetrics(name_font)
-        label = f"{data['number']}   {data['name']}" if data.get("number") else data["name"]
-        avail = max(0, right - cx - badges_w - int(20 * s))
-        label = name_fm.elidedText(label, Qt.ElideRight, avail)
-        p.setFont(name_font)
-        p.setPen(white)
-        p.drawText(QRect(cx, row1_y, avail + 2, row_h), Qt.AlignLeft | Qt.AlignVCenter, label)
-        draw_badges(cx + name_fm.horizontalAdvance(label) + int(28 * s), cy, right)
-
-        nx = draw_pause_button(row2_y + row_h / 2)
-        p.setFont(small)
-        nxt = data.get("next")
-        next_right = right - pills_w - int(16 * s)
-        if nxt:
-            start, stop, title = nxt
-            text = time_range(start, stop)
-            p.setPen(dim)
-            p.drawText(QRect(nx, row2_y, width, row_h), Qt.AlignLeft | Qt.AlignVCenter, text)
-            tx = nx + small_fm.horizontalAdvance(text) + int(22 * s)
+            p.setBrush(QColor(255, 255, 255, 60))
+            p.drawRoundedRect(bar, 3 * s, 3 * s)
+            p.setBrush(ACCENT)
+            p.drawRoundedRect(QRectF(bar.x(), bar.y(), max(6 * s, bar.width() * frac), bar.height()), 3 * s, 3 * s)
             p.setPen(white)
-            p.drawText(QRect(tx, row2_y, max(0, next_right - tx), row_h), Qt.AlignLeft | Qt.AlignVCenter,
-                       small_fm.elidedText(title or "No information", Qt.ElideRight, max(0, next_right - tx)))
-        draw_pills(row2_y + row_h / 2)
+            p.drawText(QRect(int(bar.right() + 18 * s), row.y(), bw + 4, row.height()), Qt.AlignLeft | Qt.AlignVCenter,
+                       b)
+            p.setPen(faint)
+            p.drawText(QRect(right - lw, row.y(), lw, row.height()), Qt.AlignRight | Qt.AlignVCenter, left)
     else:
-        sub = data.get("subtitle") or ""
-        limit = right - pills_w - int(16 * s)
-        avail = max(0, limit - x - badges_w - int(24 * s))
-        sub = small_fm.elidedText(sub, Qt.ElideRight, avail)
-        p.setFont(small)
-        p.setPen(dim)
-        p.drawText(QRect(x, row1_y, avail + 2, row_h), Qt.AlignLeft | Qt.AlignVCenter, sub)
-        draw_badges(x + (small_fm.horizontalAdvance(sub) + int(24 * s) if sub else 0), cy, limit)
-        draw_pills(cy)
-
-        # Progress row: (play/pause) 0:12:34 ━━━━━●──────── 1:20:00 (total length, like the windowed player)
-        bx = draw_pause_button(row2_y + row_h / 2)
-
         pos, dur = data.get("position") or 0, data.get("duration") or 0
         elapsed = duration_text(pos)
         total = duration_text(dur) if dur else "--:--"
-        p.setFont(small)
-        ew = small_fm.horizontalAdvance("0:00:00") + int(16 * s)
+        ew = num_fm.horizontalAdvance("0:00:00") + int(14 * s)
+        row = QRect(x, int(progress_cy - 18 * s), width, int(36 * s))
+        p.setFont(num_bold)
         p.setPen(white)
-        p.drawText(QRect(bx, row2_y, ew, row_h), Qt.AlignLeft | Qt.AlignVCenter, elapsed)
-        p.setPen(dim)
-        p.drawText(QRect(right - ew, row2_y, ew, row_h), Qt.AlignRight | Qt.AlignVCenter, total)
+        p.drawText(QRect(x, row.y(), ew, row.height()), Qt.AlignLeft | Qt.AlignVCenter, elapsed)
+        p.setFont(num)
+        p.setPen(faint)
+        p.drawText(QRect(right - ew, row.y(), ew, row.height()), Qt.AlignRight | Qt.AlignVCenter, total)
         run = data.get("seek_run")
         if run is not None and abs(run) >= 0.5:
-            # How far the skips so far have moved: [+1:20], or [−0:30] going back. Drawn under the elapsed time,
+            # How far the skips so far have moved: [+1:20], or [−0:30] going back. Drawn above the elapsed time,
             # so the bar doesn't move while the keys are held.
-            text = f"[{'+' if run > 0 else '−'}{duration_text(abs(run))}]"
+            text = f"{'+' if run > 0 else '−'}{duration_text(abs(run))}"
+            tw = num_fm.horizontalAdvance(text) + int(18 * s)
+            tag = QRectF(x, row.y() - 34 * s, tw, 30 * s)
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(255, 255, 255, 40))
+            p.drawRoundedRect(tag, 6 * s, 6 * s)
             p.setPen(white)
-            p.drawText(QRect(bx, row2_y + row_h - int(8 * s), int(300 * s), small_fm.height()),
-                       Qt.AlignLeft | Qt.AlignTop, text)
-        bar = QRectF(bx + ew, row2_y + row_h / 2 - 3 * s, max(10, right - bx - 2 * ew), 6 * s)
+            p.drawText(tag, Qt.AlignCenter, text)
+        bar = QRectF(x + ew, progress_cy - 3 * s, max(10, width - 2 * ew), 6 * s)
         frac = min(1.0, max(0.0, pos / dur)) if dur else 0.0
         p.setPen(Qt.NoPen)
-        p.setBrush(QColor(255, 255, 255, 70))
+        p.setBrush(QColor(255, 255, 255, 60))
         p.drawRoundedRect(bar, 3 * s, 3 * s)
         p.setBrush(ACCENT)
         p.drawRoundedRect(QRectF(bar.x(), bar.y(), bar.width() * frac, bar.height()), 3 * s, 3 * s)
         p.setBrush(white)
-        knob = (11 if hover == SEEK else 9) * s
+        knob = (12 if hover == SEEK else 9) * s
         p.drawEllipse(QRectF(bar.x() + bar.width() * frac - knob, bar.center().y() - knob, 2 * knob, 2 * knob))
         # Generous hit area so the thin bar is easy to click.
-        hits[SEEK] = QRect(int(bar.x()), int(bar.y() - 14 * s), int(bar.width()), int(bar.height() + 28 * s))
+        hits[SEEK] = QRect(int(bar.x()), int(bar.y() - 16 * s), int(bar.width()), int(bar.height() + 32 * s))
+
+    # The controls row: play / pause (and next) on the left, volume and the track buttons on the right.
+    def round_button(bx, key, draw_icon, enabled=True, filled=False):
+        size = 54 * s if filled else 48 * s
+        button = QRectF(bx, controls_cy - size / 2, size, size)
+        p.setOpacity(1.0 if enabled else 0.35)
+        p.setPen(Qt.NoPen)
+        if filled:
+            p.setBrush(QColor(255, 255, 255, 255 if hover == key else 236))
+        else:
+            p.setBrush(QColor(255, 255, 255, 64 if hover == key and enabled else 26))
+        p.drawEllipse(button)
+        draw_icon(button, QColor("#121212") if filled else white)
+        p.setOpacity(1.0)
+        if enabled:
+            hits[key] = button.toAlignedRect()
+        return int(button.right() + 14 * s)
+
+    cx = round_button(x, PAUSE, lambda r, ink: draw_play_pause(p, r, data.get("paused"), ink), filled=True)
+    if data.get("has_next") is not None:
+        cx = round_button(cx, NEXT, lambda r, ink: draw_next_icon(p, r, ink), bool(data["has_next"]))
+
+    pill_font = _font(19 * s, QFont.DemiBold)
+    pill_fm = QFontMetrics(pill_font)
+    pill_h, pill_gap, pill_pad = int(42 * s), int(10 * s), int(18 * s)
+    pills = []
+    if data.get("audio"):
+        pills.append((AUDIO, f"Audio   {data['audio']}"))
+    if data.get("subs"):
+        pills.append((SUBS, f"Subtitles   {data['subs']}"))
+    pills.append((EXIT, "Exit fullscreen"))
+    icon_w = int(30 * s)  # room for the exit pill's corner icon
+    pill_w = lambda text, key=None: pill_fm.horizontalAdvance(text) + 2 * pill_pad + (icon_w if key == EXIT else 0)
+    px = right - sum(pill_w(t, k) for k, t in pills) - pill_gap * (len(pills) - 1)
+
+    show_volume = data.get("volume") is not None
+    volume, muted = data.get("volume") or 0, bool(data.get("muted"))
+    if show_volume:
+        speaker_w, track_w = int(44 * s), int(190 * s)
+        pct_font = _font(19 * s, QFont.DemiBold, NUMBER_FONTS)
+        pct_w = QFontMetrics(pct_font).horizontalAdvance("Muted") + int(6 * s)
+        vx = px - int(34 * s) - pct_w - int(12 * s) - track_w - int(8 * s) - speaker_w
+        speaker = QRectF(vx, controls_cy - speaker_w / 2, speaker_w, speaker_w)
+        if hover == MUTE:
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(255, 255, 255, 50))
+            p.drawEllipse(speaker)
+        draw_speaker(p, speaker.adjusted(6 * s, 6 * s, -6 * s, -6 * s), volume, muted, white)
+        hits[MUTE] = speaker.toAlignedRect()
+        track = QRectF(speaker.right() + 8 * s, controls_cy - 3 * s, track_w, 6 * s)
+        draw_volume_track(p, track, volume, muted, white, (11 if hover == VOLUME else 8) * s)
+        hits[VOLUME] = QRect(int(track.x()), int(controls_cy - 18 * s), int(track.width()), int(36 * s))
+        p.setFont(pct_font)
+        p.setPen(dim if muted else volume_color(volume, white))
+        p.drawText(QRectF(track.right() + 12 * s, controls_cy - 20 * s, pct_w, 40 * s), Qt.AlignLeft | Qt.AlignVCenter,
+                   "Muted" if muted else f"{volume}%")
+        limit = vx - int(30 * s)
+    else:
+        limit = px - int(30 * s)
+
+    p.setFont(pill_font)
+    for key, text in pills:
+        w = pill_w(text, key)
+        r = QRectF(px, controls_cy - pill_h / 2, w, pill_h)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(255, 255, 255, 70 if hover == key else 30))
+        p.drawRoundedRect(r, pill_h / 2, pill_h / 2)
+        p.setPen(white)
+        if key == EXIT:
+            icon = QRectF(r.x() + pill_pad * 0.6, r.y(), icon_w, r.height())
+            draw_fullscreen_icon(p, icon, True, white, k=0.26)
+            p.drawText(r.adjusted(icon_w, 0, 0, 0), Qt.AlignCenter, text)
+        else:
+            p.drawText(r, Qt.AlignCenter, text)
+        hits[key] = r.toAlignedRect()
+        px += w + pill_gap
+
+    # Live: what's on next, between the buttons and the volume.
+    nxt = data.get("next") if live else None
+    if nxt:
+        start, stop, title = nxt
+        nx = cx + int(18 * s)
+        p.setFont(_label_font(16 * s))
+        p.setPen(faint)
+        tag = "Next"
+        p.drawText(QRect(nx, int(controls_cy - 18 * s), width, int(36 * s)), Qt.AlignLeft | Qt.AlignVCenter, tag)
+        nx += QFontMetrics(_label_font(16 * s)).horizontalAdvance(tag.upper()) + int(16 * s)
+        when = clock_text(start)
+        p.setFont(num)
+        p.setPen(dim)
+        p.drawText(QRect(nx, int(controls_cy - 18 * s), width, int(36 * s)), Qt.AlignLeft | Qt.AlignVCenter, when)
+        nx += num_fm.horizontalAdvance(when) + int(14 * s)
+        p.setFont(body)
+        p.setPen(white)
+        room = max(0, limit - nx)
+        p.drawText(QRect(nx, int(controls_cy - 18 * s), room, int(36 * s)), Qt.AlignLeft | Qt.AlignVCenter,
+                   body_fm.elidedText(title or "No information", Qt.ElideRight, room))
     p.end()
     return img, hits
 
 
 def render_clock(osd_w, live, ends_at=None):
+    """Top right: the time, large, with the date above it; under it LIVE, or when the film ends."""
     s = max(0.5, osd_w / REF_WIDTH)
-    w, h = int(620 * s), int(130 * s)
+    w, h = int(520 * s), int(170 * s)
     img = QImage(w, h, QImage.Format_ARGB32_Premultiplied)
     img.fill(Qt.transparent)
     p = QPainter(img)
     p.setRenderHint(QPainter.Antialiasing)
     p.setRenderHint(QPainter.TextAntialiasing)
-    margin = int(48 * s)
+    margin = int(56 * s)
+    right = w - margin
     now = QDateTime.currentDateTime()
     locale = QLocale.system()
-    text = f"{locale.toString(now, 'ddd, MMM d')}, {locale.toString(now.time(), QLocale.ShortFormat)}"
-    font = _font(40 * s, QFont.DemiBold)
-    rect = QRect(0, int(26 * s), w - margin, int(56 * s))
-    path = QPainterPath()
-    fm = QFontMetrics(font)
-    tx = rect.right() - fm.horizontalAdvance(text)
-    path.addText(tx, rect.top() + fm.ascent() + (rect.height() - fm.height()) / 2, font, text)
-    p.setPen(Qt.NoPen)
-    p.setBrush(QColor(0, 0, 0, 110))
-    p.drawPath(path.translated(2 * s, 2 * s))  # soft shadow keeps it readable on bright video
-    p.setBrush(QColor("#ffffff"))
-    p.drawPath(path)
 
-    tag_font = _font(17 * s, QFont.Bold)
-    tag_fm = QFontMetrics(tag_font)
-    p.setFont(tag_font)
+    def shadowed(text, font, top, color):
+        fm = QFontMetrics(font)
+        path = QPainterPath()
+        path.addText(right - fm.horizontalAdvance(text), top + fm.ascent(), font, text)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(0, 0, 0, 120))
+        p.drawPath(path.translated(0, 2 * s))  # a soft shadow keeps it readable on bright video
+        p.setBrush(color)
+        p.drawPath(path)
+        return top + fm.height()
+
+    date_font = _label_font(17 * s)
+    y = shadowed(locale.toString(now, "ddd d MMM").upper(), date_font, int(34 * s), QColor(255, 255, 255, 215))
+    time_font = _font(52 * s, QFont.DemiBold, NUMBER_FONTS)
+    y = shadowed(locale.toString(now.time(), QLocale.ShortFormat), time_font, y - int(2 * s), QColor("#ffffff"))
     if live:
-        tw = tag_fm.horizontalAdvance("LIVE") + int(18 * s)
-        tag = QRectF(rect.right() - tw, rect.bottom() + 8 * s, tw, 28 * s)
+        tag_font = _label_font(15 * s)
+        tw = QFontMetrics(tag_font).horizontalAdvance("LIVE") + int(36 * s)
+        tag = QRectF(right - tw, y + 6 * s, tw, 30 * s)
+        p.setPen(Qt.NoPen)
         p.setBrush(LIVE_RED)
-        p.drawRoundedRect(tag, 5 * s, 5 * s)
+        p.drawRoundedRect(tag, 6 * s, 6 * s)
+        p.setBrush(QColor("#ffffff"))
+        p.drawEllipse(QPointF(tag.x() + 14 * s, tag.center().y()), 4 * s, 4 * s)
+        p.setFont(tag_font)
         p.setPen(QColor("#ffffff"))
-        p.drawText(tag, Qt.AlignCenter, "LIVE")
+        p.drawText(tag.adjusted(20 * s, 0, 0, 0), Qt.AlignCenter, "LIVE")
     elif ends_at:
-        label = f"Ends at {clock_text(ends_at)}"
-        p.setPen(QColor(0, 0, 0, 120))
-        r = QRect(0, int(rect.bottom() + 8 * s), w - margin, int(28 * s))
-        p.drawText(r.translated(int(2 * s), int(2 * s)), Qt.AlignRight | Qt.AlignVCenter, label)
-        p.setPen(QColor(255, 255, 255, 220))
-        p.drawText(r, Qt.AlignRight | Qt.AlignVCenter, label)
+        shadowed(f"Ends at {clock_text(ends_at)}", _font(20 * s, QFont.DemiBold), y + int(6 * s),
+                 QColor(255, 255, 255, 220))
     p.end()
     return img
 

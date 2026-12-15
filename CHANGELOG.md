@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased: a new look
+
+- **Made for watching TV.** Warm dark themes instead of slate blue, with amber, the studio's cue light, as the default accent (Settings › Appearance has the others). Red means LIVE or recording and nothing else.
+- **You can see where you are.** The row or programme the keyboard is on is lit like a TV box's highlight. With the focus elsewhere it keeps a soft fill and a small accent mark.
+- **Guide-style type.** Times, channel numbers and labels are set in Bahnschrift (DIN), titles in Segoe UI Variable Display.
+- **Channel list.** Logos sit on a dark plate so white ones show. Each channel shows what's on and how long it has left, as a number and a short bar, instead of a line under every row. Categories lose the icon on every row and get their counts lined up on the right.
+- **Under the player.** The programme on now as a headline, its progress line and the time left, and the day's schedule with NOW marked. ‹ and › move between days.
+- **TV guide.** The time now is a red tag on the ruler. The part of each programme that has already aired is tinted, and the programme you're on is lit.
+- **Movies and series.** Posters lift and get a light ring when selected, with year and ratings on one line under them. The details sit over a soft wash of the poster's own colours. With nothing playing, the empty player makes way for the details.
+- **Fullscreen.** The banner reads top to bottom: the channel, the programme in large type, one progress line, then one row of controls. The clock shows the date above the time.
+- **Welcome page** with two clear choices, each saying what it needs. **Search** results are compact cards. A new app icon to match.
+
 ## 1.17.0: recording, downloads, a Mac version, and a better picture
 
 - **Recording.** Right-click a programme in the TV guide, a channel's schedule or search › **Record**: it starts a minute early and runs three minutes past the end. Record what's on now from the video's menu or the **Record** button next to LIVE, or a channel without a guide for 30 minutes to 3 hours or a time you choose. A programme still in the archive can be **downloaded from the archive**. The **Recordings** button lists everything, to play (with resume), stop or delete. The computer is kept awake while recordings wait or run.

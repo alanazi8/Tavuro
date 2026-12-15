@@ -10,7 +10,7 @@ from PySide6.QtWidgets import (
 
 from . import db, icons
 from .common import ROW_ROLE, THEME, RowModel, SectionLabel, paint_logo, paint_playing, row_look, when_text
-from .vod import PosterDelegate, two_lines
+from .vod import PosterDelegate
 
 LIVE = "live"
 RESULT_LIMIT = 500  # per row; the heading gives the full count

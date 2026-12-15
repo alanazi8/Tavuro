@@ -18,7 +18,12 @@ from xml.sax.saxutils import escape
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+# --native: Windows' own font engine (DirectWrite), as the app really looks; windows are drawn off screen.
+NATIVE = "--native" in sys.argv
+if NATIVE:
+    sys.argv.remove("--native")
+else:
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 if os.path.isdir(r"C:\Windows\Fonts"):  # headless Qt on Windows has no fonts of its own
     os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
 DATA = Path(tempfile.mkdtemp(prefix="sp-shots-"))
@@ -75,7 +80,6 @@ import mpv  # noqa: E402
 mpv.MPV = FakeMPV
 
 from streampilot import db, logos, player, sources  # noqa: E402
-from streampilot.common import THEME  # noqa: E402
 
 random.seed(7)
 NOW = int(time.time())
@@ -392,6 +396,9 @@ def main():
     ap.add_argument("--theme", default="dark")
     ap.add_argument("--only", default="")
     ap.add_argument("--prefix", default="")
+    ap.add_argument("--accent", default="")
+    ap.add_argument("--text-size", type=int, default=100)
+    ap.add_argument("--density", default="comfortable")
     args = ap.parse_args()
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -403,6 +410,10 @@ def main():
     install_fakes()
     settings = QSettings(QSettings.IniFormat, QSettings.UserScope, "StreamPilot", "StreamPilot")
     settings.setValue("prefs/theme", args.theme)
+    if args.accent:
+        settings.setValue("prefs/accent", args.accent)
+    settings.setValue("prefs/text_size", args.text_size)
+    settings.setValue("prefs/density", args.density)
     settings.setValue("prefs/play_last_channel", False)
     settings.setValue("prefs/imdb", False)
     settings.sync()
@@ -413,6 +424,7 @@ def main():
         win = ui.MainWindow()
         win.open_sources = lambda: None
         win.resize(w, h)
+        win.setAttribute(Qt.WA_DontShowOnScreen, NATIVE)
         win.show()
         settle(400)
         shoot(win, out, name("welcome"))
@@ -423,6 +435,7 @@ def main():
     ui.MainWindow._startup = lambda self: None
     win = ui.MainWindow()
     win.resize(w, h)
+    win.setAttribute(Qt.WA_DontShowOnScreen, NATIVE)
     win.show()
     settle(500)
 
@@ -496,6 +509,14 @@ def main():
         QTimer.singleShot(400, lambda: (shoot(app.activeModalWidget() or win, out, name("playlists")),
                                         (app.activeModalWidget() or win).close()))
         win.open_sources()
+    if want("recordings"):
+        QTimer.singleShot(400, lambda: (shoot(app.activeModalWidget() or win, out, name("recordings")),
+                                        (app.activeModalWidget() or win).close()))
+        win.open_recordings()
+    if want("form"):
+        form = ui.SourceForm("xtream", win)
+        QTimer.singleShot(400, lambda: (shoot(form, out, name("form")), form.close()))
+        form.exec()
     if want("help"):
         QTimer.singleShot(400, lambda: (shoot(app.activeModalWidget() or win, out, name("help")),
                                         (app.activeModalWidget() or win).close()))
