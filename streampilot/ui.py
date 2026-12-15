@@ -18,7 +18,7 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import (
     QAbstractItemView, QButtonGroup, QComboBox, QCompleter, QDialog, QDialogButtonBox, QFileDialog, QFormLayout,
     QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListView, QListWidget, QListWidgetItem, QMainWindow, QMenu,
-    QApplication, QMessageBox, QProgressBar, QProxyStyle, QPushButton, QSpinBox, QToolButton, QSplitter, QSplitterHandle, QStackedWidget, QStyle,
+    QApplication, QCheckBox, QMessageBox, QProgressBar, QProxyStyle, QPushButton, QSpinBox, QToolButton, QSplitter, QSplitterHandle, QStackedWidget, QStyle,
     QStyledItemDelegate, QStyleFactory, QSystemTrayIcon, QToolTip, QVBoxLayout, QWidget,
 )
 
@@ -716,6 +716,77 @@ class PosterGrid(HintListView):
         size = QSize(max(cell.width(), width // columns), cell.height())
         if size != self.gridSize():
             self.setGridSize(size)
+
+
+class EpisodeList(HintListView):
+    """The episodes: each row ends in a watched circle. A click on it marks the episode watched or not; it never
+    plays (a double-click on it doesn't either)."""
+
+    markRequested = Signal(object)  # the index whose circle was clicked
+
+    def __init__(self, parent=None, **kwargs):
+        super().__init__(parent, **kwargs)
+        self.setMouseTracking(True)
+        self._mark_pressed = None
+
+    def _mark_at(self, pos):
+        index = self.indexAt(pos)
+        delegate = self.itemDelegate()
+        if not index.isValid() or not hasattr(delegate, "mark_rect"):
+            return None
+        hit = delegate.mark_rect(self.visualRect(index)).adjusted(-THEME.px(6), -THEME.px(6), THEME.px(6),
+                                                                  THEME.px(6))
+        return index if hit.contains(QPointF(pos)) else None
+
+    def mouseMoveEvent(self, event):
+        super().mouseMoveEvent(event)
+        index = self._mark_at(event.position().toPoint())
+        xid = index.data(ROW_ROLE)["xid"] if index is not None else None
+        delegate = self.itemDelegate()
+        if getattr(delegate, "mark_hover", None) != xid:
+            delegate.mark_hover = xid
+            self.viewport().setCursor(Qt.PointingHandCursor if index is not None else Qt.ArrowCursor)
+            self.viewport().update()
+
+    def leaveEvent(self, event):
+        delegate = self.itemDelegate()
+        if getattr(delegate, "mark_hover", None) is not None:
+            delegate.mark_hover = None
+            self.viewport().setCursor(Qt.ArrowCursor)
+            self.viewport().update()
+        super().leaveEvent(event)
+
+    def viewportEvent(self, event):
+        if event.type() == QEvent.ToolTip:
+            index = self._mark_at(event.pos())
+            if index is not None:
+                row = index.data(ROW_ROLE)
+                watched = db.finished(row["position"] or 0, row["watched_duration"] or row["duration"])
+                QToolTip.showText(event.globalPos(), "Mark as not watched" if watched else "Mark as watched", self)
+                return True
+        return super().viewportEvent(event)
+
+    def mousePressEvent(self, event):
+        index = self._mark_at(event.position().toPoint()) if event.button() == Qt.LeftButton else None
+        self._mark_pressed = index
+        if index is not None:
+            self.setCurrentIndex(index)
+            self.setFocus()
+            return
+        super().mousePressEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        pressed, self._mark_pressed = self._mark_pressed, None
+        if pressed is not None:
+            if self._mark_at(event.position().toPoint()) == pressed:
+                self.markRequested.emit(pressed)
+            return
+        super().mouseReleaseEvent(event)
+
+    def mouseDoubleClickEvent(self, event):
+        if self._mark_at(event.position().toPoint()) is not None:
+            return  # quick clicks on the circle mark and unmark; they never start the episode
+        super().mouseDoubleClickEvent(event)
 
 
 class ChoiceCard(QPushButton):
@@ -2070,7 +2141,8 @@ class MainWindow(QMainWindow):
         self.episodes_status.setContentsMargins(12, 4, 12, 0)
         page.addWidget(self.episodes_status)
         self.episode_model = RowModel(self, key="xid")
-        self.episodes_view = HintListView(objectName="Content")
+        self.episodes_view = EpisodeList(objectName="Content")
+        self.episodes_view.markRequested.connect(lambda index: self._toggle_episode_watched(index.data(ROW_ROLE)))
         self.episodes_view.setModel(self.episode_model)
         self.episodes_view.setItemDelegate(EpisodeDelegate(self.episodes_view, self.episode_model))
         self.episodes_view.setUniformItemSizes(True)
@@ -2212,6 +2284,7 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(central)
         self.statusBar().setSizeGripEnabled(False)
         self._after_fullscreen = QTimer(self, singleShot=True, interval=60, timeout=self._catch_up_after_fullscreen)
+        self._buffer_restart = QTimer(self, singleShot=True, interval=1200, timeout=self._restart_with_buffer)
         for widget in (self.search, self.categories, self.channels_view, self.guide_view, self.grid,
                        self.episodes_view, *self.search_page.views()):
             widget.installEventFilter(self)
@@ -4915,6 +4988,9 @@ class MainWindow(QMainWindow):
         everything = self.lib.episodes(self.source_id, self.series["xid"])
         menu = QMenu(self)
         menu.addAction(icons.icon("play"), "Play", lambda: self._play_episode(index.row()))
+        watched = self._episode_watched(row)
+        menu.addAction(icons.icon("check"), "Mark as not watched" if watched else "Mark as watched",
+                       lambda: self._toggle_episode_watched(row))
         menu.addSeparator()
         menu.addAction(icons.icon("download"), "Download", lambda: self._download(EPISODE, dict(row) | {"series": series}))
         if len(season) > 1:
@@ -4924,6 +5000,70 @@ class MainWindow(QMainWindow):
             menu.addAction(icons.icon("download"), f"Download every season  ({len(everything)} episodes)",
                            lambda: self._download_episodes(everything, series))
         menu.exec(self.episodes_view.viewport().mapToGlobal(pos))
+
+    @staticmethod
+    def _episode_watched(e):
+        return db.finished(e["position"] or 0, e["watched_duration"] or e["duration"])
+
+    def _toggle_episode_watched(self, row):
+        """Mark an episode watched (it was seen somewhere else) or not. Marked watched while episodes before it
+        aren't, it can mark those too: Settings › Player says whether to ask, mark them, or leave them."""
+        if row is None or self.series is None:
+            return
+        everything = self.lib.episodes(self.source_id, self.series["xid"])
+        i = next((n for n, e in enumerate(everything) if e["xid"] == row["xid"]), None)
+        if i is None:
+            return
+        row = everything[i]  # as the library has it now
+        if self._episode_watched(row):
+            self.lib.set_episodes_watched(self.source_id, [row], False)
+            self._after_marking(row, f"Marked as not watched: S{row['season']} E{row['episode']}")
+            return
+        # The ones before it, in order; specials (season 0) only count before another special.
+        earlier = [e for e in everything[:i] if not self._episode_watched(e)
+                   and (e["season"] != 0 or row["season"] == 0)]
+        targets = [row]
+        if earlier:
+            choice = self.prefs.get("mark_earlier", "ask")
+            if choice == "ask":
+                choice = self._ask_mark_earlier(row, earlier)
+                if choice is None:
+                    return
+            if choice == "all":
+                targets = earlier + [row]
+        self.lib.set_episodes_watched(self.source_id, targets, True)
+        more = len(targets) - 1
+        self._after_marking(row, f"Marked as watched: S{row['season']} E{row['episode']}"
+                            + (f", and the {more} episode{'s' * (more != 1)} before it" if more else ""))
+
+    def _ask_mark_earlier(self, row, earlier):
+        """"all", "one", or None (cancelled). "Remember my choice" saves it to Settings › Player."""
+        first, last = earlier[0], earlier[-1]
+        span = (f"S{first['season']} E{first['episode']}" if len(earlier) == 1 else
+                f"S{first['season']} E{first['episode']} to S{last['season']} E{last['episode']}")
+        box = QMessageBox(self)
+        box.setWindowTitle("Mark earlier episodes too?")
+        box.setText(f"{len(earlier)} episode{'s' * (len(earlier) != 1)} before S{row['season']} E{row['episode']} "
+                    f"{'aren’t' if len(earlier) != 1 else 'isn’t'} marked as watched ({span}).")
+        box.setInformativeText("Mark them as watched too?")
+        every = box.addButton(f"Mark all {len(earlier) + 1}", QMessageBox.AcceptRole)
+        only = box.addButton("Only this episode", QMessageBox.NoRole)
+        box.addButton(QMessageBox.Cancel)
+        box.setDefaultButton(every)
+        remember = QCheckBox("Remember my choice  (Settings › Player can change it)")
+        box.setCheckBox(remember)
+        box.exec()
+        clicked = box.clickedButton()
+        choice = "all" if clicked is every else "one" if clicked is only else None
+        if choice and remember.isChecked():
+            self.prefs["mark_earlier"] = choice
+            save_prefs(self.settings, self.prefs)
+        return choice
+
+    def _after_marking(self, row, message):
+        self._load_episodes()
+        self._update_vod_counts()
+        self.statusBar().showMessage(message, 6000)
 
     def _vod_menu(self, pos):
         index = self.grid.indexAt(pos)
@@ -4977,6 +5117,13 @@ class MainWindow(QMainWindow):
             # frame (with a plain frame) until the window paints again. So the window paints first, at its real
             # size, and the lists catch up with what playing changed a moment later.
             self._after_fullscreen.start()
+
+    def _restart_with_buffer(self):
+        if self._playing_kind() == LIVE:
+            n = self.video.live_buffer
+            self.statusBar().showMessage(f"Live TV now plays {n} seconds behind, to ride out a slow connection"
+                                         if n else "Live TV now plays as close to live as the stream allows", 8000)
+            self.video.restart_live()
 
     def _catch_up_after_fullscreen(self):
         if self.fullscreen:
@@ -5521,6 +5668,10 @@ class MainWindow(QMainWindow):
         self.banner.hide_after_ms = prefs["banner_secs"] * 1000
         self.banner.show_clock = prefs["show_clock"]
         self.banner.render()
+        if prefs["live_buffer"] != self.video.live_buffer:
+            self.video.live_buffer = prefs["live_buffer"]
+            if not initial and self._playing_kind() == LIVE:
+                self._buffer_restart.start()  # once the choice settles: the playing channel takes the new buffer
         self.video.preferred_audio = prefs["audio_lang"]
         self.video.preferred_subs = prefs["subs_lang"]
         self._apply_sub_prefs(prefs)

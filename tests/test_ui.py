@@ -208,6 +208,27 @@ class SettingsTextWraps(unittest.TestCase):
         self.assertEqual(toggled, [True])  # the text toggles it too
 
 
+class LiveBuffer(unittest.TestCase):
+    def test_live_tv_waits_for_the_buffer_and_has_room_for_it(self):
+        from streampilot import player
+        view = mock.Mock(live_buffer=0)
+        self.assertEqual(player.VideoView._live_options(view), {})  # off: as near live as the stream allows
+        view.live_buffer = 5
+        options = player.VideoView._live_options(view)
+        self.assertEqual((options["cache_pause_initial"], options["cache_pause_wait"]), ("yes", "5"))
+        view.live_buffer = 60
+        self.assertGreaterEqual(int(player.VideoView._live_options(view)["demuxer_max_bytes"][:-3]), 300)
+
+    def test_settings_offer_off_to_a_minute(self):
+        from streampilot.settings import LIVE_BUFFERS
+        dialog = SettingsDialog(dict(DEFAULTS))
+        box = dialog.combos["live_buffer"]
+        self.assertEqual([box.itemData(i) for i in range(box.count())], LIVE_BUFFERS)
+        self.assertEqual((LIVE_BUFFERS[0], LIVE_BUFFERS[-1]), (0, 60))
+        self.assertEqual(DEFAULTS["live_buffer"], 0)
+        self.assertIn("mark_earlier", dialog.combos)
+
+
 class FontRoles(unittest.TestCase):
     def test_a_bold_only_face_is_kept_for_bold_and_skipped_for_lighter_text(self):
         from streampilot import fonts

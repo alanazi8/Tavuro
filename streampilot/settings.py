@@ -18,6 +18,7 @@ DEFAULTS = dict(
     hdr_output="auto", smooth_motion=False, picture_quality="standard", super_resolution=False,
     external_player="", external_player_path="", external_live=False,
     banner_secs=5, seek_step=10, show_clock=True, record_folder="", record_keep_awake=True, close_to_tray=False, autoplay_next=True, audio_lang="", subs_lang="", sub_scale=100, sub_offset=0, sub_bg="none", sub_bg_opacity=75, imdb=True,
+    live_buffer=0, mark_earlier="ask",
     decoder="hardware", guide_past_days=DEFAULT_PAST_DAYS, autoplay_catchup=True, play_last_channel=True,
     # Settings › Updates: each part on its own schedule (UPDATE_CHOICES), so a slow line isn't asked for everything
     update_live=DEFAULT_UPDATE_DAYS, update_guide=DEFAULT_UPDATE_DAYS, update_movie=DEFAULT_UPDATE_DAYS,
@@ -25,6 +26,10 @@ DEFAULTS = dict(
 )
 BANNER_SECS = [0, 1, 2, 3, 5, 8, 12, 20]  # 0: as soon as the mouse stops
 SEEK_STEPS = [3, 5, 6, 7, 8, 9, 10, 15, 20, 25, 30]  # seconds per press of ← or → in movies and episodes
+LIVE_BUFFERS = [0, 2, 3, 5, 8, 10, 15, 20, 30, 45, 60]  # seconds live TV plays behind (0: as near live as it can)
+# Marking an episode watched when earlier ones aren't: ask, mark them too, or only that one.
+MARK_EARLIER = [("Ask about the episodes before it  (default)", "ask"), ("Mark the episodes before it too", "all"),
+                ("Mark only that episode", "one")]
 SUB_SCALES = [75, 90, 100, 115, 130, 150, 175, 200]
 SUB_OFFSETS = [-4, -2, 0, 3, 6, 10, 15, 20, 30]  # % of the picture height, up from the usual place
 SUB_BACKGROUNDS = [("None  (default)", "none"), ("Black box, white text", "black"), ("White box, black text", "white")]
@@ -317,12 +322,18 @@ class SettingsDialog(PrefsDialog):
               [(f"{n} seconds" + ("  (default)" if n == DEFAULTS["seek_step"] else ""), n) for n in SEEK_STEPS])
         self.combos["seek_step"].setToolTip("How far one press of the left or right arrow jumps in a movie, episode "
                                             "or catch-up programme. Shift + arrow jumps a minute.")
+        combo(form, "Live TV buffer", "live_buffer",
+              [("Off: as close to live as the stream allows  (default)" if n == 0 else f"{n} seconds behind live", n)
+               for n in LIVE_BUFFERS])
+        self.combos["live_buffer"].setToolTip("Plays live channels this far behind, so a slow or uneven connection "
+                                              "has time to catch up before the picture stops.")
         self.clock = WrapCheckBox("Show date and time in fullscreen")
         self.clock.toggled.connect(lambda on: self._set("show_clock", on))
         form.addRow("", self.clock)
         self.autoplay = WrapCheckBox("Play the next episode automatically")
         self.autoplay.toggled.connect(lambda on: self._set("autoplay_next", on))
         form.addRow("", self.autoplay)
+        combo(form, "Marking an episode watched", "mark_earlier", MARK_EARLIER)
         self.autoplay_catchup = WrapCheckBox("Play the next catch-up programme automatically")
         self.autoplay_catchup.toggled.connect(lambda on: self._set("autoplay_catchup", on))
         form.addRow("", self.autoplay_catchup)
@@ -335,7 +346,13 @@ class SettingsDialog(PrefsDialog):
         self.subtitle_rows(form)
         combo(form, "Video decoding", "decoder",
               [("Hardware (graphics card)  (recommended)", "hardware"), ("Software (processor)", "software")])
-        note = QLabel("Subtitle position moves the subtitles up or down from their usual place. A background puts "
+        note = QLabel("Live TV buffer plays live channels a few seconds behind, so a slow or uneven connection has "
+                      "time to catch up before the picture stops, at a goal as much as anywhere. A channel takes "
+                      "that much longer to start, and plays that far behind the live broadcast. A new buffer applies "
+                      "to the channel playing straight away. Movies, episodes and catch-up aren't affected.\n\n"
+                      "Marking an episode watched (right-click it, or click its circle) can mark the episodes before "
+                      "it too, when you watched those somewhere else.\n\n"
+                      "Subtitle position moves the subtitles up or down from their usual place. A background puts "
                       "a box behind the text (white text on black, or black text on white). Changes show on the "
                       "playing video right away; the Subtitles menu while watching has these too.\n\n"
                       "A track picked from the Audio or Subtitles menu while watching is kept "

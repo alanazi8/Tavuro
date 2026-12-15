@@ -1201,6 +1201,22 @@ class Library:
             return 0
         return row["position"]
 
+    def set_episodes_watched(self, source_id, episodes, watched):
+        """Mark episodes (rows from episodes(), in order) as watched to the end, or clear what was watched. The
+        last one marked is the newest in the history, so up next carries on after it."""
+        now = int(time.time())
+        with self.conn:
+            for n, e in enumerate(episodes):
+                key = f"episode:{e['xid']}"
+                if not watched:
+                    self.conn.execute("DELETE FROM resume WHERE source_id=? AND key=?", (source_id, key))
+                    continue
+                known = [e[k] for k in ("watched_duration", "duration") if k in e.keys() and e[k]]
+                length = float(known[0]) if known else 1.0  # never played and no length given: 1 s, finished
+                self.conn.execute(
+                    "INSERT OR REPLACE INTO resume(source_id, key, position, duration, updated) VALUES(?,?,?,?,?)",
+                    (source_id, key, length, length, now - (len(episodes) - 1 - n)))
+
     def save_resume(self, source_id, key, position, duration):
         with self.conn:
             self.conn.execute(

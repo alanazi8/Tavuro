@@ -19,6 +19,8 @@
 - **Series cards** get a play button on the poster's corner: it carries on where you stopped, or with the next episode (a series you haven't started begins at episode 1). A double-click on the card, or Enter, opens its episodes and seasons.
 - **Tags you can tell apart.** In fullscreen, the provider's tags (VIP, UHD, 3840P) stay with the channel's name as quiet text, and what the player measured (FHD, 30 FPS, STEREO) shows as solid chips at the other end of the row. Under the video those chips are solid too.
 - **Leaving fullscreen is clean again.** The window shows at its real size straight away, and the lists catch up a moment later; on a big playlist it used to flash a small window for up to a second. Lists also paint faster: icons and fonts are made once, not on every row.
+- **Live TV buffer** (Settings › Player): play live channels 2 to 60 seconds behind, so a slow or uneven connection has time to catch up before the picture stops. A channel waits for that much before it starts, and after a stall it refills the whole buffer. A new buffer applies to the channel playing straight away; movies, episodes and catch-up aren't affected.
+- **Mark episodes watched** when you saw them somewhere else: click the circle at the end of an episode's row, or right-click it. Marking one while earlier episodes aren't asks whether to mark those too, with **Remember my choice**; Settings › Player › Marking an episode watched changes the answer later. Up next and Continue watching follow.
 - **Welcome page** with two clear choices, each saying what it needs. **Search** results are compact cards. A new app icon to match.
 
 ## 1.17.0: recording, downloads, a Mac version, and a better picture

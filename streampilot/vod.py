@@ -283,9 +283,40 @@ class EpisodeDelegate(QStyledItemDelegate):
     def __init__(self, view, model):
         super().__init__(view)
         self.view, self.model = view, model
+        self.mark_hover = None  # the episode whose watched circle is under the mouse (its xid)
 
     def sizeHint(self, option, index):
         return QSize(0, THEME.px(66))
+
+    @staticmethod
+    def mark_rect(cell):
+        """The watched circle at the row's right end: filled once watched, a ring to click before."""
+        t = THEME
+        r = QRect(cell).adjusted(t.px(8), t.px(2), -t.px(8), -t.px(2))
+        size = t.px(24)
+        return QRectF(r.right() - t.px(16) - size, r.center().y() - size / 2, size, size)
+
+    def _paint_mark(self, p, box, watched, hot, show, spot, ink):
+        t = THEME
+        if not (watched or show):
+            return
+        p.save()
+        if watched:
+            p.setPen(Qt.NoPen)
+            p.setBrush(t.accent_fill)
+            p.drawEllipse(box)
+            mark = QColor(t.on_accent)
+        else:
+            ring = QColor(t.accent if hot else (ink if spot else t.outline))
+            p.setPen(QPen(ring, max(1.5, t.px(1.8))))
+            p.setBrush(Qt.NoBrush)
+            p.drawEllipse(box.adjusted(1, 1, -1, -1))
+            mark = ring if hot else QColor(ring.red(), ring.green(), ring.blue(), 110)
+        p.setPen(QPen(mark, max(1.6, t.px(2)), Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        c, u = box.center(), box.width() / 24
+        p.drawPolyline([QPointF(c.x() - 5 * u, c.y() + 0.5 * u), QPointF(c.x() - 1.5 * u, c.y() + 4 * u),
+                        QPointF(c.x() + 5.5 * u, c.y() - 3.5 * u)])
+        p.restore()
 
     def paint(self, p, option, index):
         row = index.data(Qt.UserRole + 1)
@@ -313,7 +344,8 @@ class EpisodeDelegate(QStyledItemDelegate):
             right_text = f"{max(1, round(row['duration'] / 60))} min"
         num_font = t.font(9, QFont.Normal, "num")
         right_w = QFontMetrics(num_font).horizontalAdvance(right_text) if right_text else 0
-        width = r.right() - x - right_w - t.px(28)
+        mark = self.mark_rect(option.rect)
+        width = int(mark.left()) - x - right_w - t.px(28)
         title = episode_title(row["title"], row["episode"])
         name_h, small_h = QFontMetrics(name_font).height(), QFontMetrics(small_font).height()
         has_plot = bool(row["plot"])
@@ -331,16 +363,15 @@ class EpisodeDelegate(QStyledItemDelegate):
             p.setPen(dim)
             p.drawText(QRect(x, top + name_h + t.px(2), width, small_h), Qt.AlignLeft | Qt.AlignVCenter,
                        QFontMetrics(small_font).elidedText(row["plot"], Qt.ElideRight, width))
-        right = r.right() - t.px(16)
+        hovered = bool(option.state & QStyle.State_MouseOver)
+        self._paint_mark(p, mark, frac == 1.0, self.mark_hover == row["xid"],
+                         hovered or bool(option.state & QStyle.State_Selected), spot, ink)
+        right = int(mark.left()) - t.px(12)
         if right_text:
             p.setFont(num_font)
             p.setPen(dim)
             p.drawText(QRect(right - right_w, top, right_w, name_h), Qt.AlignVCenter | Qt.AlignRight, right_text)
-        if frac == 1.0:
-            p.setPen(QPen(t.accent if not spot else ink, max(1.6, t.px(2)), Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
-            cx, cy, u = right - right_w - t.px(14), top + name_h / 2, t.px(5)
-            p.drawPolyline([QPointF(cx - u, cy), QPointF(cx - u * 0.3, cy + u * 0.7), QPointF(cx + u, cy - u * 0.8)])
-        elif frac is not None:
+        if frac is not None and frac < 1.0:
             meter = max(right_w, t.px(58))
             track = QColor(ink)
             track.setAlpha(40)

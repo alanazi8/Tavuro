@@ -531,13 +531,14 @@ def main():
         QTimer.singleShot(400, lambda: (shoot(app.activeModalWidget() or win, out, name("settings")),
                                         (app.activeModalWidget() or win).close()))
         win.open_settings()
-    if want("settings-video"):
-        def video_page():
-            dialog = app.activeModalWidget() or win
-            dialog.tabs.show_page("Video")
-            QTimer.singleShot(200, lambda: (shoot(dialog, out, name("settings-video")), dialog.close()))
-        QTimer.singleShot(400, video_page)
-        win.open_settings()
+    for shot, page_name in (("settings-video", "Video"), ("settings-player", "Player")):
+        if want(shot):
+            def open_page(shot=shot, page_name=page_name):
+                dialog = app.activeModalWidget() or win
+                dialog.tabs.show_page(page_name)
+                QTimer.singleShot(200, lambda: (shoot(dialog, out, name(shot)), dialog.close()))
+            QTimer.singleShot(400, open_page)
+            win.open_settings()
     if want("playlists"):
         QTimer.singleShot(400, lambda: (shoot(app.activeModalWidget() or win, out, name("playlists")),
                                         (app.activeModalWidget() or win).close()))

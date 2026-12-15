@@ -127,5 +127,44 @@ class BackupAndRestore(unittest.TestCase):
         self.assertEqual(other.favorite_names(other.sources()[0]["id"]), {"Channel A"})
 
 
+class MarkWatched(unittest.TestCase):
+    """Marking episodes watched (seen somewhere else) and back, and what plays next."""
+
+    def setUp(self):
+        self.lib = Library(self).lib
+        self.sid = self.lib.add_source("My TV", "xtream", "http://host:8080", "me", "s3cret", "", "Agent/1")
+        cols = [r[1] for r in self.lib.conn.execute("PRAGMA table_info(episodes)")]
+        for n in range(1, 11):
+            values = {"source_id": self.sid, "series_xid": "s1", "season": 1, "episode": n, "xid": f"e{n}",
+                      "title": f"Episode {n}", "url": f"http://host/{n}.mkv"}
+            values.update({c: (2700 if c == "duration" else "") for c in cols if c not in values})
+            self.lib.conn.execute(f"INSERT INTO episodes({','.join(cols)}) VALUES({','.join('?' * len(cols))})",
+                                  [values[c] for c in cols])
+
+    def episodes(self):
+        return self.lib.episodes(self.sid, "s1")
+
+    def watched(self):
+        return [e["episode"] for e in self.episodes() if db.finished(e["position"] or 0, e["watched_duration"])]
+
+    def test_marked_episodes_count_as_watched_and_up_next_follows_the_last(self):
+        eps = self.episodes()
+        self.lib.set_episodes_watched(self.sid, eps[3:7], True)  # 4 to 7, as if picked "mark the ones before too"
+        self.assertEqual(self.watched(), [4, 5, 6, 7])
+        nxt, resume = db.up_next(self.episodes())
+        self.assertEqual((nxt["episode"], resume), (8, False))  # the last one marked is the newest
+
+    def test_unmarking_clears_only_that_episode(self):
+        eps = self.episodes()
+        self.lib.set_episodes_watched(self.sid, eps[:5], True)
+        self.lib.set_episodes_watched(self.sid, [self.episodes()[4]], False)
+        self.assertEqual(self.watched(), [1, 2, 3, 4])
+
+    def test_an_episode_with_no_known_length_still_counts(self):
+        self.lib.conn.execute("UPDATE episodes SET duration=0 WHERE xid='e2'")
+        self.lib.set_episodes_watched(self.sid, [self.episodes()[1]], True)
+        self.assertIn(2, self.watched())
+
+
 if __name__ == "__main__":
     unittest.main()

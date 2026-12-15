@@ -369,6 +369,7 @@ class VideoView(_Surface):
         # Track choice. Preferred languages come from the settings; picking a track
         # in a menu carries its language over to the next episode/channel this session.
         self.preferred_audio, self.preferred_subs = "", ""
+        self.live_buffer = 0  # Settings › Player › Live TV buffer: seconds live TV plays behind, to ride out dips
         self._session_audio = self._session_subs = None   # language code, or "" for subtitles off
         self._sub_offset = 0   # % of the picture height the viewer moved subtitles up (negative: down)
         self._sub_lift = 0.0   # fraction of the picture covered by the fullscreen banner
@@ -852,6 +853,20 @@ class VideoView(_Surface):
             self.handedBack.emit()
 
     # Internals
+    def _live_options(self):
+        """Live TV with a buffer: wait until that many seconds are in hand before the first picture (and after a
+        stall), so playback runs that far behind the live edge and a slow patch eats the buffer, not the picture.
+        The cache gets room for it: 96 MiB holds about a minute at 13 Mbit/s, short of a long buffer in 4K."""
+        if not self.live_buffer:
+            return {}
+        return {"cache_pause_initial": "yes", "cache_pause_wait": str(self.live_buffer),
+                "demuxer_max_bytes": f"{max(96, 32 + self.live_buffer * 5)}MiB"}
+
+    def restart_live(self):
+        """Open the live channel again (a new buffer applies straight away)."""
+        if self._url and self._live:
+            self._load()
+
     def _track_options(self):
         """Per-file track selection: a reconnect keeps the picked tracks, a new file follows the languages."""
         audio = ",".join(x for x in (safe_lang(self._session_audio), safe_lang(self.preferred_audio)) if x)
@@ -876,8 +891,10 @@ class VideoView(_Surface):
         self._apply_speed()
         self._apply_picture()
         if self._live:
-            self._mpv.loadfile(self._url, **self._track_options())
+            self._stall_timer.setInterval(STALL_TIMEOUT_MS + self.live_buffer * 1000)  # filling it isn't a stall
+            self._mpv.loadfile(self._url, **self._live_options(), **self._track_options())
         else:
+            self._stall_timer.setInterval(STALL_TIMEOUT_MS)
             self._mpv.loadfile(self._url, start=f"{self._last_pos:.1f}", **VOD_FILE_OPTIONS, **self._track_options())
 
     def _reload(self):

@@ -138,6 +138,9 @@ def _draw(p, name, color):
         p.setBrush(color)
         p.setPen(Qt.NoPen)
         p.drawEllipse(QPointF(12, 15.6), 1.6, 1.6)
+    elif name == "check":  # a tick in a circle: watched
+        p.drawEllipse(QPointF(12, 12), 8.5, 8.5)
+        p.drawPolyline([QPointF(8.2, 12.3), QPointF(10.9, 15), QPointF(15.9, 9.4)])
     elif name == "bell":
         path = QPainterPath(QPointF(6, 16.5))
         path.lineTo(6, 11)
