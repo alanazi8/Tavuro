@@ -37,8 +37,8 @@ MAX_M3U_LINE = 64 << 10        # longer #EXTINF / #EXTM3U lines are cut: real on
 MAX_M3U_FIELD = 4096           # one name, group, logo or address
 MAX_GUIDE_CHANNELS = 200_000
 MAX_LINKED_LOGINS = 3          # Xtream servers a plain playlist's addresses may send the app to (see link_xtream_channels)
-MAX_GUIDE_ITEM = 1000          # elements inside one <programme> or <channel>
-MAX_GUIDE_TEXT = 256 << 10     # text inside one <programme> or <channel>
+MAX_GUIDE_ITEM = 1000          # elements inside one <program> or <channel>
+MAX_GUIDE_TEXT = 256 << 10     # text inside one <program> or <channel>
 # Guide times and account expiry come from the provider as moments in time. Anything outside 1970-3000 is impossible
 # and would also break date display (Windows can't show dates outside that range), so it's dropped or treated as
 # unknown. Times that are merely wrong (an hour off, wrong time zone) are kept as they are.
@@ -554,7 +554,7 @@ def _decoded(text):
 
 
 def fill_gaps(conn, src, progress, keep_days, stopped=lambda: False):
-    """Fill in past programmes for catch-up channels from the provider's own listing, which reaches back further than
+    """Fill in past programs for catch-up channels from the provider's own listing, which reaches back further than
     its XMLTV guide. Used when the app missed days. What's already stored stays; only empty time is filled. This is
     a request per channel, so it can take minutes: stopped (closing the app) ends it, and the next refresh carries on."""
     source_id, now = src["id"], int(time.time())
@@ -569,7 +569,7 @@ def fill_gaps(conn, src, progress, keep_days, stopped=lambda: False):
         if stopped():
             return added
         if i % 20 == 1:
-            progress(f"{src['name']}: filling in past programmes, {len(channels) - i + 1:,} channels to go")
+            progress(f"{src['name']}: filling in past programs, {len(channels) - i + 1:,} channels to go")
         try:
             data = x.call("get_simple_data_table", stream_id=channel["stream_id"])
             failures = 0
@@ -721,7 +721,7 @@ def parse_xmltv_time(value):
 
 
 def _store_incoming(conn, source_id, keep_days):
-    """Swap in the parsed guide. Each channel's rows starting at or after the feed's first programme are replaced;
+    """Swap in the parsed guide. Each channel's rows starting at or after the feed's first program are replaced;
     earlier ones stay, because a feed only reaches back about a day and the history has to build up here."""
     conn.execute("CREATE INDEX IF NOT EXISTS temp.ix_incoming ON incoming(epg_key, start)")
     conn.execute("DELETE FROM programmes WHERE source_id=? AND start>="
@@ -800,7 +800,7 @@ def import_xmltv(conn, source_id, path, progress, label, keep_days=DEFAULT_PAST_
                             conn.executemany(insert, batch)
                             total += len(batch)
                             batch.clear()
-                            progress(f"{label}: {total:,} programmes")
+                            progress(f"{label}: {total:,} programs")
                     root.clear()
                 elif el.tag == "channel":
                     if len(xml_ids) >= MAX_GUIDE_CHANNELS:
@@ -969,7 +969,7 @@ def refresh_source(conn, source_id, progress, changed=lambda: None, keep_days=DE
                 finally:
                     os.remove(tmp)
                 mark_updated(conn, source_id, GUIDE)
-                lines.append(f"{count:,} programmes")
+                lines.append(f"{count:,} programs")
             except Exception as e:  # guide failure must not lose the channel list
                 failures.append(f"guide failed: {e}")
         if src["kind"] == "xtream" and missed_days and has_channels and not stopped():
@@ -977,7 +977,7 @@ def refresh_source(conn, source_id, progress, changed=lambda: None, keep_days=DE
             try:
                 added = fill_gaps(conn, load_source(conn, source_id), progress, keep_days, stopped)
                 if added:
-                    lines.append(f"{added:,} past programmes filled in")
+                    lines.append(f"{added:,} past programs filled in")
             except Exception as e:  # the guide itself is already in; the next refresh can try again
-                failures.append(f"filling in past programmes failed: {e}")
+                failures.append(f"filling in past programs failed: {e}")
     return f"{name}: " + (", ".join(lines) or "nothing new") + "".join(f"  ·  {f}" for f in failures)

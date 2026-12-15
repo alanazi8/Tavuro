@@ -923,7 +923,7 @@ class VideoView(_Surface):
     def mousePressEvent(self, event):
         self._show_cursor()
         if event.button() == Qt.LeftButton:
-            # Double-clicks are recognised here: the native window does not always get one.
+            # Double-clicks are recognized here: the native window does not always get one.
             now = time.monotonic()
             interval = QGuiApplication.styleHints().mouseDoubleClickInterval() / 1000
             double = (now - self._last_press < interval

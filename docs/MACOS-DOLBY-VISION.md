@@ -1,12 +1,12 @@
 # Dolby Vision on macOS
 
-Status: Dolby Vision **profile 5** titles play in mpv's own window on macOS (correct colours); everything else
+Status: Dolby Vision **profile 5** titles play in mpv's own window on macOS (correct colors); everything else
 plays inside StreamPilot. This note records why, what was tried, and the option left to try for playing Dolby
 Vision inside the app as well.
 
 ## The problem
 
-Profile 5 (common on Apple TV+ and other 4K WEB releases) stores colour in Dolby's own IPTPQc2 form. A player
+Profile 5 (common on Apple TV+ and other 4K WEB releases) stores color in Dolby's own IPTPQc2 form. A player
 that doesn't convert it shows a purple and green picture. In mpv the conversion is done by **libplacebo**, which
 is what mpv's `gpu-next` renderer uses. On Windows StreamPilot uses `gpu-next` and these titles look right.
 
@@ -16,7 +16,7 @@ is what mpv's `gpu-next` renderer uses. On Windows StreamPilot uses `gpu-next` a
 |---|---|
 | Embed mpv's window in ours (`wid`), as on Windows | Not possible: mpv's current macOS outputs (cocoa-cb, macvk) don't embed into another app's view, and creating the player that way from the main thread hangs. mpv opens its own window instead. |
 | mpv's render API into a Qt OpenGL widget (what StreamPilot uses) | Works for everything, but only with mpv's older `gpu` renderer: `gpu-next` needs Vulkan on macOS ([mpv#12993](https://github.com/mpv-player/mpv/issues/12993)) and the render API offers OpenGL, D3D11 and software only. macOS OpenGL is 4.1, and libplacebo didn't start on it (mpv 0.42, libplacebo 7.387). Result: profile 5 shows purple. |
-| mpv's own window, `--vo=gpu-next --gpu-context=macvk` (Vulkan through MoltenVK) | Correct colours. Tested on an M4 MacBook Air, Homebrew mpv 0.42. |
+| mpv's own window, `--vo=gpu-next --gpu-context=macvk` (Vulkan through MoltenVK) | Correct colors. Tested on an M4 MacBook Air, Homebrew mpv 0.42. |
 
 Apple's own apps (TV, QuickTime) use AVFoundation, which has Apple's licensed Dolby Vision support, but it
 doesn't play MKV, which most IPTV movies and episodes are, so it can't replace mpv.
@@ -30,14 +30,14 @@ doesn't play MKV, which most IPTV movies and episodes are, so it can't replace m
   and continues the same title, from the same position, in the **mpv app** (Homebrew's `mpv` program) in its own
   fullscreen window (`--vo=gpu-next --gpu-context=macvk`), with mpv's own keys and controls.
 - It's a separate program on purpose (`_DolbyVisionWindow`). A second libmpv inside our process was tried first:
-  its window showed the right colours but never got the keyboard (macOS beeped on every key), because only as an
+  its window showed the right colors but never got the keyboard (macOS beeped on every key), because only as an
   app of its own does mpv receive key events, and it needs our main thread at moments, which risks hangs.
 - StreamPilot talks to it over mpv's JSON IPC socket, in a temporary folder only this account can open. The stream
   address (which can contain the provider login) goes over that socket, never on the command line, which other
   accounts can see. The app reads `time-pos` and `duration` every half second, for resuming.
 - Closing the window or pressing Q emits `handedBack` (playback stops, the position is saved for resuming).
   Reaching the end (mpv reports `end-file` with reason `eof`) emits `finished`, so episode autoplay continues.
-- Without the mpv program (`brew install mpv`), the title keeps playing in the app, with a note about the colours.
+- Without the mpv program (`brew install mpv`), the title keeps playing in the app, with a note about the colors.
 
 ## Option 3, not tried yet: convert Dolby Vision before OpenGL draws it
 

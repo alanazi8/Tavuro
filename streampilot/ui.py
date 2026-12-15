@@ -47,7 +47,7 @@ RESUME_SAVE_TICKS = 20  # position ticks (500 ms each) between resume saves
 LIVE, EPISODE, CATCHUP = "live", "episode", db.CATCHUP
 RECORDING = "recording"  # playing a recorded file
 DOWNLOAD_KINDS = (db.MOVIE, EPISODE)  # recordings rows that are downloads of a movie or an episode
-GUIDE_KINDS = (db.EPG, CATCHUP)  # Search rows of programmes rather than channels
+GUIDE_KINDS = (db.EPG, CATCHUP)  # Search rows of programs rather than channels
 CATCHUP_LAG = 120      # seconds behind live the archive is trusted to reach
 CATCHUP_NEAR_LIVE = 120  # this close to the present, go live instead of opening the archive again
 CATCHUP_MIN_PLAYED = 5  # seconds a stream has to play before reopening it counts as progress
@@ -266,7 +266,7 @@ class CategoryDelegate(QStyledItemDelegate):
         icon = index.data(Qt.DecorationRole)
         icon_w, icon_h = t.px(icons.LIST_ICON_W), t.px(icons.LIST_ICON_H)
         if isinstance(icon, QIcon) and not icon.isNull():
-            # The list icons have a spotlight version; folders and branches keep their own colours.
+            # The list icons have a spotlight version; folders and branches keep their own colors.
             mode = QIcon.Selected if spot and kind not in ("folder", "folder_open", "child") else QIcon.Normal
             icon.paint(p, QRect(x, r.center().y() - icon_h // 2, icon_w, icon_h), Qt.AlignCenter, mode)
         x += icon_w + t.px(10)
@@ -361,7 +361,7 @@ PINNED_LOOK = {db.CONTINUE: ("Continue watching", "continue"), db.FAVORITES: ("F
 
 
 def brand_pixmap(size):
-    """The app's mark: a play button cut into a light tile, with a small cue light in the accent colour."""
+    """The app's mark: a play button cut into a light tile, with a small cue light in the accent color."""
     k = 4
     pixmap = QPixmap(size * k, size * k)
     pixmap.fill(Qt.transparent)
@@ -979,7 +979,7 @@ class Importer(QThread):
 
 class DayBar(QWidget):
     """Which day the schedule under the player shows:  ‹  Today · Mon 14 Dec  ›   Back to today.
-    A picked programme the archive still holds gets a Watch button here too."""
+    A picked program the archive still holds gets a Watch button here too."""
 
     changed = Signal()
     watchRequested = Signal()
@@ -1013,7 +1013,7 @@ class DayBar(QWidget):
         self.watch.setFocusPolicy(Qt.NoFocus)
         self.watch.hide()
         row.addWidget(self.watch)
-        # Record the picked programme (or download it from the archive): the same as right-click › Record.
+        # Record the picked program (or download it from the archive): the same as right-click › Record.
         self.record = QPushButton(GAP + "Record", objectName="TrackPill", clicked=lambda: self.recordRequested.emit())
         self.record.setFocusPolicy(Qt.NoFocus)
         self.record.hide()
@@ -1081,7 +1081,7 @@ class LogoTile(QWidget):
 
 
 class WhenBar(QWidget):
-    """When a programme airs:  18:30 ━━━━━━━━━━━━━━────────── 20:30    57 min left
+    """When a program airs:  18:30 ━━━━━━━━━━━━━━────────── 20:30    57 min left
     (no bar for one that isn't on: "Tomorrow  ·  20:30 – 21:30")."""
 
     def __init__(self, parent=None):
@@ -1138,8 +1138,8 @@ MARK_ROLE = Qt.UserRole + 1  # a schedule row's mark: "catchup" (in the archive)
 
 
 class ScheduleDelegate(QStyledItemDelegate):
-    """A programme in the day's schedule:   18:30   NOW   Tennis Masters Final
-    The mark column after the time says what a programme offers: ⟲ in the archive, 🔔 a reminder is set. The row
+    """A program in the day's schedule:   18:30   NOW   Tennis Masters Final
+    The mark column after the time says what a program offers: ⟲ in the archive, 🔔 a reminder is set. The row
     picked (the open one) grows downwards to show its times, its description and what a double-click does; it
     grows down, never up, so the row stays under the mouse for the second click."""
 
@@ -1148,7 +1148,7 @@ class ScheduleDelegate(QStyledItemDelegate):
     def __init__(self, view):
         super().__init__(view)
         self.view = view
-        self.open_start = None  # the start of the open programme
+        self.open_start = None  # the start of the open program
         self.closing = set()     # rows open before it, which close once a double-click can no longer land
 
     def set_open(self, start):
@@ -1181,7 +1181,7 @@ class ScheduleDelegate(QStyledItemDelegate):
 
     @staticmethod
     def hint(prog, mark, now=None):
-        """What a double-click on this programme does."""
+        """What a double-click on this program does."""
         now = time.time() if now is None else now
         if prog["stop"] <= now:
             return "Double-click to watch from the start" if mark == "catchup" else "Not in the provider's archive"
@@ -1269,7 +1269,7 @@ class ScheduleDelegate(QStyledItemDelegate):
         right = r.right() - t.px(12)
         font = t.font(10, QFont.DemiBold if airing or self._is_open(prog) else QFont.Normal)
         p.setFont(font)
-        # A programme that has gone stays readable while the archive holds it, and fades when it doesn't.
+        # A program that has gone stays readable while the archive holds it, and fades when it doesn't.
         p.setPen(ink if selected or not past else dim if mark == "catchup" else t.faint)
         p.drawText(QRect(tx, line.top(), right - tx, line.height()), Qt.AlignLeft | Qt.AlignVCenter,
                    QFontMetrics(font).elidedText(prog["title"] or "No title", Qt.ElideRight, right - tx))
@@ -1302,7 +1302,7 @@ class ScheduleDelegate(QStyledItemDelegate):
 
 
 class ReminderToast(QWidget):
-    """A small window in the corner of the screen when a programme with a reminder is about to start. It stays on
+    """A small window in the corner of the screen when a program with a reminder is about to start. It stays on
     top of a fullscreen player and doesn't take the keyboard away from it."""
 
     watchRequested = Signal()
@@ -1826,13 +1826,13 @@ class MainWindow(QMainWindow):
         self.play_source = None
         self.previous = None
         self.closing = False
-        self._recordable = None  # the programme picked in the info panel, for its Record button
+        self._recordable = None  # the program picked in the info panel, for its Record button
         self._recording_kinds = {}  # recording id -> kind, for the ones running (downloads queue one at a time)
         self._restored = False  # a backup was restored: the app restarts without saving over its settings
         self.settings_dialog = None  # while open: told when a cleared guide has reloaded
         self.info_row = None         # the channel shown under the player
-        self.picked = False          # a programme was picked there, so the minute timer leaves the panel alone
-        self.picked_programme = None  # the picked programme when the archive holds it
+        self.picked = False          # a program was picked there, so the minute timer leaves the panel alone
+        self.picked_programme = None  # the picked program when the archive holds it
         self.fullscreen = False
         self.importer = None
         self.queued_refresh = {}   # {source id: {parts}} asked for while an update was running
@@ -1880,7 +1880,7 @@ class MainWindow(QMainWindow):
         self.update_timer.start()
         self.reminder_timer = QTimer(self, interval=REMINDER_CHECK_MS, timeout=self._check_reminders)
         self.reminder_timer.start()
-        # Recording: one Recorder thread per programme being saved; the timer starts due ones and follows them.
+        # Recording: one Recorder thread per program being saved; the timer starts due ones and follows them.
         self.recorders = {}         # recording id -> Recorder
         self.keep_awake = KeepAwake()
         self.tray = None            # the system tray icon, once the window has gone to the tray
@@ -1962,7 +1962,7 @@ class MainWindow(QMainWindow):
                 self.guide_button = QPushButton("TV Guide", objectName="Tab", checkable=True)
                 self.guide_button.setFocusPolicy(Qt.NoFocus)
                 self.guide_button.setCursor(Qt.PointingHandCursor)
-                self.guide_button.setToolTip("Every channel's programmes on a timeline (Ctrl+G)")
+                self.guide_button.setToolTip("Every channel's programs on a timeline (Ctrl+G)")
                 self.guide_button.clicked.connect(lambda: self.set_live_view(GUIDE))
                 self.tab_group.addButton(self.guide_button)
                 top.addWidget(self.guide_button)
@@ -2586,7 +2586,7 @@ class MainWindow(QMainWindow):
             return
         now = time.time()
         if any(r["now_stop"] and r["now_stop"] <= now for r in self.model.rows):
-            # A programme ended: re-query so the list shows what is on now.
+            # A program ended: re-query so the list shows what is on now.
             self.model.set_rows(self.lib.channels(self.source_id, self._group_filter(LIVE), None,
                                                   self.sorts[LIVE]["items"]))
             self._sync_guide()
@@ -2595,7 +2595,7 @@ class MainWindow(QMainWindow):
         if self.day_bar.day == 0 and not self.picked:
             self._show_info(self._current_row())
         elif self.info_row is not None:
-            # A programme is open in the schedule, or another day shows: only what's on now moves on.
+            # A program is open in the schedule, or another day shows: only what's on now moves on.
             self._show_now(self.info_row, not self.day_bar.isHidden())
             self.schedule.viewport().update()
 
@@ -3113,7 +3113,7 @@ class MainWindow(QMainWindow):
             self._open_series(row)
 
     def _play_channel_of(self, row, sid=None):
-        """Play a programme's channel, zapping through the channel list when it's in there. `sid` is the playlist
+        """Play a program's channel, zapping through the channel list when it's in there. `sid` is the playlist
         the channel belongs to when it isn't the one shown (back to live from another playlist's catch-up)."""
         i = self.model.row_of(lambda r: r["id"] == row["id"]) if sid in (None, self.source_id) else -1
         if i >= 0:
@@ -3258,7 +3258,7 @@ class MainWindow(QMainWindow):
         return self.playing["kind"] if self.playing else None
 
     def _playing_vod(self):
-        """Something with a timeline: a movie, an episode, or a programme from the archive."""
+        """Something with a timeline: a movie, an episode, or a program from the archive."""
         return self._playing_kind() in (db.MOVIE, EPISODE, CATCHUP, RECORDING)
 
     def _current_row(self):
@@ -3536,8 +3536,8 @@ class MainWindow(QMainWindow):
             action.setChecked(self.video.picture == key)
         self._add_playing_record_actions(menu)
         if self._playing_kind() == CATCHUP:
-            menu.addAction("Previous programme", lambda: self.zap(-1))
-            menu.addAction("Next programme", lambda: self.zap(1))
+            menu.addAction("Previous program", lambda: self.zap(-1))
+            menu.addAction("Next program", lambda: self.zap(1))
             menu.addAction(icons.icon("live"), "Go live", self._go_live)
         menu.addAction(icons.icon("info"), "Playback info", lambda: self.video.osd("\n".join(self.video.playback_info()), 8000))
         self._sleep_menu(menu)
@@ -3577,7 +3577,7 @@ class MainWindow(QMainWindow):
         menu = self._menu()
         self._add_playing_record_actions(menu)
         if not menu.actions():
-            menu.addAction("This programme can't be recorded").setEnabled(False)
+            menu.addAction("This program can't be recorded").setEnabled(False)
         button = self.transport.record_button
         menu.exec(button.mapToGlobal(QPoint(0, -menu.sizeHint().height())))
 
@@ -3587,7 +3587,7 @@ class MainWindow(QMainWindow):
             self.transport.set_recording(self.lib.running_recording(self.play_source, p["name"]) is not None)
 
     def _add_playing_record_actions(self, menu):
-        """Right-click the video: record the programme on now, or download the catch-up programme playing."""
+        """Right-click the video: record the program on now, or download the catch-up program playing."""
         p, kind = self.playing, self._playing_kind()
         if kind == CATCHUP:
             programme = {"start": p["start"], "stop": p["stop"], "title": p["title"]}
@@ -3596,9 +3596,9 @@ class MainWindow(QMainWindow):
             self._add_channel_record_actions(menu, p, sid=self.play_source)
 
     def _add_channel_record_actions(self, menu, channel, sid=None, with_current=True):
-        """Record a channel from now: its current programme when the guide has one, and always a set time
+        """Record a channel from now: its current program when the guide has one, and always a set time
         (30 minutes to 3 hours, or a custom time), so a channel without a guide can be recorded too.
-        with_current=False: the menu already offers the current programme."""
+        with_current=False: the menu already offers the current program."""
         sid = self.source_id if sid is None else sid
         if sid is None or channel is None:
             return
@@ -3656,7 +3656,7 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(f"Couldn't read {name}: it isn't a subtitle file mpv understands", 8000)
 
     def _show_programme(self, p):
-        """A programme picked in the schedule, the guide or a search opens in the schedule under the player (its
+        """A program picked in the schedule, the guide or a search opens in the schedule under the player (its
         times, its description, what a double-click does), and Watch and Record act on it. The block above keeps
         what's on now, so nothing moves under the mouse between the two clicks of a double-click."""
         self.picked = True
@@ -3691,7 +3691,7 @@ class MainWindow(QMainWindow):
         return None
 
     def _update_record_picked(self):
-        """The info panel's Record button for the picked programme: Record, Cancel / Stop, or Download."""
+        """The info panel's Record button for the picked program: Record, Cancel / Stop, or Download."""
         p, row, button = self._recordable, self.info_row, self.day_bar.record
         label = None
         if p is not None and row is not None and self.source_id is not None:
@@ -3704,8 +3704,8 @@ class MainWindow(QMainWindow):
         button.setVisible(label is not None)
         if label:
             button.setText(GAP + label)
-            button.setToolTip({"Download": "Save this programme from the archive to your recordings"}.get(
-                label, "Record this programme  ·  Recordings at the top lists them"))
+            button.setToolTip({"Download": "Save this program from the archive to your recordings"}.get(
+                label, "Record this program  ·  Recordings at the top lists them"))
 
     def _resume_download(self, rec_id):
         """Carry on with a download that was stopped or cut off, after what's already saved."""
@@ -3892,7 +3892,7 @@ class MainWindow(QMainWindow):
 
     def _activate_programme(self, row, programme):
         """Enter in the guide, or a double-click in the schedule: what's on now plays (fullscreen when it already
-        does), a past programme plays from the archive, a later one gets a reminder."""
+        does), a past program plays from the archive, a later one gets a reminder."""
         now = time.time()
         if programme is not None and programme["stop"] <= now:
             if db.catchup_ok(row, programme):
@@ -3948,7 +3948,7 @@ class MainWindow(QMainWindow):
         menu.addAction(icons.icon("play"), "Play", lambda: self._play_channel_of(row))
         menu.exec(self.schedule.viewport().mapToGlobal(pos))
 
-    # Recording: live programmes as they air, and downloads from the archive
+    # Recording: live programs as they air, and downloads from the archive
     def _freeze_context(self):
         """For freeze.log (read from another thread while the window is stuck): what was on, and the settings."""
         p = self.playing or {}
@@ -3967,7 +3967,7 @@ class MainWindow(QMainWindow):
                                           error="StreamPilot was closed")
 
     def _add_record_actions(self, menu, channel, programme, sid=None):
-        """Record / Cancel / Stop / Download entries for one programme of a channel."""
+        """Record / Cancel / Stop / Download entries for one program of a channel."""
         sid = self.source_id if sid is None else sid
         if programme is None or channel is None or sid is None:
             return
@@ -3985,7 +3985,7 @@ class MainWindow(QMainWindow):
                            lambda: self._record(channel, programme, "catchup", sid=sid))
 
     def _record(self, channel, programme, kind="live", sid=None):
-        """Add a programme to the recordings: live ones start at their time, archive downloads start now."""
+        """Add a program to the recordings: live ones start at their time, archive downloads start now."""
         sid = self.source_id if sid is None else sid
         if sid is None:
             return
@@ -4027,7 +4027,7 @@ class MainWindow(QMainWindow):
             row = self.lib.recording(rec_id)
             if row is not None and row["status"] == "scheduled":
                 self.lib.delete_recording(rec_id)
-                self._record_notice(f"Recording cancelled: “{row['title']}”")
+                self._record_notice(f"Recording canceled: “{row['title']}”")
         self._tick_recordings()
 
     def _tick_recordings(self):
@@ -4305,7 +4305,7 @@ class MainWindow(QMainWindow):
         if self.source_id is None or not field(channel, "epg_key"):
             return
         if programme["start"] <= time.time():
-            self.statusBar().showMessage("That programme has already started", 5000)
+            self.statusBar().showMessage("That program has already started", 5000)
             return
         prog = {"epg_key": channel["epg_key"], "start": programme["start"], "stop": programme["stop"],
                 "title": programme["title"]}
@@ -4313,7 +4313,7 @@ class MainWindow(QMainWindow):
         when = when_text(prog["start"], prog["stop"])
         self.statusBar().showMessage(
             f"Reminder set: “{prog['title']}” on {channel['name']}, {when}" if added
-            else f"Reminder cancelled: “{prog['title']}”", 8000)
+            else f"Reminder canceled: “{prog['title']}”", 8000)
         self.guide_view.reminders = self.lib.reminder_keys(self.source_id)
         self.guide_view.viewport().update()
         if self.info_row is not None and self.info_row["epg_key"] == prog["epg_key"]:
@@ -4329,7 +4329,7 @@ class MainWindow(QMainWindow):
         starts = "starts now" if r["start"] <= time.time() else f"starts at {hhmm(r['start'])}"
         others = f"  ·  and {len(due) - 1} more" if len(due) > 1 else ""
         screen = self.screen().availableGeometry() if self.screen() else self.frameGeometry()
-        self.toast.show_reminder(r["title"] or "Programme", f"{r['channel']}  ·  {starts}{others}", screen)
+        self.toast.show_reminder(r["title"] or "Program", f"{r['channel']}  ·  {starts}{others}", screen)
         if self.playing:
             self.video.osd(f"Reminder: {r['title']}  {starts} on {r['channel']}   ·   W to watch", 8000)
         self.statusBar().showMessage(f"Reminder: “{r['title']}” {starts} on {r['channel']}", 30000)
@@ -4688,7 +4688,7 @@ class MainWindow(QMainWindow):
         self._update_idle()
 
     def _open_catchup(self, offset, retries=0):
-        """Ask the archive for this programme from `offset` seconds in, to the minute: that's all the URL can say."""
+        """Ask the archive for this program from `offset` seconds in, to the minute: that's all the URL can say."""
         p = self.playing
         self.seek_timer.stop()
         begin = int(p["start"] + offset) // 60 * 60
@@ -4706,7 +4706,7 @@ class MainWindow(QMainWindow):
             self._open_catchup(max(0.0, p["base"] + pos), retries)
 
     def _neighbour(self, p, step):
-        """The programme after (step 1) or before (step -1) this one on its channel, or None."""
+        """The program after (step 1) or before (step -1) this one on its channel, or None."""
         sid, key = self.play_source, p["epg_key"]
         if step > 0:
             rows = self.lib.schedule(sid, key, p["stop"], p["stop"] + 12 * 3600)
@@ -4733,7 +4733,7 @@ class MainWindow(QMainWindow):
             self._open_catchup(self.playing["pos"])
 
     def _catchup_ended(self, p):
-        """The open stream ran out: more of this programme, the next one, or live."""
+        """The open stream ran out: more of this program, the next one, or live."""
         now = time.time()
         reachable = min(p["stop"], now - CATCHUP_LAG) - p["start"]
         played = p["pos"] - p.get("opened_at", 0.0)
@@ -5049,7 +5049,7 @@ class MainWindow(QMainWindow):
                             + (f", and the {more} episode{'s' * (more != 1)} before it" if more else ""))
 
     def _ask_mark_earlier(self, row, earlier):
-        """"all", "one", or None (cancelled). "Remember my choice" saves it to Settings › Player."""
+        """"all", "one", or None (canceled). "Remember my choice" saves it to Settings › Player."""
         first, last = earlier[0], earlier[-1]
         span = (f"S{first['season']} E{first['episode']}" if len(earlier) == 1 else
                 f"S{first['season']} E{first['episode']} to S{last['season']} E{last['episode']}")
@@ -5608,10 +5608,10 @@ class MainWindow(QMainWindow):
     def _guide_summary(self):
         count, oldest = self.lib.guide_stats()
         since = f", back to {date_text(oldest, '%d %b')}" if oldest and local_dt(oldest) else ""
-        return f"Stored now: {count:,} programmes{since}. The whole library is {db.DB_PATH.stat().st_size / 1e6:,.0f} MB."
+        return f"Stored now: {count:,} programs{since}. The whole library is {db.DB_PATH.stat().st_size / 1e6:,.0f} MB."
 
     def _clear_guide(self, dialog):
-        if QMessageBox.question(dialog, APP_NAME, "Clear the TV guide?\n\nPast programmes kept on this PC are deleted "
+        if QMessageBox.question(dialog, APP_NAME, "Clear the TV guide?\n\nPast programs kept on this PC are deleted "
                                 "and can't be downloaded again. The current guide reloads right away.") != QMessageBox.Yes:
             return
         self.lib.clear_guide()
@@ -5775,6 +5775,6 @@ class MainWindow(QMainWindow):
         self.imdb_worker.stop()
         self.imdb_worker.wait()  # it checks for the stop often; at worst a stalled download times out
         if self.importer and self.importer.isRunning():
-            self.importer.requestInterruption()  # filling in past programmes stops here and carries on next time
+            self.importer.requestInterruption()  # filling in past programs stops here and carries on next time
             self.importer.wait()  # let an in-progress refresh finish its DB transaction
         super().closeEvent(event)

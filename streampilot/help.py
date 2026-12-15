@@ -31,11 +31,11 @@ SECTIONS = [
     ]),
     ("TV Guide", "guide", [
         ("↑ ↓", "Channels"),
-        ("← →", "Programmes"),
+        ("← →", "Programs"),
         ("Home", "Back to now"),
         ("Enter", "Play now, watch past, or remind me"),
         ("Shift+Wheel", "Scroll through time"),
-        ("W", "Watch a reminded programme"),
+        ("W", "Watch a reminded program"),
         ("Right-click", "Record, or download from the archive"),
     ]),
     ("Movies, episodes and catch-up", "movie", [

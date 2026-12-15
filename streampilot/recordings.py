@@ -41,11 +41,11 @@ class RecordingsDialog(QDialog):
         self.resize(THEME.px(980), THEME.px(520))
         layout = QVBoxLayout(self)
         layout.setSpacing(10)
-        self.empty = QLabel("Nothing recorded yet. Right-click a programme in the TV guide, a schedule or search › "
+        self.empty = QLabel("Nothing recorded yet. Right-click a program in the TV guide, a schedule or search › "
                             "Record, or right-click the video while watching.", objectName="Dim", wordWrap=True)
         layout.addWidget(self.empty)
         self.table = QTableWidget(0, 5)
-        self.table.setHorizontalHeaderLabels(["Programme", "Channel / series", "When", "Status", "Size"])
+        self.table.setHorizontalHeaderLabels(["Program", "Channel / series", "When", "Status", "Size"])
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SingleSelection)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)

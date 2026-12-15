@@ -82,7 +82,7 @@ def duration_text(seconds):
 
 
 def _font(px, weight=QFont.Normal, families=None):
-    from .fonts import make  # (fonts and common import from this module's neighbours; kept local)
+    from .fonts import make  # (fonts and common import from this module's neighbors; kept local)
     f = make(families or UI_FONTS, weight)
     f.setPixelSize(max(9, int(px)))
     return f
@@ -101,7 +101,7 @@ def _initials(name):
 
 
 def draw_play_pause(p, rect, paused, color):
-    """A play triangle (when paused) or two pause bars, centred in rect."""
+    """A play triangle (when paused) or two pause bars, centered in rect."""
     p.setPen(Qt.NoPen)
     p.setBrush(color)
     c = rect.center()
@@ -115,7 +115,7 @@ def draw_play_pause(p, rect, paused, color):
 
 
 def draw_fullscreen_icon(p, rect, leave, color, k=0.2):
-    """Four corner brackets centred in rect: pointing out (enter fullscreen) or in (leave it)."""
+    """Four corner brackets centered in rect: pointing out (enter fullscreen) or in (leave it)."""
     c = rect.center()
     size = min(rect.width(), rect.height())
     half, arm = size * k * 1.15, size * k * 0.75
@@ -134,7 +134,7 @@ def draw_fullscreen_icon(p, rect, leave, color, k=0.2):
 
 
 def draw_next_icon(p, rect, color):
-    """Skip-to-next: a play triangle followed by a bar, centred in rect."""
+    """Skip-to-next: a play triangle followed by a bar, centered in rect."""
     p.setPen(Qt.NoPen)
     p.setBrush(color)
     c = rect.center()
@@ -349,7 +349,7 @@ def render_banner(data, osd_w, osd_h, info, logo):
     p.drawText(title_rect, Qt.AlignLeft | Qt.AlignVCenter,
                QFontMetrics(title_font).elidedText(data["title"], Qt.ElideRight, width))
 
-    # The progress line: how far into the programme, or where you are in the film.
+    # The progress line: how far into the program, or where you are in the film.
     p.setFont(num)
     if live:
         if data.get("now"):

@@ -108,7 +108,7 @@ On a Mac:
 - **Data** is in `~/Library/Application Support/StreamPilot`. Logins are encrypted with a key in your **login
   keychain**: the first time, macOS asks whether "python" may use it. Click **Always Allow**.
 - **Dolby Vision profile 5** titles (some 4K series and films) open in mpv's own fullscreen window, which shows
-  their colours correctly. Space pauses, the arrow keys seek, moving the mouse shows mpv's controls, and **Q** or
+  their colors correctly. Space pauses, the arrow keys seek, moving the mouse shows mpv's controls, and **Q** or
   closing the window brings you back to StreamPilot, with your place saved. Everything else plays inside
   StreamPilot. See [docs/MACOS-DOLBY-VISION.md](docs/MACOS-DOLBY-VISION.md) for why.
 - To update: `git pull` in the folder (or download the ZIP again), then `bash run-macos.sh`.

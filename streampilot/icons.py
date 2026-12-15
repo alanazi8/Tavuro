@@ -12,7 +12,7 @@ from .common import THEME
 
 SCALE = 4  # drawn at 4x and scaled down
 _cache = {}
-_pixmaps = {}  # pixmap(): drawn icons by (name, size, colour, canvas, offset)
+_pixmaps = {}  # pixmap(): drawn icons by (name, size, color, canvas, offset)
 
 
 def _star(cx, cy, outer, inner):
@@ -48,7 +48,7 @@ def _draw(p, name, color):
     if name == "live":  # a TV
         p.drawRoundedRect(QRectF(2.5, 6.5, 19, 13.5), 2.2, 2.2)
         p.drawPolyline([QPointF(8, 2.5), QPointF(12, 6.5), QPointF(16, 2.5)])
-    elif name == "guide":  # a programme grid
+    elif name == "guide":  # a program grid
         p.drawRoundedRect(QRectF(2.5, 3.5, 19, 17), 2.2, 2.2)
         line(2.5, 9, 21.5, 9)
         line(2.5, 14.8, 21.5, 14.8)
@@ -255,7 +255,7 @@ def pixmap(name, size, color=None, canvas=None, offset=(0, 0)):
     return pm
 
 
-TEXT = object()  # icon(): "in the theme's text colour"
+TEXT = object()  # icon(): "in the theme's text color"
 
 
 def icon(name, color=None, selected_color=TEXT, size=24):

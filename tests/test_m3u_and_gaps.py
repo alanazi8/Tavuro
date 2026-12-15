@@ -1,4 +1,4 @@
-"""Catch-up from M3U playlists, and filling in past programmes. Run: python -m unittest discover tests"""
+"""Catch-up from M3U playlists, and filling in past programs. Run: python -m unittest discover tests"""
 import base64
 import os
 import sys

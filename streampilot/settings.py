@@ -347,7 +347,7 @@ class SettingsDialog(PrefsDialog):
         combo(form, "← → skip by", "seek_step",
               [(f"{n} seconds" + ("  (default)" if n == DEFAULTS["seek_step"] else ""), n) for n in SEEK_STEPS])
         self.combos["seek_step"].setToolTip("How far one press of the left or right arrow jumps in a movie, episode "
-                                            "or catch-up programme. Shift + arrow jumps a minute.")
+                                            "or catch-up program. Shift + arrow jumps a minute.")
         combo(form, "Live TV buffer", "live_buffer",
               [("Off: as close to live as the stream allows  (default)" if n == 0 else f"{n} seconds behind live", n)
                for n in LIVE_BUFFERS])
@@ -360,7 +360,7 @@ class SettingsDialog(PrefsDialog):
         self.autoplay.toggled.connect(lambda on: self._set("autoplay_next", on))
         form.addRow("", self.autoplay)
         combo(form, "Marking an episode watched", "mark_earlier", MARK_EARLIER)
-        self.autoplay_catchup = WrapCheckBox("Play the next catch-up programme automatically")
+        self.autoplay_catchup = WrapCheckBox("Play the next catch-up program automatically")
         self.autoplay_catchup.toggled.connect(lambda on: self._set("autoplay_catchup", on))
         form.addRow("", self.autoplay_catchup)
         self.play_last = WrapCheckBox("Play the last channel when StreamPilot starts")
@@ -463,17 +463,17 @@ class SettingsDialog(PrefsDialog):
         tabs.addTab(updates, "Updates")
 
         guide, form = page()
-        combo(form, "Keep past programmes", "guide_past_days",
+        combo(form, "Keep past programs", "guide_past_days",
               [(f"{n} day{'s' * (n != 1)}" + ("  (default)" if n == DEFAULT_PAST_DAYS else ""), n)
                for n in GUIDE_PAST_DAYS])
         self.guide_info = QLabel(objectName="Dim", wordWrap=True)
         form.addRow(self.guide_info)
         form.addRow(QPushButton("Clear TV guide…", clicked=lambda: self.clearGuide.emit()))
-        note = QLabel("Providers' guides usually reach only about a day back, so past programmes build up here day "
+        note = QLabel("Providers' guides usually reach only about a day back, so past programs build up here day "
                       "by day. After a longer break, catch-up channels on Xtream accounts are filled in from the "
                       "provider as far as it can; other channels keep a gap, and choosing more days keeps more from "
                       "now on rather than filling in the past.\n\n"
-                      "With fewer days, older programmes go at the next guide update. Clearing deletes everything "
+                      "With fewer days, older programs go at the next guide update. Clearing deletes everything "
                       "kept so far and reloads the current guide.", objectName="Dim", wordWrap=True)
         form.addRow(note)
         tabs.addTab(guide, "TV guide")
@@ -530,8 +530,8 @@ class SettingsDialog(PrefsDialog):
         self.to_tray.toggled.connect(lambda on: self._set("close_to_tray", on))
         form.addRow("", self.to_tray)
         form.addRow(QLabel(
-            "Record a programme from the TV guide, a channel's schedule or search (right-click › Record), or what "
-            "you're watching (right-click the video). A programme from the archive can be downloaded the same way. "
+            "Record a program from the TV guide, a channel's schedule or search (right-click › Record), or what "
+            "you're watching (right-click the video). A program from the archive can be downloaded the same way. "
             "The Recordings button at the top lists them, to play, stop or delete.\n\n"
             "StreamPilot has to be running for a recording to happen; minimized or in the tray is fine, and the "
             "screen may be off. With the first box ticked, the computer doesn't go to sleep by itself while "

@@ -1,4 +1,4 @@
-"""Local SQLite library: sources, channels, EPG programmes, movies/series and favorites.
+"""Local SQLite library: sources, channels, EPG programs, movies/series and favorites.
 
 Everything the UI shows comes from here, so browsing never waits on the network.
 """
@@ -212,8 +212,8 @@ DEFAULT_PAST_DAYS = 7
 PROGRAMME_MATCHES = 2000  # soonest first; more than the Search row shows, and cheap even for a two-letter search
 # Hourly filler rows some providers put on catch-up channels ("TimeShift 23"): no use as search results.
 NOT_PLACEHOLDER = "t.skey NOT GLOB 'time*shift [0-9]*' AND t.skey NOT IN ('timeshift', 'time shift')"
-# What's on now for each guide id in `keys`: the next programme to end, if it has started. CROSS JOIN fixes the order:
-# left to choose, SQLite can start from the programmes and go through every guide id for each one, which takes half
+# What's on now for each guide id in `keys`: the next program to end, if it has started. CROSS JOIN fixes the order:
+# left to choose, SQLite can start from the programs and go through every guide id for each one, which takes half
 # an hour instead of a fraction of a second (tests/test_guide.py checks the plan).
 ON_NOW = (" SELECT p.epg_key, t.title, p.start, p.stop FROM keys k"
           " CROSS JOIN programmes p INDEXED BY ix_programmes_ends ON p.source_id=:sid AND p.epg_key=k.epg_key"
@@ -221,7 +221,7 @@ ON_NOW = (" SELECT p.epg_key, t.title, p.start, p.stop FROM keys k"
           "   WHERE n.source_id=:sid AND n.epg_key=k.epg_key AND n.stop>:now)"
           " CROSS JOIN epg_titles t ON t.id=p.title_id WHERE p.start<=:now GROUP BY p.epg_key")
 MATCHING_TITLES = f"SELECT t.id FROM epg_titles t WHERE t.source_id=:sid AND t.skey LIKE :q AND {NOT_PLACEHOLDER}"
-# What both guide searches return for the programmes they found: playable like a channel, with its description.
+# What both guide searches return for the programs they found: playable like a channel, with its description.
 PROGRAMME_ROWS = (
     " SELECT f.epg_key || ':' || f.start AS pid, c.id, MIN(c.num) AS num, c.name, c.grp, c.logo, c.url, c.epg_key,"
     " c.stream_id, c.archive_days, c.catchup_mode, c.catchup_source, f.start, f.stop, t.title, d.descr FROM found f"
@@ -230,7 +230,7 @@ PROGRAMME_ROWS = (
     " CROSS JOIN programmes d ON d.source_id=f.source_id AND d.epg_key=f.epg_key AND d.start=f.start"
 )
 CATCHUP_EDGE = 300  # seconds kept clear of the archive's oldest moment, which moves on while you watch
-CATCHUP_STARTED = 60  # a programme needs to have been on this long to be in the archive
+CATCHUP_STARTED = 60  # a program needs to have been on this long to be in the archive
 WATCHED_TAIL = 90  # seconds from the end that count as finished
 STARTED_AFTER = 30  # seconds watched before something counts as started
 
@@ -424,14 +424,14 @@ def up_next(episodes):
 
 
 def catchup_ok(channel, programme, now=None):
-    """Can this programme be watched from the archive? The provider refuses anything past its exact limit."""
+    """Can this program be watched from the archive? The provider refuses anything past its exact limit."""
     now = time.time() if now is None else now
     days = channel["archive_days"]
     return bool(days) and now - days * 86400 + CATCHUP_EDGE <= programme["start"] <= now - CATCHUP_STARTED
 
 
 def purge_guide(conn, keep_days):
-    """Drop programmes that ended before the kept days, and titles nothing uses any more."""
+    """Drop programs that ended before the kept days, and titles nothing uses any more."""
     conn.execute("DELETE FROM programmes WHERE stop<?", (int(time.time()) - keep_days * 86400,))
     conn.execute("DELETE FROM epg_titles WHERE id NOT IN (SELECT title_id FROM programmes)")
 
@@ -537,7 +537,7 @@ def part_times(conn, source_id):
 def parts_due(conn, policies, opening, now=None):
     """{source id: {parts to update}} by the viewer's schedule. policies: {part: UPDATE_ON_OPEN, a number of days, or
     UPDATE_NEVER}; opening: the app is starting (UPDATE_ON_OPEN parts are due then, and only then). A part never
-    loaded is due unless it's set to never, and so is a guide whose filling in of past programmes was cut short."""
+    loaded is due unless it's set to never, and so is a guide whose filling in of past programs was cut short."""
     now = time.time() if now is None else now
     due = {}
     for source in conn.execute("SELECT id, history_from FROM sources").fetchall():
@@ -706,7 +706,7 @@ class Library:
         ).fetchone()[0]
 
     def channels(self, source_id, group=ALL, search=None, sort="number"):
-        """Channels with their currently-airing programme, in one query. group: a category, ALL, FAVORITES, or a
+        """Channels with their currently-airing program, in one query. group: a category, ALL, FAVORITES, or a
         list of categories (a folder)."""
         args = {"sid": source_id, "now": int(time.time()), "tab": LIVE}
         if search:
@@ -760,14 +760,14 @@ class Library:
     def recent_count(self, source_id):
         return len(self.channels(source_id, RECENT))
 
-    # Programme reminders
+    # Program reminders
     def reminder_keys(self, source_id):
-        """{(epg_key, start)} of the programmes with a reminder."""
+        """{(epg_key, start)} of the programs with a reminder."""
         return {(r[0], r[1]) for r in self.conn.execute(
             "SELECT epg_key, start FROM reminders WHERE source_id=?", (source_id,))}
 
     def toggle_reminder(self, source_id, channel_name, programme):
-        """Set or cancel a reminder for a programme (a row with epg_key, start, stop, title). Returns True if set."""
+        """Set or cancel a reminder for a program (a row with epg_key, start, stop, title). Returns True if set."""
         key = (source_id, programme["epg_key"], programme["start"])
         with self.conn:
             deleted = self.conn.execute("DELETE FROM reminders WHERE source_id=? AND epg_key=? AND start=?",
@@ -779,7 +779,7 @@ class Library:
         return not deleted
 
     def due_reminders(self, now=None):
-        """Reminders whose programme starts within REMINDER_LEAD seconds (or started a little while ago), across
+        """Reminders whose program starts within REMINDER_LEAD seconds (or started a little while ago), across
         every playlist. They are taken off the list as they're returned; ones long past are dropped."""
         now = int(time.time() if now is None else now)
         with self.conn:
@@ -790,7 +790,7 @@ class Library:
 
     # Recordings (recorder.py does the recording; these keep the list)
     def add_recording(self, source_id, kind, channel_name, programme, status="scheduled", xid=""):
-        """A programme to record (live) or download (catch-up), or a movie / episode (xid) to download. Returns its
+        """A program to record (live) or download (catch-up), or a movie / episode (xid) to download. Returns its
         id, or None when it's already waiting or in progress."""
         if xid:
             exists = self.conn.execute(
@@ -845,7 +845,7 @@ class Library:
         return self.conn.execute("SELECT * FROM recordings WHERE status='scheduled' ORDER BY start").fetchall()
 
     def find_recording(self, source_id, channel_name, start):
-        """The waiting or running recording of this programme, or None."""
+        """The waiting or running recording of this program, or None."""
         return self.conn.execute(
             "SELECT * FROM recordings WHERE source_id=? AND channel=? AND start=? AND status IN ('scheduled',"
             " 'recording') ORDER BY id DESC LIMIT 1", (source_id, channel_name, int(start))).fetchone()
@@ -857,7 +857,7 @@ class Library:
             " ORDER BY id DESC LIMIT 1", (source_id, channel_name)).fetchone()
 
     def recording_keys(self, source_id):
-        """{(channel name, start)} of the programmes waiting to be recorded or being recorded, for marks in lists."""
+        """{(channel name, start)} of the programs waiting to be recorded or being recorded, for marks in lists."""
         return {(r[0], r[1]) for r in self.conn.execute(
             "SELECT channel, start FROM recordings WHERE source_id=? AND status IN ('scheduled', 'recording')",
             (source_id,))}
@@ -868,7 +868,7 @@ class Library:
 
     # The TV guide grid
     def guide_block(self, source_id, keys, start, stop):
-        """{epg_key: [programmes]} overlapping start..stop for these guide ids, each list in time order."""
+        """{epg_key: [programs]} overlapping start..stop for these guide ids, each list in time order."""
         out = {k: [] for k in keys if k}
         wanted = list(out)
         for i in range(0, len(wanted), 400):
@@ -902,7 +902,7 @@ class Library:
         ).fetchone())
 
     def search_programmes(self, source_id, text):
-        """Programmes airing now or later with this in their title, soonest first, one row each however many
+        """Programs airing now or later with this in their title, soonest first, one row each however many
         channels share the guide id. Rows carry the channel's columns too, so they can be played like a channel."""
         args = {"sid": source_id, "now": int(time.time()), "tab": LIVE, "q": f"%{search_key(text)}%",
                 "limit": PROGRAMME_MATCHES}
@@ -917,7 +917,7 @@ class Library:
         ).fetchall()
 
     def search_catchup(self, source_id, text):
-        """Finished programmes with this in their title that the archive still holds, newest first. Only channels
+        """Finished programs with this in their title that the archive still holds, newest first. Only channels
         with catch-up are walked, a few days each, so this stays quick however much guide is kept."""
         args = {"sid": source_id, "tab": LIVE, "q": f"%{search_key(text)}%", "limit": PROGRAMME_MATCHES,
                 "now": int(time.time()), "edge": CATCHUP_EDGE}
@@ -936,7 +936,7 @@ class Library:
         ).fetchall()
 
     def guide_stats(self):
-        """(programmes stored, start of the oldest one or None)."""
+        """(programs stored, start of the oldest one or None)."""
         return tuple(self.conn.execute("SELECT COUNT(*), MIN(start) FROM programmes").fetchone())
 
     def clear_guide(self):

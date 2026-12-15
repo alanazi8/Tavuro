@@ -125,7 +125,7 @@ class Queries(GuideCase):
         return [r[3] for r in lib.conn.execute("EXPLAIN QUERY PLAN " + sql, args)]
 
     def assert_guide_ids_come_first(self, steps):
-        """Starting from the programmes turned a 0.1 s list into half an hour, which only shows with a full guide."""
+        """Starting from the programs turned a 0.1 s list into half an hour, which only shows with a full guide."""
         keys = next(i for i, s in enumerate(steps) if s.startswith("SCAN k"))
         programmes = next(i for i, s in enumerate(steps) if s.startswith("SEARCH p "))
         self.assertLess(keys, programmes, steps)

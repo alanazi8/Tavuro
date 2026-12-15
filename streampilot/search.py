@@ -150,7 +150,7 @@ class ChannelCardDelegate(QStyledItemDelegate):
 
 
 class ProgrammeCardDelegate(ChannelCardDelegate):
-    """A programme as a card:  [logo]  Title
+    """A program as a card:  [logo]  Title
                                        Now, until 9:30 PM  ·  Channel"""
 
     @staticmethod

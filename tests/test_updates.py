@@ -109,7 +109,7 @@ class OnePartAtATime(GuideCase):
         self.assertEqual(fetched, [])
         self.assertEqual(len(self.downloads), 1)
         self.assertIn("xmltv.php", self.downloads[0])
-        self.assertIn("12 programmes", message)
+        self.assertIn("12 programs", message)
 
     def test_each_part_records_its_own_time(self):
         self.refresh({"movie"})

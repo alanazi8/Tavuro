@@ -1,4 +1,4 @@
-"""Recording: a live programme saved as it airs, or a catch-up programme downloaded from the archive.
+"""Recording: a live program saved as it airs, or a catch-up program downloaded from the archive.
 
 The stream is saved as the provider sends it, with nothing decoded or converted: an MPEG-TS stream is written to the
 file as it arrives; an HLS stream (.m3u8) has its segments fetched in turn and joined. That uses next to no CPU and
@@ -25,7 +25,7 @@ MIN_FREE = 1 << 30           # stop before the disk is this close to full
 HLS_MAX_PLAYLIST = 4 << 20
 PAD_BEFORE = 60              # a live recording starts this many seconds early (guides are often a little off)
 PAD_AFTER = 180              # and runs on this long after the guide's end
-CATCHUP_SLACK = 180          # a download from the archive never runs longer than the programme plus this
+CATCHUP_SLACK = 180          # a download from the archive never runs longer than the program plus this
 UNSAFE_NAME_RE = re.compile(r'[<>:"/\\|?*\x00-\x1f]+')
 
 
@@ -73,7 +73,7 @@ class RecordingError(Exception):
 
 
 class Recorder(threading.Thread):
-    """Save `url` into `path` until `until` (epoch) for a live programme, or to the stream's end for an archive
+    """Save `url` into `path` until `until` (epoch) for a live program, or to the stream's end for an archive
     download (until=None, with `deadline` as a safety net). Read state, size, error from the window."""
 
     def __init__(self, url, user_agent, path, until=None, deadline=None, resumable=False):

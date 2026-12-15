@@ -226,7 +226,7 @@ class Library(GuideCase):
         self.assertEqual([(r["title"], r["channel"]) for r in due], [("Match", "One")])
         self.assertEqual(lib.due_reminders(start), [])
         self.assertTrue(lib.toggle_reminder(1, "One", programme))
-        self.assertFalse(lib.toggle_reminder(1, "One", programme))  # cancelled
+        self.assertFalse(lib.toggle_reminder(1, "One", programme))  # canceled
         self.assertEqual(lib.reminder_keys(1), set())
 
     def test_locked_categories_stay_out_until_unlocked(self):
@@ -266,7 +266,7 @@ class Grid(unittest.TestCase):
         self.now = int(time.time()) // 1800 * 1800
         self.rows = [{"id": i, "num": i, "name": f"Ch {i}", "logo": "", "epg_key": f"k{i}", "archive_days": 0}
                      for i in range(1, 4)]
-        # Half-hour programmes on k1 and k2; k3 has no guide.
+        # Half-hour programs on k1 and k2; k3 has no guide.
         self.programmes = {f"k{i}": [{"start": self.now + n * 1800, "stop": self.now + (n + 1) * 1800,
                                       "title": f"{i}/{n}", "descr": ""} for n in range(-4, 8)] for i in (1, 2)}
         self.loads = []

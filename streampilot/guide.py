@@ -1,6 +1,6 @@
-"""TV guide grid: channels down the side, time across, a red line at the present, like a TV's programme guide.
+"""TV guide grid: channels down the side, time across, a red line at the present, like a TV's program guide.
 
-Only the rows and hours on screen are painted, and their programmes are read from the library a few hours and
+Only the rows and hours on screen are painted, and their programs are read from the library a few hours and
 rows beyond what shows, so scrolling stays smooth on playlists with thousands of channels.
 """
 import time
@@ -19,7 +19,7 @@ CHANNEL_W = 270
 HEADER_H = 46
 ROW_H = 64
 FUTURE = 4 * 86400      # guides reach a few days ahead
-LOAD_MARGIN = 6 * 3600  # programmes read beyond the visible hours
+LOAD_MARGIN = 6 * 3600  # programs read beyond the visible hours
 ROW_MARGIN = 20         # and beyond the visible rows
 NOW_RED = QColor("#e5312f")
 RECORD_RED = QColor("#ef4444")
@@ -27,17 +27,17 @@ FAVORITE = QColor("#f5c518")
 
 
 class GuideView(QAbstractScrollArea):
-    currentChanged = Signal(object, object)          # channel row, programme dict or None
+    currentChanged = Signal(object, object)          # channel row, program dict or None
     activated = Signal(object, object)               # Enter / double-click
-    menuRequested = Signal(object, object, object)   # channel row, programme or None, global QPoint
+    menuRequested = Signal(object, object, object)   # channel row, program or None, global QPoint
     leaveLeft = Signal()                             # ← at the start of the guide: to the categories
 
     def __init__(self, logos, fetch, parent=None):
         super().__init__(parent)
         self.logos = logos
-        self.fetch = fetch          # (keys, start, stop) -> {epg_key: [programmes]}
+        self.fetch = fetch          # (keys, start, stop) -> {epg_key: [programs]}
         self.rows = []
-        self.cache = {}             # epg_key -> (loaded from, loaded to, programmes)
+        self.cache = {}             # epg_key -> (loaded from, loaded to, programs)
         self.reminders = set()      # {(epg_key, start)}
         self.recordings = set()     # {(channel name, start)} waiting to be recorded or recording
         self.marks = None           # an object with .favorites and .playing_id (the channel list's model)
@@ -133,7 +133,7 @@ class GuideView(QAbstractScrollArea):
             self.scroll_to_time(old_left)
 
     def programmes(self, i, around=None):
-        """Programmes of row i from the cache; `around` makes sure the hours near that moment are loaded."""
+        """Programs of row i from the cache; `around` makes sure the hours near that moment are loaded."""
         if not (0 <= i < len(self.rows)):
             return []
         key = self.rows[i]["epg_key"]
@@ -168,7 +168,7 @@ class GuideView(QAbstractScrollArea):
         return self.rows[self.cur_row] if 0 <= self.cur_row < len(self.rows) else None
 
     def current(self):
-        """(channel row, programme or None) under the cursor."""
+        """(channel row, program or None) under the cursor."""
         row = self.current_row()
         if row is None:
             return None, None
@@ -224,7 +224,7 @@ class GuideView(QAbstractScrollArea):
         self.viewport().update()
 
     def _step(self, step):
-        """← / →: the previous / next programme on this row (half an hour where there is no guide)."""
+        """← / →: the previous / next program on this row (half an hour where there is no guide)."""
         progs = self.programmes(self.cur_row, self.cur_time)
         p = self.at(progs, self.cur_time)
         if step > 0:
@@ -240,7 +240,7 @@ class GuideView(QAbstractScrollArea):
             target = q["start"] if q else t // SLOT * SLOT
             v0 = self.visible_span()[0]
             if q and q["start"] < v0 < q["stop"]:
-                target = v0  # a long programme: keep the focus on screen
+                target = v0  # a long program: keep the focus on screen
         if target >= self.end:
             return
         self.cur_time = max(self.origin, target)
@@ -375,7 +375,7 @@ class GuideView(QAbstractScrollArea):
         elapsed = QColor(t.accent)
         elapsed.setAlpha(24 if not t.light else 40)
 
-        # Half-hour lines under the programmes.
+        # Half-hour lines under the programs.
         p.setClipRect(QRect(cw, hh, w - cw, h - hh))
         p.setPen(QPen(t.border, 1))
         tick = int(t0 // SLOT * SLOT)
@@ -463,7 +463,7 @@ class GuideView(QAbstractScrollArea):
             p.drawLine(QPointF(x_now, hh), QPointF(x_now, h))
         p.setClipping(False)
 
-        # Channel column, over the programmes.
+        # Channel column, over the programs.
         p.fillRect(0, hh, cw, h - hh, t.panel)
         name_font = t.font(10, QFont.DemiBold)
         playing = self.marks.playing_id if self.marks else None

@@ -36,7 +36,7 @@ You need: Windows 10 or 11 (64-bit) and an internet connection. No installing, n
 
 Worth knowing
 -------------
-  - Recording and downloads: right-click a programme › Record, or a movie or episode › Download.
+  - Recording and downloads: right-click a program › Record, or a movie or episode › Download.
     The Recordings button at the top lists them. StreamPilot has to be open for a recording to
     happen (minimized is fine). Files go to Videos\StreamPilot Recordings.
   - Settings (the gear, top right): themes, text size, picture quality, smooth motion, NVIDIA

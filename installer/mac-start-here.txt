@@ -58,7 +58,7 @@ Keep the Terminal window open while you watch: closing it closes StreamPilot.
 
 Worth knowing
 -------------
-  - Right-click almost anything for more: Record a programme, Download a movie or episode,
+  - Right-click almost anything for more: Record a program, Download a movie or episode,
     Add to favorites. The Recordings button at the top lists recordings and downloads; the files
     go to Movies/StreamPilot Recordings.
   - A recording only happens while StreamPilot is running, so leave it (and its Terminal window)
@@ -71,7 +71,7 @@ Worth knowing
 Some 4K titles open in a separate window
 ----------------------------------------
 Titles in Dolby Vision (some 4K series and films) open fullscreen in the mpv player's own
-window, which shows their colours correctly. There:
+window, which shows their colors correctly. There:
   Space          pause / play
   Left / Right   back / forward (by the time set in Settings > Player, 10 seconds at first)
   Up / Down      volume

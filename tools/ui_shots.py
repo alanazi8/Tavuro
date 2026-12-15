@@ -4,7 +4,7 @@
 
 Everything happens in a temporary data folder with settings in an .ini file there, so your own library, settings and
 registry are never touched. mpv is replaced by a stand-in (nothing plays), and the "video" is a drawn still.
-Channel names, logos, posters and programmes are invented here.
+Channel names, logos, posters and programs are invented here.
 """
 import argparse
 import math
@@ -102,7 +102,7 @@ SHOWS = {
              "Breaking: Election Night", "Inside Politics", "Global Desk"],
     "Sports": ["Premier Matchday Live", "Formula Weekend: Qualifying", "Tennis Masters Final", "Golf Open: Round 3",
                "Fight Night Countdown", "Goals of the Week", "Basketball Tonight", "Champions Highlights"],
-    "Movies": ["The Long Harbour", "Paper Lanterns", "North of Nowhere", "City of Glass", "The Quiet Year",
+    "Movies": ["The Long Harbor", "Paper Lanterns", "North of Nowhere", "City of Glass", "The Quiet Year",
                "Last Train to Lisbon", "Saltwater", "A Winter Garden"],
     "Kids": ["Bramble & Bee", "Rocket Pals", "The Lighthouse Mice", "Doodle Town", "Captain Pebble"],
     "Documentary": ["Planet of Ice", "The Coral Cities", "Engines of War", "Night Sky Atlas", "Rivers of Africa",
@@ -121,7 +121,7 @@ BLURBS = [
 ]
 MOVIE_CATS = ["4K UHD", "Action", "Drama", "Comedy", "Family", "Thriller", "Sci-Fi", "Arabic Movies"]
 MOVIES = [
-    ("The Long Harbour", 2024, "7.4"), ("Paper Lanterns", 2023, "6.9"), ("North of Nowhere", 2025, "7.8"),
+    ("The Long Harbor", 2024, "7.4"), ("Paper Lanterns", 2023, "6.9"), ("North of Nowhere", 2025, "7.8"),
     ("City of Glass", 2022, "6.5"), ("The Quiet Year", 2024, "8.1"), ("Last Train to Lisbon", 2021, "7.1"),
     ("Saltwater", 2025, "6.8"), ("A Winter Garden", 2023, "7.0"), ("Ironclad", 2024, "6.2"),
     ("The Cartographer", 2022, "7.6"), ("Static", 2025, "5.9"), ("Golden Hour", 2023, "7.3"),
@@ -453,7 +453,7 @@ def main():
         win.channels_view.setFocus()
         shoot(win, out, name("live"))
     if want("live-picked"):
-        # A click on an earlier programme in the schedule: it opens in place, the block above stays put.
+        # A click on an earlier program in the schedule: it opens in place, the block above stays put.
         from PySide6.QtTest import QTest
         if not win.playing:
             win.play_row(rows[pick], list(rows), pick)

@@ -397,13 +397,13 @@ def rounded_pixmap(pixmap, radius):
 
 
 def ambient_of(pixmap):
-    """The poster's colours as a soft field: shrunk to a few pixels, then smoothed back up."""
+    """The poster's colors as a soft field: shrunk to a few pixels, then smoothed back up."""
     tiny = pixmap.scaled(6, 9, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
     return tiny.scaled(60, 90, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
 
 
 class VodDetail(QWidget):
-    """Poster, facts and plot for the selected movie or series, over a soft wash of the poster's own colours."""
+    """Poster, facts and plot for the selected movie or series, over a soft wash of the poster's own colors."""
 
     playRequested = Signal(bool)     # True = start over
     episodesRequested = Signal()
@@ -954,7 +954,7 @@ class Transport(QWidget):
         self.live_button.setToolTip("Back to the channel live  (L)")
         self.live_button.hide()
         controls.addWidget(self.live_button)
-        # Record what's on (live) or save the programme (catch-up): opens the same choices as right-click.
+        # Record what's on (live) or save the program (catch-up): opens the same choices as right-click.
         self.record_button = QPushButton(GAP + "Record", objectName="TrackPill",
                                          clicked=lambda: self.recordRequested.emit())
         self.record_button.setFocusPolicy(Qt.NoFocus)
@@ -1059,9 +1059,9 @@ class Transport(QWidget):
         self._fit_width()
         self.record_button.setStyleSheet(f"color: {RECORD_RED.name()};" if recording else "")
         self.record_button.setToolTip("Recording this channel: click to stop" if recording else
-                                      "Save this programme to your recordings" if catchup else
-                                      "Record this programme, or the channel for a set time")
-        self.next_button.setToolTip("Next programme  (PgDn in fullscreen)" if catchup
+                                      "Save this program to your recordings" if catchup else
+                                      "Record this program, or the channel for a set time")
+        self.next_button.setToolTip("Next program  (PgDn in fullscreen)" if catchup
                                     else "Next episode  (PgDn in fullscreen)")
 
     def set_badges(self, badges):

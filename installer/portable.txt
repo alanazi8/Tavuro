@@ -1,7 +1,7 @@
 This is the portable copy of StreamPilot.
 
 While this file sits next to StreamPilot.exe, everything the app saves (your playlists,
-TV guide, favourites, settings and caches) goes into the "data" folder here, and
+TV guide, favorites, settings and caches) goes into the "data" folder here, and
 nothing is written to the PC itself. Run it from any folder or a USB stick; to remove
 it, delete the whole folder.
 

@@ -15,8 +15,8 @@ This review compares the app with TiviMate on Google TV, then lists what 1.13.0 
 
 | Feature | Before | Now |
 |---|---|---|
-| **TV Guide grid** (TiviMate's main screen) | Only a per-channel day list under the player | A full EPG timeline (`streampilot/guide.py`): channels down the side, time across, a now-line, progress on airing shows, ⟲ catch-up and ⏰ reminder marks. You can drive it with the keyboard or the mouse. It's virtualised: only the visible rows and hours (plus a margin) are read, so it stays fast with thousands of channels. Enter plays live, plays catch-up or sets a reminder, depending on the programme's time. |
-| **Programme reminders** | None | Remind me from the guide, the schedule and Search. A corner pop-up stays on top of fullscreen video, with Watch and the W key. Reminders missed while the app was closed still show for 10 minutes. |
+| **TV Guide grid** (TiviMate's main screen) | Only a per-channel day list under the player | A full EPG timeline (`streampilot/guide.py`): channels down the side, time across, a now-line, progress on airing shows, ⟲ catch-up and ⏰ reminder marks. You can drive it with the keyboard or the mouse. It's virtualized: only the visible rows and hours (plus a margin) are read, so it stays fast with thousands of channels. Enter plays live, plays catch-up or sets a reminder, depending on the program's time. |
+| **Program reminders** | None | Remind me from the guide, the schedule and Search. A corner pop-up stays on top of fullscreen video, with Watch and the W key. Reminders missed while the app was closed still show for 10 minutes. |
 | **Recently watched** | Only "last channel" (L) | A pinned category holding the last 30 channels, newest first. |
 | **Parental control** | None | PIN-locked categories, kept out of All, Favorites, Recent, Continue watching, search and channel numbers. The PIN is stored as a PBKDF2 hash with a salt, and wrong attempts are rate-limited. |
 | **Sleep timer** | None | Right-click the video › Sleep timer, from 15 minutes to 2 hours, with a warning a minute before. |
