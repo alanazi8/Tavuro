@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased: a new look
+## 2.0.0: a new look
 
 - **Made for watching TV.** Warm dark themes instead of slate blue, with amber, the studio's cue light, as the default accent (Settings › Appearance has the others). Red means LIVE or recording and nothing else.
 - **You can see where you are.** The row or programme the keyboard is on is lit like a TV box's highlight. With the focus elsewhere it keeps a soft fill and a small accent mark.
