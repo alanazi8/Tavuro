@@ -71,7 +71,7 @@ $env:PATH = "$PWD\vendor;$env:PATH"
 
 The app is then in `dist\StreamPilot\StreamPilot.exe`.
 
-To make the release files, install [Inno Setup 6](https://jrsoftware.org/isinfo.php) (`winget install --id JRSoftware.InnoSetup -e --scope user`) and run `.\tools\package.ps1`. It builds the app and writes the installer, the zip and the portable zip to `release\`.
+To make the release files, install [Inno Setup 6](https://jrsoftware.org/isinfo.php) (`winget install --id JRSoftware.InnoSetup -e --scope user`) and run `.\tools\package.ps1`. It builds the app and writes five files to `release\`: the installer, the zip, the portable zip, the Mac zip (made from the last commit, so commit first) and a "HOW TO INSTALL" sheet to share with them.
 
 If PowerShell refuses to run the scripts ("running scripts is disabled on this system"), allow them for this window only, then run the step again:
 
