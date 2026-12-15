@@ -24,8 +24,8 @@ Pick ONE of these three. They're the same app; none needs administrator rights.
       to Videos unless you pick another folder in Settings > Recording.)
       Unzip and run StreamPilot.exe. "START HERE.txt" inside has the steps.
 
-The first time, Windows may say "Windows protected your PC" (the app isn't signed with a paid
-certificate). Click "More info", then "Run anyway". It only asks once.
+The first time, Windows may say "Windows protected your PC". Click "More info", then "Run anyway".
+It only asks once. See "Why does Windows warn me?" below.
 
 
 MAC (macOS 14 or later, Apple Silicon or Intel)
@@ -42,3 +42,27 @@ AFTER INSTALLING
   2. Wait a minute while the channels and TV guide load the first time.
   3. Pick a category, then a channel or movie. Enter plays, F goes fullscreen, F1 shows all
      the shortcuts. Right-click anything for more (Record, Download, Favorites...).
+
+
+WHY DOES WINDOWS WARN ME?
+
+Windows shows "Windows protected your PC" for any downloaded program that isn't signed with a paid
+code-signing certificate, and for programs not many people have downloaded yet. StreamPilot isn't
+signed (yet), so you'll see it once: for the installer when you run it, or for StreamPilot.exe the
+first time you open it from a zip. It isn't a sign that something is wrong with the file.
+
+To be sure the file is the one that was published, and that nothing changed it on the way:
+
+  1. Each release has a file named StreamPilot-{version}-SHA256SUMS.txt with a fingerprint (SHA-256)
+     for every file.
+  2. Work out the fingerprint of the file you downloaded:
+       Windows: open PowerShell in the download folder and type
+                Get-FileHash ".\StreamPilot-{version}-setup.exe"
+       Mac:     open Terminal in the download folder and type
+                shasum -a 256 StreamPilot-{version}-macos.zip
+  3. It must match the line for that file in SHA256SUMS.txt, letter for letter. If it doesn't,
+     don't run it.
+
+The release page also links each file's VirusTotal report: dozens of antivirus programs scanning
+the same file.
+

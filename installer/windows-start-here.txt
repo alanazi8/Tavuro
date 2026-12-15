@@ -13,8 +13,11 @@ You need: Windows 10 or 11 (64-bit) and an internet connection. No installing, n
   a. Keep everything in this StreamPilot folder together: StreamPilot.exe needs the _internal
      folder next to it. Put the folder somewhere you'll keep it (for example Documents).
   b. Double-click StreamPilot.exe.
-  c. The first time, Windows may say "Windows protected your PC". That's because the app isn't
-     signed by a paid certificate. Click "More info", then "Run anyway". It only asks once.
+  c. The first time, Windows may say "Windows protected your PC". It says that for any program
+     that isn't signed with a paid code-signing certificate, which StreamPilot isn't (yet); it isn't
+     a sign that something is wrong. Click "More info", then "Run anyway". It only asks once.
+     To check the file is exactly the one published, compare its SHA-256 fingerprint
+     (Get-FileHash in PowerShell) with StreamPilot-<version>-SHA256SUMS.txt on the release page.
 
 
 2. Add your provider

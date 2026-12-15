@@ -4,6 +4,7 @@
 #   StreamPilot-<version>-portable-windows-x64.zip   portable copy (keeps its data in its own folder)
 #   StreamPilot-<version>-macos.zip                  the source for a Mac, run with run-macos.sh
 #   StreamPilot-<version>-HOW TO INSTALL.txt         which file to pick, in plain steps (to share with the files)
+#   StreamPilot-<version>-SHA256SUMS.txt             a fingerprint of each file, to check a download against
 # Each zip has a "START HERE.txt". The Mac zip is made from the committed source (git archive), so commit first.
 # Needs Inno Setup 6: winget install --id JRSoftware.InnoSetup -e --scope user
 $ErrorActionPreference = "Stop"
@@ -60,4 +61,11 @@ try {
 (Get-Content installer\how-to-install.txt -Raw).Replace("{version}", $version) |
     Set-Content "release\StreamPilot-$version-HOW TO INSTALL.txt" -Encoding utf8
 
+# Fingerprints of every file, to check a download against (how-to-install.txt says how)
+$sums = "release\StreamPilot-$version-SHA256SUMS.txt"
+$lines = @("SHA-256 fingerprints for StreamPilot $version. Check a download with:",
+           "  Windows PowerShell:  Get-FileHash <file>        Mac Terminal:  shasum -a 256 <file>", "")
+$lines += Get-ChildItem release\*$version* -Exclude *SHA256SUMS* | Sort-Object Name |
+    ForEach-Object { "{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name }
+$lines | Set-Content $sums -Encoding utf8
 Get-ChildItem release\*$version* | ForEach-Object { "{0}  {1:N1} MB" -f $_.Name, ($_.Length / 1MB) }
