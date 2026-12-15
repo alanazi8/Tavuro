@@ -5,23 +5,25 @@ rows beyond what shows, so scrolling stays smooth on playlists with thousands of
 """
 import time
 
-from PySide6.QtCore import QPoint, QRect, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPen
+from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QAbstractScrollArea
 
 from . import db, icons
-from .common import THEME, day_bounds, day_name, draw_tags, hhmm, name_and_tags, tag_font, tags_width
+from .common import (THEME, day_bounds, day_name, draw_tags, hhmm, name_and_tags, paint_logo, paint_playing,
+                     tag_font, tags_width)
 
 SLOT = 1800             # the time ruler marks every half hour
 PX_PER_MIN = 6          # at 100% text size: half an hour is 180 px
-CHANNEL_W = 250
-HEADER_H = 40
-ROW_H = 62
+CHANNEL_W = 270
+HEADER_H = 46
+ROW_H = 64
 FUTURE = 4 * 86400      # guides reach a few days ahead
 LOAD_MARGIN = 6 * 3600  # programmes read beyond the visible hours
 ROW_MARGIN = 20         # and beyond the visible rows
 NOW_RED = QColor("#e5312f")
 RECORD_RED = QColor("#ef4444")
+FAVORITE = QColor("#f5c518")
 
 
 class GuideView(QAbstractScrollArea):
@@ -332,6 +334,7 @@ class GuideView(QAbstractScrollArea):
         t = THEME
         p = QPainter(self.viewport())
         p.setRenderHint(QPainter.Antialiasing)
+        p.setRenderHint(QPainter.SmoothPixmapTransform)
         w, h = self.viewport().width(), self.viewport().height()
         cw, hh, rh = self.channel_w, self.header_h, self.row_h
         p.fillRect(0, 0, w, h, t.bg)
@@ -344,9 +347,14 @@ class GuideView(QAbstractScrollArea):
         first, last = self.visible_rows()
         self._ensure(first, last, t0, t1)
         now = time.time()
-        title_font, small_font = t.font(9.5, QFont.DemiBold), t.font(8.5)
+        title_font, small_font = t.font(9.5, QFont.DemiBold), t.font(8.5, QFont.Normal, "num")
         title_h, small_h = QFontMetrics(title_font).height(), QFontMetrics(small_font).height()
         vy = self.verticalScrollBar().value()
+        focused = self.hasFocus()
+        radius = t.px(8)
+        gap = max(2, t.px(2))
+        elapsed = QColor(t.accent)
+        elapsed.setAlpha(24 if not t.light else 40)
 
         # Half-hour lines under the programmes.
         p.setClipRect(QRect(cw, hh, w - cw, h - hh))
@@ -364,82 +372,83 @@ class GuideView(QAbstractScrollArea):
             selected_row = i == self.cur_row
             shown = [q for q in progs if q["stop"] > t0 and q["start"] < t1]
             if not shown:
-                box = QRectF(cw + 2, y + 3, w - cw - 4, rh - 6)
+                box = QRectF(cw + gap, y + gap, w - cw - 2 * gap, rh - 2 * gap)
                 p.setPen(Qt.NoPen)
-                p.setBrush(t.selected if selected_row else t.panel)
-                p.drawRoundedRect(box, 6, 6)
-                if selected_row and self.hasFocus():  # the soft selection with an outline, as everywhere else
-                    p.setPen(QPen(t.accent, 2))
-                    p.setBrush(Qt.NoBrush)
-                    p.drawRoundedRect(box.adjusted(1, 1, -1, -1), 6, 6)
-                p.setPen(t.dim)
-                p.setFont(small_font)
-                p.drawText(box.adjusted(12, 0, -12, 0), Qt.AlignVCenter | Qt.AlignLeft, "No information")
+                spot = selected_row and focused
+                p.setBrush(t.spot if spot else t.selected if selected_row else t.panel)
+                p.drawRoundedRect(box, radius, radius)
+                p.setPen(t.spot_dim if spot else t.faint)
+                p.setFont(t.font(9))
+                p.drawText(box.adjusted(t.px(14), 0, -t.px(14), 0), Qt.AlignVCenter | Qt.AlignLeft, "No information")
                 continue
             current = self.at(progs, self.cur_time) if selected_row else None
             for q in shown:
                 x0, x1 = self.x_of(q["start"]), self.x_of(q["stop"])
-                box = QRectF(x0 + 1.5, y + 3, x1 - x0 - 3, rh - 6)
+                box = QRectF(x0 + gap / 2, y + gap, x1 - x0 - gap, rh - 2 * gap)
                 on = current is q
+                spot = on and focused
                 airing = q["start"] <= now < q["stop"]
-                if on:
-                    fill = t.selected
-                elif airing:
-                    fill = t.hover2
-                elif q["stop"] <= now:
-                    fill = t.panel
-                else:
-                    fill = t.input
+                past = q["stop"] <= now
+                fill = t.spot if spot else t.selected if on else t.hover2 if airing else t.panel if past else t.input
                 p.setPen(Qt.NoPen)
                 p.setBrush(fill)
-                p.drawRoundedRect(box, 6, 6)
-                if on and self.hasFocus():
-                    p.setPen(QPen(t.accent, 2))
-                    p.setBrush(Qt.NoBrush)
-                    p.drawRoundedRect(box.adjusted(1, 1, -1, -1), 6, 6)
-                    p.setPen(Qt.NoPen)
-                if airing:  # how far into it we are, along the bottom
+                p.drawRoundedRect(box, radius, radius)
+                if airing and not spot:  # how far into it we are: the elapsed part, softly tinted
                     frac = (now - q["start"]) / max(1, q["stop"] - q["start"])
+                    p.save()
+                    clip = QPainterPath()
+                    clip.addRoundedRect(box, radius, radius)
+                    p.setClipPath(clip, Qt.IntersectClip)
+                    p.fillRect(QRectF(box.left(), box.top(), box.width() * frac, box.height()), elapsed)
+                    p.restore()
+                if on and not spot:
                     p.setBrush(t.accent)
-                    p.drawRoundedRect(QRectF(box.left(), box.bottom() - 3, box.width() * frac, 3), 1.5, 1.5)
-                text_x = max(x0, cw) + 10
-                text_w = int(x1 - text_x - 8)
+                    p.drawRoundedRect(QRectF(box.left() + 3, box.center().y() - box.height() * 0.22, 3,
+                                             box.height() * 0.44), 1.5, 1.5)
+                text_x = max(x0, cw) + t.px(12)
+                text_w = int(x1 - text_x - t.px(10))
                 if text_w < 18:
                     continue
-                ink = t.text if on else (t.dim if q["stop"] <= now else t.text)
+                ink = t.spot_ink if spot else (t.dim if past else t.text)
+                sub = t.spot_dim if spot else (t.faint if past else t.dim)
                 marks = (["catchup"] if db.catchup_ok(row, q, now) else []) + (
                     ["bell"] if (row["epg_key"], q["start"]) in self.reminders else []) + (
                     ["record"] if (row["name"], q["start"]) in self.recordings else [])
                 top = y + (rh - title_h - small_h) // 2
                 title_x, title_w = int(text_x), text_w
-                mark = int(title_h * 0.8)
+                mark = int(title_h * 0.72)
                 for name in marks:  # drawn, not emoji: the same on every PC
                     if title_w < mark * 2:
                         break
-                    color = ink if name == "catchup" else RECORD_RED if name == "record" else t.accent_text
+                    color = sub if name == "catchup" else RECORD_RED if name == "record" else (
+                        t.spot_ink if spot else t.accent_text)
                     p.drawPixmap(title_x, top + (title_h - mark) // 2, icons.pixmap(name, mark, color))
-                    title_x += mark + 4
-                    title_w -= mark + 4
+                    title_x += mark + t.px(5)
+                    title_w -= mark + t.px(5)
                 p.setPen(ink)
                 p.setFont(title_font)
                 p.drawText(QRect(title_x, top, title_w, title_h), Qt.AlignLeft | Qt.AlignVCenter,
                            QFontMetrics(title_font).elidedText(q["title"] or "No title", Qt.ElideRight, title_w))
                 p.setFont(small_font)
-                p.setPen(t.dim)
+                p.setPen(sub)
                 p.drawText(QRect(int(text_x), top + title_h, text_w, small_h), Qt.AlignLeft | Qt.AlignVCenter,
                            QFontMetrics(small_font).elidedText(f"{hhmm(q['start'])} – {hhmm(q['stop'])}",
                                                                Qt.ElideRight, text_w))
 
-        # The present.
+        # The present: a red line through the grid.
         x_now = self.x_of(now)
         if cw <= x_now <= w:
-            p.setPen(QPen(NOW_RED, 2))
-            p.drawLine(int(x_now), hh, int(x_now), h)
+            line = QColor(NOW_RED)
+            line.setAlpha(220)
+            p.setPen(QPen(line, max(2, t.px(2))))
+            p.drawLine(QPointF(x_now, hh), QPointF(x_now, h))
         p.setClipping(False)
 
         # Channel column, over the programmes.
         p.fillRect(0, hh, cw, h - hh, t.panel)
-        name_font = t.font(9.5, QFont.DemiBold)
+        name_font = t.font(10, QFont.DemiBold)
+        playing = self.marks.playing_id if self.marks else None
+        favorites = self.marks.favorites if self.marks else ()
         for i in range(first, last):
             row = self.rows[i]
             y = hh + i * rh - vy
@@ -447,72 +456,79 @@ class GuideView(QAbstractScrollArea):
                 continue
             p.save()
             p.setClipRect(QRect(0, hh, cw, h - hh))
-            cell = QRect(0, y, cw, rh)
+            cell = QRectF(t.px(6), y + gap, cw - t.px(10), rh - 2 * gap)
             if i == self.cur_row:
-                p.fillRect(cell.adjusted(0, 2, 0, -2), t.selected)
-                p.fillRect(QRect(0, y + 6, THEME.px(4), rh - 12), t.accent)
-            p.setPen(t.dim)
-            p.setFont(t.font(8.5))
-            p.drawText(QRect(THEME.px(10), y, THEME.px(40), rh), Qt.AlignVCenter | Qt.AlignLeft, str(row["num"]))
-            box = QRect(THEME.px(50), y + (rh - 34) // 2, 56, 34)
-            pixmap = self.logos.get(row["logo"])
-            if pixmap is not None:
-                size = pixmap.size().scaled(box.size(), Qt.KeepAspectRatio)
-                p.drawPixmap(QRect(box.x() + (box.width() - size.width()) // 2,
-                                   box.y() + (box.height() - size.height()) // 2, size.width(), size.height()), pixmap)
-            else:
                 p.setPen(Qt.NoPen)
-                p.setBrush(QColor(128, 128, 128, 40))
-                p.drawRoundedRect(box, 5, 5)
-                p.setPen(t.dim)
-                p.setFont(t.font(8, QFont.Bold))
-                p.drawText(box, Qt.AlignCenter, "".join(x[0] for x in row["name"].split()[:2]).upper() or "?")
-            playing = self.marks.playing_id if self.marks else None
-            favorites = self.marks.favorites if self.marks else ()
+                p.setBrush(t.selected)
+                p.drawRoundedRect(cell, radius, radius)
+                p.setBrush(t.accent)
+                p.drawRoundedRect(QRectF(cell.left() + 3, cell.center().y() - cell.height() * 0.22, 3,
+                                         cell.height() * 0.44), 1.5, 1.5)
+            p.setPen(t.accent_text if row["id"] == playing else t.dim)
+            p.setFont(t.font(9.5, QFont.DemiBold, "num"))
+            p.drawText(QRect(t.px(12), y, t.px(34), rh), Qt.AlignVCenter | Qt.AlignRight, str(row["num"]))
+            box = QRect(t.px(54), y + (rh - t.px(38)) // 2, t.px(62), t.px(38))
+            paint_logo(p, box, self.logos.get(row["logo"]), row["name"])
             clean, tags = name_and_tags(row["name"])  # the provider's tiny tags become badges under the name
-            name = ("▶  " if row["id"] == playing else "") + clean + ("  ★" if row["name"] in favorites else "")
-            x = box.right() + THEME.px(10)
+            x = box.right() + t.px(12)
+            if row["id"] == playing:
+                x += int(paint_playing(p, x, y + rh / 2 - (t.px(8) if tags else 0), t.accent, t.px(10))) + t.px(6)
+            star = t.px(14) if row["name"] in favorites else 0
+            room = cw - x - t.px(12) - (star + t.px(4) if star else 0)
+            name_fm = QFontMetrics(name_font)
             p.setPen(t.text)
             p.setFont(name_font)
             if tags and tags_width(tags) <= cw - x - 8:
-                tag_h = QFontMetrics(tag_font()).height() + THEME.px(6)
-                name_fm = QFontMetrics(name_font)
-                p.drawText(QRect(x, y + 4, cw - x - 8, rh - tag_h - 6), Qt.AlignVCenter | Qt.AlignLeft,
-                           name_fm.elidedText(name, Qt.ElideRight, cw - x - 8))
-                draw_tags(p, x, y + rh - 6 - tag_h / 2, tags)
+                tag_h = QFontMetrics(tag_font()).height() + t.px(6)
+                text = name_fm.elidedText(clean, Qt.ElideRight, room)
+                p.drawText(QRect(x, y + t.px(4), room, rh - tag_h - t.px(6)), Qt.AlignVCenter | Qt.AlignLeft, text)
+                draw_tags(p, x, y + rh - t.px(8) - tag_h / 2, tags)
+                name_y = y + t.px(4) + (rh - tag_h - t.px(6)) / 2
             else:
-                p.drawText(QRect(x, y, cw - x - 8, rh), Qt.AlignVCenter | Qt.AlignLeft | Qt.TextWordWrap,
-                           QFontMetrics(name_font).elidedText(name, Qt.ElideRight, 2 * (cw - x - 8)))
+                text = name_fm.elidedText(clean, Qt.ElideRight, room)
+                p.drawText(QRect(x, y, room, rh), Qt.AlignVCenter | Qt.AlignLeft, text)
+                name_y = y + rh / 2
+            if star:
+                sx = x + name_fm.horizontalAdvance(text) + t.px(6)
+                p.drawPixmap(int(sx), int(name_y - star / 2), icons.pixmap("star", star, FAVORITE))
             p.restore()
         p.setPen(QPen(t.border, 1))
         p.drawLine(cw, hh, cw, h)
 
         # Time ruler.
-        p.fillRect(0, 0, w, hh, t.panel)
-        p.setFont(t.font(9, QFont.DemiBold))
-        p.setPen(t.text)
-        p.drawText(QRect(THEME.px(12), 0, cw - THEME.px(12), hh), Qt.AlignVCenter | Qt.AlignLeft,
+        p.fillRect(0, 0, w, hh, t.bg)
+        p.setFont(t.label_font(8))
+        p.setPen(t.dim)
+        p.drawText(QRect(t.px(20), 0, cw - t.px(20), hh), Qt.AlignVCenter | Qt.AlignLeft,
                    day_name(max(t0, self.origin)))
         p.setClipRect(QRect(cw, 0, w - cw, hh))
         tick = int(t0 // SLOT * SLOT)
-        p.setFont(t.font(8.5))
+        p.setFont(t.font(9.5, QFont.DemiBold, "num"))
         while tick <= t1:
             x = int(self.x_of(tick))
-            p.setPen(t.dim)
-            p.drawLine(x, hh - 8, x, hh)
+            p.setPen(QPen(t.outline, 1))
+            p.drawLine(x, hh - t.px(7), x, hh)
             label = hhmm(tick)
             local = time.localtime(tick)
             if local.tm_hour == 0 and local.tm_min == 0:  # midnight: say which day starts
                 label = f"{day_name(tick)}  {label}"
-            p.setPen(t.text)
-            p.drawText(QRect(x + 6, 0, int(SLOT / 60 * self.ppm) - 8, hh), Qt.AlignVCenter | Qt.AlignLeft, label)
+            p.setPen(t.text if local.tm_min == 0 else t.dim)
+            p.drawText(QRect(x + t.px(8), 0, int(SLOT / 60 * self.ppm) - t.px(10), hh), Qt.AlignVCenter | Qt.AlignLeft,
+                       label)
             tick += SLOT
-        if cw <= x_now <= w:
+        if cw <= x_now <= w:  # the time now, in a red tag on the ruler
+            font = t.font(8.5, QFont.Bold, "num")
+            fm = QFontMetrics(font)
+            text = hhmm(now)
+            tw, th = fm.horizontalAdvance(text) + t.px(14), fm.height() + t.px(4)
+            tag = QRectF(x_now - tw / 2, hh - th - t.px(5), tw, th)
             p.setPen(Qt.NoPen)
             p.setBrush(NOW_RED)
-            size = THEME.px(7)
-            p.drawPolygon([QPoint(int(x_now) - size, hh - size), QPoint(int(x_now) + size, hh - size),
-                           QPoint(int(x_now), hh)])
+            p.drawRoundedRect(tag, th / 2, th / 2)
+            p.drawRect(QRectF(x_now - 1, tag.bottom() - 1, 2, hh - tag.bottom() + 1))
+            p.setPen(QColor("#ffffff"))
+            p.setFont(font)
+            p.drawText(tag, Qt.AlignCenter, text)
         p.setClipping(False)
         p.setPen(QPen(t.border, 1))
         p.drawLine(0, hh, w, hh)

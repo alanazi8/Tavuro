@@ -10,13 +10,21 @@ WINDOWS = sys.platform == "win32"
 MACOS = sys.platform == "darwin"
 LINUX = sys.platform.startswith("linux")
 
-# The interface font, with fallbacks (Qt and style sheets take the first one that's installed).
+# The interface fonts, with fallbacks (Qt and style sheets take the first one that's installed). Three voices:
+# UI_FONTS for reading, DISPLAY_FONTS for the big titles, and NUMBER_FONTS for times, channel numbers and the small
+# capital labels: a DIN-style face, like the numbers on a TV guide or a broadcast graphic.
 if WINDOWS:
-    UI_FONTS = ["Segoe UI"]
+    UI_FONTS = ["Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI"]
+    DISPLAY_FONTS = ["Segoe UI Variable Display", "Segoe UI Variable", "Segoe UI"]
+    NUMBER_FONTS = ["Bahnschrift", "Segoe UI"]  # DIN 1451, in every Windows since 10
 elif MACOS:
     UI_FONTS = ["Helvetica Neue", "Helvetica"]
+    DISPLAY_FONTS = UI_FONTS
+    NUMBER_FONTS = ["DIN Alternate", "Avenir Next", "Helvetica Neue"]
 else:
     UI_FONTS = ["Noto Sans", "Cantarell", "Ubuntu", "DejaVu Sans", "Liberation Sans"]
+    DISPLAY_FONTS = UI_FONTS
+    NUMBER_FONTS = ["Barlow", "DIN", "Noto Sans Display", *UI_FONTS]
 # mpv looks fonts up itself (fontconfig on Linux, which understands the generic "sans-serif").
 MPV_FONT = "Segoe UI" if WINDOWS else "Helvetica Neue" if MACOS else "sans-serif"
 # How mpv draws: Direct3D 11 on Windows; elsewhere it picks (OpenGL or Vulkan).

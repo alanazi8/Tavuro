@@ -162,12 +162,12 @@ class SearchSorting(unittest.TestCase):
         self.assertIn("newest first", sort.text())
         page._set_sort(db.MOVIE, "year", False)  # the menu's "Oldest first"
         self.assertEqual(self.names(model.rows), ["UFC 333", "UFC 334", "UFC 289"])  # no year: still last
-        self.assertEqual(arrow.text(), "▲")
+        self.assertEqual(arrow.toolTip(), "Hide these results")
         arrow.click()  # collapse: only the heading stays
         self.assertFalse(view.isVisible())
         self.assertFalse(sort.isVisible())
         self.assertTrue(page.sections[db.MOVIE][1].isVisible())
-        self.assertEqual(arrow.text(), "▼")
+        self.assertEqual(arrow.toolTip(), "Show these results")
         page.show_results("ufc 3", {db.MOVIE: self.MOVIES}, {})  # stays collapsed for the next search
         self.assertFalse(view.isVisible())
         arrow.click()
@@ -248,11 +248,17 @@ class ReadableThemes(unittest.TestCase):
                     where = f"{theme}/{accent}"
                     self.assertGreaterEqual(contrast(c["control"], c["input"]), 3.0, where)
                     self.assertGreaterEqual(contrast(c["control"], c["bg"]), 3.0, where)
-                    self.assertGreaterEqual(contrast("#ffffff", c["accent_fill"]), 4.5, where)
+                    # Text on the accent is black or white, whichever reads better on it.
+                    self.assertGreaterEqual(contrast(c["on_accent"], c["accent_fill"]), 4.5, where)
+                    # The focus spotlight: its ink, and the secondary text on it.
+                    self.assertGreaterEqual(contrast(c["spot_ink"], c["spot"]), 7.0, where)
+                    self.assertGreaterEqual(contrast(c["spot_dim"], c["spot"]), 4.5, where)
                     for ground in ("bg", "panel", "input"):
                         self.assertGreaterEqual(contrast(c["accent_text"], c[ground]), 4.5, where)
                     for ground in ("bg", "panel", "input", "selected"):
                         self.assertGreaterEqual(contrast(c["dim"], c[ground]), 4.5, where)
+                    for ground in ("bg", "panel", "input"):
+                        self.assertGreaterEqual(contrast(c["faint"], c[ground]), 4.5, where)
         finally:
             THEME.apply()
 

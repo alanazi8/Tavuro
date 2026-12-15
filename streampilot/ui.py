@@ -12,7 +12,7 @@ from PySide6.QtCore import (
     QEvent, QPoint, QPointF, QProcess, QRect, QRectF, QSettings, QSize, QStandardPaths, Qt, QThread, QTimer, Signal,
 )
 from PySide6.QtGui import (
-    QColor, QCursor, QFont, QFontMetrics, QGuiApplication, QIcon, QImage, QKeySequence, QPainter, QPen, QPixmap, QShortcut,
+    QColor, QCursor, QFont, QFontMetrics, QGuiApplication, QIcon, QImage, QKeySequence, QPainter, QPainterPath, QPen, QPixmap, QShortcut,
     QStandardItem, QStandardItemModel,
 )
 from PySide6.QtWidgets import (
@@ -24,8 +24,8 @@ from PySide6.QtWidgets import (
 
 from . import APP_NAME, APP_VERSION, backup, banner, db, diagnostics, externals, icons, sources, system, vault
 from .banner import AUDIO, EXIT, MUTE, NEXT, PAUSE, SUBS, VOLUME, Banner, badges_for, duration_text
-from .common import (ROW_ROLE, THEME, RowModel, date_text, draw_tags, name_and_tags, tags_width, day_bounds, day_name, day_offset, field, hhmm, local_dt,
-                     when_text)
+from .common import (ROW_ROLE, THEME, RowModel, SectionLabel, css_family, date_text, draw_tags, name_and_tags, tags_width, day_bounds, day_name, day_offset, field, hhmm, local_dt,
+                     minutes_left, paint_logo, paint_playing, paint_progress, row_look, when_text)
 from .guide import GuideView
 from .help import HelpDialog
 from .imdb import ImdbWorker
@@ -54,7 +54,7 @@ CATCHUP_MIN_PLAYED = 5  # seconds a stream has to play before reopening it count
 SEEK_DELAY_MS = 400    # catch-up: wait for key repeats and drags to settle before reopening the stream
 SEEK_RUN_MS = 2000     # how long "[+1:20]" (moved so far) stays after the last skip
 TABS =[(LIVE, "Live TV"), (db.MOVIE, "Movies"), (db.SERIES, "Series")]
-SEARCH_HINT = "Search channels, TV guide, movies and series  (Ctrl+F)"
+SEARCH_HINT = "Search channels, guide, movies, series"
 RECORD_RED = QColor("#ef4444")
 GAP = "  "  # between a button's icon and its text: Qt's own gap is very tight
 ITEM_SORTS = {LIVE: db.CHANNEL_SORTS, db.MOVIE: db.VOD_SORTS, db.SERIES: db.VOD_SORTS}
@@ -126,6 +126,10 @@ def key_name(event):
 # Channel list
 
 class ChannelDelegate(QStyledItemDelegate):
+    """A channel row:   12   [logo]  Name  ᴴᴰ ★                         57 min
+                                     What's on now
+                                     ━━━━━━━━━━━━━━━━━━━──────────────────────"""
+
     def __init__(self, view, model, logos):
         super().__init__(view)
         self.view, self.model, self.logos = view, model, logos
@@ -135,130 +139,174 @@ class ChannelDelegate(QStyledItemDelegate):
         return THEME.density == "compact"
 
     def sizeHint(self, option, index):
-        return QSize(0, THEME.px(48 if self.compact() else 64))
+        return QSize(0, THEME.px(52 if self.compact() else 70))
 
     def paint(self, p, option, index):
         row = index.data(ROW_ROLE)
         if row is None:
             return
         t = THEME
-        k, compact = t.scale, self.compact()
-        name_font, small_font = t.font(10, QFont.DemiBold), t.font(9)
+        compact = self.compact()
         p.save()
         p.setRenderHint(QPainter.Antialiasing)
         p.setRenderHint(QPainter.SmoothPixmapTransform)
-        r = option.rect.adjusted(6, 2, -6, -2)
-        selected = bool(option.state & QStyle.State_Selected)
-        p.setPen(Qt.NoPen)
-        if selected:  # one selection look everywhere: a soft fill, and an accent outline while the list has focus
-            p.setBrush(t.selected)
-            p.drawRoundedRect(r, 8, 8)
-            if self.view.hasFocus():
-                p.setPen(QPen(t.accent, 2))
-                p.setBrush(Qt.NoBrush)
-                p.drawRoundedRect(r.adjusted(1, 1, -1, -1), 8, 8)
-                p.setPen(Qt.NoPen)
-        elif option.state & QStyle.State_MouseOver:
-            p.setBrush(t.hover)
-            p.drawRoundedRect(r, 8, 8)
+        r = QRect(option.rect).adjusted(t.px(8), t.px(2), -t.px(8), -t.px(2))
+        ink, dim, spot = row_look(p, r, option.state, self.view.hasFocus())
+        playing = row["id"] == self.model.playing_id
 
-        on_accent = False
-        dim = t.dim
-        x = r.left() + 10
+        x = r.left() + t.px(8)
+        num_w = t.px(34)
+        p.setFont(t.font(10.5, QFont.DemiBold, "num"))
+        p.setPen(t.accent_text if playing and not spot else dim)
+        p.drawText(QRect(x, r.top(), num_w, r.height()), Qt.AlignVCenter | Qt.AlignRight, str(row["num"]))
+        x += num_w + t.px(14)
 
-        p.setFont(small_font)
-        p.setPen(dim)
-        p.drawText(QRect(x, r.top(), int(40 * k), r.height()), Qt.AlignVCenter | Qt.AlignLeft, str(row["num"]))
-        x += int(44 * k)
-
-        box = QRect(0, 0, 48, 30) if compact else QRect(0, 0, 64, 40)
+        box = QRect(0, 0, t.px(60), t.px(36)) if compact else QRect(0, 0, t.px(74), t.px(46))
         box.moveCenter(QPoint(x + box.width() // 2, r.center().y()))
-        pixmap = self.logos.get(row["logo"])
-        if pixmap is not None:
-            size = pixmap.size().scaled(box.size(), Qt.KeepAspectRatio) if compact else pixmap.size()
-            p.drawPixmap(QRect(box.x() + (box.width() - size.width()) // 2,
-                               box.y() + (box.height() - size.height()) // 2, size.width(), size.height()), pixmap)
-        else:
-            p.setBrush(QColor(128, 128, 128, 60 if on_accent else 40))
-            p.drawRoundedRect(box, 6, 6)
-            p.setPen(dim)
-            p.setFont(t.font(8 if compact else 9, QFont.Bold))
-            initials = "".join(w[0] for w in row["name"].split()[:2]).upper() or "?"
-            p.drawText(box, Qt.AlignCenter, initials)
-        x += box.width() + 12
+        paint_logo(p, box, self.logos.get(row["logo"]), row["name"])
+        x = box.right() + t.px(14)
 
-        width = r.right() - x - 10
+        name_font, small_font = t.font(10.5, QFont.DemiBold), t.font(9.5)
+        num_font = t.font(9, QFont.Normal, "num")
+        name_fm, small_fm = QFontMetrics(name_font), QFontMetrics(small_font)
+        name_h, now_h = name_fm.height(), small_fm.height()
+        right = r.right() - t.px(16)
+        has_now = bool(row["now_title"])
+        left_text = minutes_left(row["now_stop"]) if has_now else ""
+        meter_w = t.px(58) if has_now else 0
+        left_w = max(QFontMetrics(num_font).horizontalAdvance(left_text), meter_w) if left_text else 0
+        width = right - x - (left_w + t.px(16) if left_w else 0)
+        block = name_h + (now_h + t.px(3) if has_now else 0)
+        top = r.center().y() - block // 2
+
+        if playing:
+            step = int(paint_playing(p, x, top + name_h / 2, ink if spot else t.accent, t.px(11))) + t.px(8)
+            x += step
+            width -= step
         name, tags = name_and_tags(row["name"])  # the provider's tiny tags (ᵁᴴᴰ ³⁸⁴⁰ᵖ) become badges
-        if row["id"] == self.model.playing_id:
-            name = "▶  " + name
-        if row["name"] in self.model.favorites:
-            name += "  ★"
-        p.setFont(name_font)
-        p.setPen(QColor("#ffffff") if on_accent else t.text)
-        name_fm = QFontMetrics(name_font)
-        name_h, now_h = name_fm.height(), QFontMetrics(small_font).height()
-        top = r.top() + (int(3 * k) if compact else int(7 * k))
-        if compact and not row["now_title"]:
-            top = r.center().y() - name_h // 2
+        favorite = row["name"] in self.model.favorites
+        star_w = t.px(20) if favorite else 0
         badges = tags_width(tags)
-        if badges and badges > width // 3:  # a narrow column: the name comes first
+        room = width - star_w
+        if badges and badges > room // 3:  # a narrow column: the name comes first
             tags, badges = (), 0
-        name_w = min(name_fm.horizontalAdvance(name), width - badges - (THEME.px(8) if badges else 0))
+        name_w = min(name_fm.horizontalAdvance(name), room - badges - (t.px(8) if badges else 0))
+        p.setFont(name_font)
+        p.setPen(ink)
         p.drawText(QRect(x, top, name_w + 2, name_h), Qt.AlignLeft | Qt.AlignVCenter,
                    name_fm.elidedText(name, Qt.ElideRight, name_w + 2))
-        draw_tags(p, x + name_w + THEME.px(8), top + name_h / 2, tags)
-
-        if row["now_title"]:
+        after = draw_tags(p, x + name_w + t.px(8), top + name_h / 2, tags, dim) if tags else x + name_w
+        if favorite:
+            p.drawPixmap(int(after + t.px(6)), int(top + (name_h - t.px(13)) / 2),
+                         icons.pixmap("star", t.px(13), FAVORITE_COLOR))
+        if has_now:
+            y = top + name_h + t.px(3)
             p.setFont(small_font)
             p.setPen(dim)
-            line = f"{hhmm(row['now_start'])}  {row['now_title']}"
-            p.drawText(QRect(x, top + name_h, width, now_h), Qt.AlignLeft | Qt.AlignVCenter,
-                       QFontMetrics(small_font).elidedText(line, Qt.ElideRight, width))
+            p.drawText(QRect(x, y, width, now_h), Qt.AlignLeft | Qt.AlignVCenter,
+                       small_fm.elidedText(row["now_title"], Qt.ElideRight, width))
+            # How long it has left: the minutes, and a short bar under them.
+            p.setFont(num_font)
+            p.drawText(QRect(right - left_w, top, left_w, name_h), Qt.AlignRight | Qt.AlignVCenter, left_text)
             span = max(1, row["now_stop"] - row["now_start"])
             frac = min(1.0, max(0.0, (time.time() - row["now_start"]) / span))
-            bar = QRect(x, r.bottom() - (4 if compact else 9), width, 3)
-            p.setPen(Qt.NoPen)
-            p.setBrush(QColor(128, 128, 128, 70))
-            p.drawRoundedRect(bar, 1.5, 1.5)
-            p.setBrush(QColor("#ffffff") if on_accent else t.accent)
-            p.drawRoundedRect(QRect(bar.x(), bar.y(), int(width * frac), 3), 1.5, 1.5)
+            track = QColor(ink)
+            track.setAlpha(40 if spot else 34)
+            fill = QColor(ink) if spot else (t.accent if playing else t.dim)
+            paint_progress(p, QRectF(right - meter_w, y + now_h / 2 - t.px(1.5), meter_w, max(3, t.px(3))), frac,
+                           fill, track)
         p.restore()
 
 
-def list_panel(sort_button, body):
-    """A list with its sort button in a slim header row above it."""
+class CategoryDelegate(QStyledItemDelegate):
+    """A category row: its icon (pinned entries, folders, locks), the name, and the count on the right. A hairline
+    sets the pinned entries (Favorites, All…) apart from the provider's categories."""
+
+    def __init__(self, view):
+        super().__init__(view)
+        self.view = view
+
+    def _divider_after(self, index):
+        if index.data(KIND_ROLE) != "pinned":
+            return False
+        below = index.sibling(index.row() + 1, 0)
+        return below.isValid() and below.data(KIND_ROLE) != "pinned"
+
+    def sizeHint(self, option, index):
+        h = THEME.px(40)
+        return QSize(0, h + (THEME.px(17) if self._divider_after(index) else 0))
+
+    @staticmethod
+    def split(text):
+        """("name", "count", hidden) from the item's text, "Name   1,234" or "Name   12   · hidden"."""
+        hidden = text.endswith("   · hidden")
+        if hidden:
+            text = text[: -len("   · hidden")]
+        name, _sep, count = text.rpartition("   ")
+        if not _sep:
+            return text, "", hidden
+        return name, count, hidden
+
+    def paint(self, p, option, index):
+        t = THEME
+        p.save()
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setRenderHint(QPainter.SmoothPixmapTransform)
+        r = QRect(option.rect).adjusted(t.px(8), 1, -t.px(8), -1)
+        divider = self._divider_after(index)
+        if divider:
+            r.setHeight(t.px(40) - 2)
+        ink, dim, spot = row_look(p, r, option.state, self.view.hasFocus())
+        kind = index.data(KIND_ROLE)
+        name, count, hidden = self.split(index.data(Qt.DisplayRole) or "")
+        x = r.left() + t.px(12)
+        if kind == "child":
+            x += t.px(6)
+        icon = index.data(Qt.DecorationRole)
+        icon_w, icon_h = t.px(icons.LIST_ICON_W), t.px(icons.LIST_ICON_H)
+        if isinstance(icon, QIcon) and not icon.isNull():
+            mode = QIcon.Selected if spot else QIcon.Normal
+            icon.paint(p, QRect(x, r.center().y() - icon_h // 2, icon_w, icon_h), Qt.AlignCenter, mode)
+        x += icon_w + t.px(10)
+        count_font = t.font(9, QFont.Normal, "num")
+        count_w = QFontMetrics(count_font).horizontalAdvance(count) if count else 0
+        right = r.right() - t.px(12)
+        font = t.font(10, QFont.DemiBold if kind in ("pinned", "folder", "folder_open") else QFont.Normal)
+        font.setItalic(hidden)
+        fm = QFontMetrics(font)
+        p.setFont(font)
+        p.setPen(dim if hidden else ink)
+        room = right - x - count_w - t.px(10)
+        p.drawText(QRect(x, r.top(), room, r.height()), Qt.AlignLeft | Qt.AlignVCenter,
+                   fm.elidedText(name, Qt.ElideRight, room))
+        if count:
+            p.setFont(count_font)
+            p.setPen(dim if spot else t.faint if not option.state & QStyle.State_Selected else dim)
+            p.drawText(QRect(right - count_w, r.top(), count_w, r.height()), Qt.AlignRight | Qt.AlignVCenter, count)
+        if divider:
+            y = option.rect.bottom() - t.px(8)
+            p.setPen(QPen(t.border, 1))
+            p.drawLine(option.rect.left() + t.px(20), y, option.rect.right() - t.px(20), y)
+        p.restore()
+
+
+def list_panel(sort_button, body, title="", content=False):
+    """A list with a slim header above it: its name in small capitals on the left, the sort button on the right."""
     panel = QWidget()
     column = QVBoxLayout(panel)
     column.setContentsMargins(0, 0, 0, 0)
     column.setSpacing(0)
     header = QWidget(objectName="ListHeaderRow")
+    header.setProperty("content", content)
     row = QHBoxLayout(header)
-    row.setContentsMargins(6, 4, 6, 6)
-    row.addWidget(sort_button)
+    row.setContentsMargins(THEME.px(20), THEME.px(10), THEME.px(10), THEME.px(6))
+    panel.title = SectionLabel(title)
+    row.addWidget(panel.title)
     row.addStretch()
+    row.addWidget(sort_button)
     column.addWidget(header)
     column.addWidget(body, 1)
     return panel
-
-
-def sort_icon():
-    """Up and down arrows for the sort buttons, in the theme's text color."""
-    k = 4  # drawn on a 16-unit grid at 4x, so it stays crisp when scaled
-    pixmap = QPixmap(16 * k, 16 * k)
-    pixmap.fill(Qt.transparent)
-    p = QPainter(pixmap)
-    p.setRenderHint(QPainter.Antialiasing)
-    p.scale(k, k)
-    pen = QPen(THEME.text, 1.6)
-    pen.setCapStyle(Qt.RoundCap)
-    pen.setJoinStyle(Qt.RoundJoin)
-    p.setPen(pen)
-    p.drawLine(QPointF(5, 13), QPointF(5, 3))
-    p.drawPolyline([QPointF(2, 6), QPointF(5, 3), QPointF(8, 6)])
-    p.drawLine(QPointF(11, 3), QPointF(11, 13))
-    p.drawPolyline([QPointF(8, 10), QPointF(11, 13), QPointF(14, 10)])
-    p.end()
-    return QIcon(pixmap)
 
 
 class BigMenuIcons(QProxyStyle):
@@ -311,7 +359,7 @@ PINNED_LOOK = {db.CONTINUE: ("Continue watching", "continue"), db.FAVORITES: ("F
 
 
 def brand_pixmap(size):
-    """The app's mark for the top bar: a play button on a rounded square in the accent color."""
+    """The app's mark: a play button cut into a light tile, with a small cue light in the accent colour."""
     k = 4
     pixmap = QPixmap(size * k, size * k)
     pixmap.fill(Qt.transparent)
@@ -319,10 +367,21 @@ def brand_pixmap(size):
     p.setRenderHint(QPainter.Antialiasing)
     p.scale(size * k / 24, size * k / 24)
     p.setPen(Qt.NoPen)
+    p.setBrush(THEME.spot)
+    p.drawRoundedRect(QRectF(0.5, 0.5, 23, 23), 6.5, 6.5)
+    play = QPainterPath()
+    play.moveTo(9.2, 7.0)
+    play.lineTo(9.2, 17.0)
+    play.lineTo(17.4, 12.0)
+    play.closeSubpath()
+    p.setBrush(THEME.spot_ink)
+    p.setPen(QPen(THEME.spot_ink, 1.6, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+    p.drawPath(play)
+    p.setPen(Qt.NoPen)
+    p.setBrush(THEME.bg)
+    p.drawEllipse(QPointF(20.2, 3.8), 4.4, 4.4)
     p.setBrush(THEME.accent)
-    p.drawRoundedRect(QRectF(0, 0, 24, 24), 6.5, 6.5)
-    p.setBrush(QColor("#ffffff"))
-    p.drawPolygon([QPointF(9.5, 6.8), QPointF(9.5, 17.2), QPointF(18, 12)])
+    p.drawEllipse(QPointF(20.2, 3.8), 2.9, 2.9)
     p.end()
     pixmap.setDevicePixelRatio(k)
     return pixmap
@@ -455,7 +514,7 @@ class EdgeHandle(QSplitterHandle):
         p.setRenderHint(QPainter.Antialiasing)
         active = self._over or self._dragging
         # A divider down the middle, so it's clear the panels can be resized; it lights up under the mouse.
-        line = QColor(THEME.accent if active else THEME.outline)
+        line = QColor(THEME.accent if active else THEME.border)
         cx = self.width() / 2
         p.setPen(QPen(line, 2 if active else 1))
         p.drawLine(QPointF(cx, 0), QPointF(cx, self.height()))
@@ -464,9 +523,9 @@ class EdgeHandle(QSplitterHandle):
             h, w = THEME.px(84), max(8.0, self.width() - THEME.px(8))
             grip = QRectF(cx - w / 2, (self.height() - h) / 2, w, h)
             p.setPen(Qt.NoPen)
-            p.setBrush(THEME.accent if active else THEME.outline)
+            p.setBrush(THEME.accent if active else THEME.hover2)
             p.drawRoundedRect(grip, w / 2, w / 2)
-            p.setBrush(QColor("#ffffff") if active else THEME.text)
+            p.setBrush(QColor(THEME.on_accent) if active else THEME.dim)
             r = max(1.5, w * 0.14)
             for dy in (-h * 0.22, 0, h * 0.22):
                 p.drawEllipse(QPointF(cx, grip.center().y() + dy), r, r)
@@ -474,10 +533,10 @@ class EdgeHandle(QSplitterHandle):
         r = QRectF(self.tab_rect()).adjusted(2, 0, -2, 0)
         collapsed = self.splitter().edge_collapsed()
         p.setPen(Qt.NoPen)
-        p.setBrush(THEME.accent if self._hover or collapsed else THEME.outline)
+        p.setBrush(THEME.accent if self._hover or collapsed else THEME.hover2)
         p.drawRoundedRect(r, r.width() / 2, r.width() / 2)
         # A chevron pointing the way the list will go: › to bring it back, ‹ to tuck it away.
-        p.setPen(QPen(QColor("#ffffff") if self._hover or collapsed else THEME.text, THEME.px(3), Qt.SolidLine,
+        p.setPen(QPen(QColor(THEME.on_accent) if self._hover or collapsed else THEME.dim, THEME.px(2.6), Qt.SolidLine,
                       Qt.RoundCap, Qt.RoundJoin))
         cx, cy, d = r.center().x(), r.center().y(), r.width() * 0.16
         sx = d if collapsed else -d
@@ -530,8 +589,8 @@ class EdgeSplitter(QSplitter):
 class HintListView(QListView):
     """A list that says something useful when it's empty, instead of showing a blank panel."""
 
-    def __init__(self, parent=None):
-        super().__init__(parent)
+    def __init__(self, parent=None, **kwargs):
+        super().__init__(parent, **kwargs)
         self.hint_icon, self.hint_title, self.hint_text = "", "", ""
 
     def set_hint(self, icon_name, title, text=""):
@@ -546,11 +605,17 @@ class HintListView(QListView):
         p = QPainter(self.viewport())
         p.setRenderHint(QPainter.Antialiasing)
         r = self.viewport().rect().adjusted(32, 0, -32, 0)
-        size = THEME.px(44)
+        size = THEME.px(40)
         top = r.center().y() - THEME.px(80)
         if self.hint_icon:
-            p.drawPixmap(r.center().x() - size // 2, top, icons.pixmap(self.hint_icon, size, THEME.outline))
-        title_font, text_font = THEME.font(12, QFont.DemiBold), THEME.font(10)
+            disc = QRectF(r.center().x() - size, top - size / 2, size * 2, size * 2)
+            p.setPen(Qt.NoPen)
+            p.setBrush(THEME.hover2)
+            p.drawEllipse(disc)
+            p.drawPixmap(int(disc.center().x() - size / 2), int(disc.center().y() - size / 2),
+                         icons.pixmap(self.hint_icon, size, THEME.dim))
+            top += size // 2 + THEME.px(8)
+        title_font, text_font = THEME.font(13, QFont.DemiBold, "display"), THEME.font(10)
         y = top + size + THEME.px(16)
         p.setFont(title_font)
         p.setPen(THEME.text)
@@ -563,61 +628,125 @@ class HintListView(QListView):
                        Qt.AlignHCenter | Qt.AlignTop | Qt.TextWordWrap, self.hint_text)
 
 
+class PosterGrid(HintListView):
+    """The poster grid: the columns share the width evenly, so there's no ragged gap at the right."""
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.fit_columns()
+
+    def fit_columns(self):
+        cell = THEME.cell
+        width = self.viewport().width() - THEME.px(8)
+        columns = max(1, width // cell.width())
+        size = QSize(max(cell.width(), width // columns), cell.height())
+        if size != self.gridSize():
+            self.setGridSize(size)
+
+
+class ChoiceCard(QPushButton):
+    """A big choice on the welcome page: an icon, a name, a line on what it needs, and an arrow."""
+
+    def __init__(self, icon_name, title, text, parent=None, **kwargs):
+        super().__init__(parent, **kwargs)
+        self.icon_name, self.title, self.text_ = icon_name, title, text
+        self.setCursor(Qt.PointingHandCursor)
+        self.setAttribute(Qt.WA_Hover)
+        self.setAccessibleName(title)
+        self.setAccessibleDescription(text)
+
+    def sizeHint(self):
+        return QSize(THEME.px(330), THEME.px(178))
+
+    def minimumSizeHint(self):
+        return QSize(THEME.px(250), THEME.px(178))
+
+    def paintEvent(self, _event):
+        t = THEME
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        r = QRectF(self.rect()).adjusted(1, 1, -1, -1)
+        over = self.underMouse()
+        p.setPen(QPen(t.accent if self.hasFocus() else t.hover_outline if over else t.border, 2 if self.hasFocus() else 1))
+        p.setBrush(t.hover2 if self.isDown() else t.hover if over else t.panel)
+        p.drawRoundedRect(r, t.px(16), t.px(16))
+        pad = t.px(22)
+        disc = QRectF(r.left() + pad, r.top() + pad, t.px(40), t.px(40))
+        p.setPen(Qt.NoPen)
+        p.setBrush(t.spot if over else t.hover2)
+        p.drawEllipse(disc)
+        size = t.px(20)
+        p.drawPixmap(int(disc.center().x() - size / 2), int(disc.center().y() - size / 2),
+                     icons.pixmap(self.icon_name, size, t.spot_ink if over else t.text))
+        y = disc.bottom() + t.px(16)
+        title_font = t.font(13, QFont.DemiBold, "display")
+        p.setFont(title_font)
+        p.setPen(t.text)
+        th = QFontMetrics(title_font).height()
+        p.drawText(QRectF(r.left() + pad, y, r.width() - 2 * pad, th), Qt.AlignLeft | Qt.AlignVCenter, self.title)
+        p.setFont(t.font(9.5))
+        p.setPen(t.dim)
+        p.drawText(QRectF(r.left() + pad, y + th + t.px(4), r.width() - 2 * pad - t.px(30), r.bottom() - y - th),
+                   Qt.AlignLeft | Qt.AlignTop | Qt.TextWordWrap, self.text_)
+        arrow = icons.pixmap("chevron_right", t.px(18), t.text if over else t.dim)
+        p.drawPixmap(int(r.right() - pad - t.px(14)), int(disc.center().y() - t.px(9)), arrow)
+
+
 class WelcomePage(QWidget):
-    """First run: what the app is, and the two ways to add a provider."""
+    """First run: what the app is, and the two ways to add a provider, each saying what it needs."""
 
     addRequested = Signal(str)  # "xtream" or "m3u"
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        outer = QVBoxLayout(self)
-        outer.addStretch(2)
-        box = QVBoxLayout()
-        box.setSpacing(THEME.px(14))
-        self.mark = QLabel(alignment=Qt.AlignHCenter)
-        box.addWidget(self.mark)
-        box.addWidget(QLabel(f"Welcome to {APP_NAME}", objectName="Hero", alignment=Qt.AlignHCenter))
-        lead = self.lead = QLabel("Add your IPTV provider to start watching: live TV with a full TV guide and catch-up, "
-                      "movies and series.", objectName="Lead", alignment=Qt.AlignHCenter, wordWrap=True)
-        lead.setFixedWidth(THEME.px(560))
-        box.addWidget(lead, 0, Qt.AlignHCenter)
-        buttons = QHBoxLayout()
-        buttons.setSpacing(12)
-        buttons.addStretch()
-        self.xtream = QPushButton(GAP + "Add Xtream Codes account", objectName="Primary",
-                                  clicked=lambda: self.addRequested.emit("xtream"))
-        self.m3u = QPushButton(GAP + "Add M3U playlist", objectName="Secondary", clicked=lambda: self.addRequested.emit("m3u"))
-        for b in (self.xtream, self.m3u):
-            buttons.addWidget(b)
-        buttons.addStretch()
-        box.addSpacing(THEME.px(8))
-        box.addLayout(buttons)
+        outer = QHBoxLayout(self)
+        outer.addStretch(1)
+        column = QVBoxLayout()
+        column.addStretch(2)
+        column.setSpacing(THEME.px(10))
+        self.mark = QLabel()
+        brand = QHBoxLayout()
+        brand.setSpacing(THEME.px(10))
+        brand.addWidget(self.mark)
+        brand.addWidget(QLabel(APP_NAME, objectName="Brand"))
+        brand.addStretch()
+        column.addLayout(brand)
+        column.addSpacing(THEME.px(26))
+        column.addWidget(QLabel("Add your TV provider", objectName="Hero"))
+        lead = self.lead = QLabel(f"{APP_NAME} plays the subscription you already have: live channels with a TV guide "
+                                  "and catch-up, movies and series. Pick how your provider gave you access.",
+                                  objectName="Lead", wordWrap=True)
+        column.addWidget(lead)
+        column.addSpacing(THEME.px(22))
+        cards = QHBoxLayout()
+        cards.setSpacing(THEME.px(16))
+        self.xtream = ChoiceCard("plus", "Xtream Codes account",
+                                 "A server address, username and password. Movies, series and catch-up come with it.",
+                                 clicked=lambda: self.addRequested.emit("xtream"))
+        self.m3u = ChoiceCard("playlists", "M3U playlist",
+                              "A playlist link or file, and a TV guide address if your provider gave you one.",
+                              clicked=lambda: self.addRequested.emit("m3u"))
+        for card in (self.xtream, self.m3u):
+            cards.addWidget(card, 1)
+        column.addLayout(cards)
+        column.addSpacing(THEME.px(22))
         protected = f", encrypted for {system.secret_store_name()}" if vault.available() else ""
-        note = self.note = QLabel(f"{APP_NAME} is only a player: it comes with no channels. Your logins stay on this "
-                                  f"computer{protected}.", objectName="Dim", alignment=Qt.AlignHCenter,
-                      wordWrap=True)
-        note.setFixedWidth(THEME.px(520))
-        box.addSpacing(THEME.px(10))
-        box.addWidget(note, 0, Qt.AlignHCenter)
-        outer.addLayout(box)
-        outer.addStretch(3)
+        note = self.note = QLabel(f"{APP_NAME} comes with no channels of its own. Your logins stay on this "
+                                  f"computer{protected}.", objectName="Dim", wordWrap=True)
+        column.addWidget(note)
+        column.addStretch(3)
+        self.column = QWidget()
+        self.column.setLayout(column)
+        self.column.setMaximumWidth(THEME.px(720))
+        outer.addWidget(self.column, 3)
+        outer.addStretch(1)
         self.apply_theme()
 
-    def showEvent(self, event):
-        super().showEvent(event)
-        self._fit_text()
-
-    def _fit_text(self):
-        """Centred labels don't get the height their wrapped text needs; measure it with the styled font."""
-        for label in (self.lead, self.note):
-            label.ensurePolished()
-            label.setMinimumHeight(label.heightForWidth(label.width()))
-
     def apply_theme(self):
-        self._fit_text()
-        self.mark.setPixmap(brand_pixmap(THEME.px(64)))
-        self.xtream.setIcon(icons.icon("plus", "#ffffff", selected_color=None))
-        self.m3u.setIcon(icons.icon("playlists", selected_color=None))
+        self.mark.setPixmap(brand_pixmap(THEME.px(30)))
+        self.column.setMaximumWidth(THEME.px(720))
+        for card in (self.xtream, self.m3u):
+            card.update()
 
 
 class IdlePanel(QWidget):
@@ -626,36 +755,52 @@ class IdlePanel(QWidget):
 
     def paintEvent(self, _event):
         p = QPainter(self)
-        p.fillRect(self.rect(), QColor("#000000"))
+        p.fillRect(self.rect(), QColor("#050505"))
         if self.width() >= 200 and self.height() >= 120:
             card = idle_card(self.width(), self.height())
             p.drawImage((self.width() - card.width()) // 2, (self.height() - card.height()) // 2, card)
 
 
 def idle_card(width, height):
-    """What the player shows while nothing plays: the mark and a hint."""
+    """What the player shows while nothing plays: a line, and the keys that start something, as key caps."""
     scale = max(0.6, min(2.0, height / 540))
-    image = QImage(int(560 * scale), int(200 * scale), QImage.Format_ARGB32_Premultiplied)
+    image = QImage(int(560 * scale), int(150 * scale), QImage.Format_ARGB32_Premultiplied)
     image.fill(Qt.transparent)
     p = QPainter(image)
     p.setRenderHint(QPainter.Antialiasing)
-    mark = int(56 * scale)
-    p.drawPixmap((image.width() - mark) // 2, 0, brand_pixmap(mark).scaled(mark, mark, Qt.KeepAspectRatio,
-                                                                           Qt.SmoothTransformation))
     font = QFont()
-    font.setFamilies(system.UI_FONTS)
-    font.setPixelSize(int(22 * scale))
+    font.setFamilies(system.DISPLAY_FONTS)
+    font.setPixelSize(int(24 * scale))
     font.setWeight(QFont.DemiBold)
     p.setFont(font)
-    p.setPen(QColor(235, 238, 244))
-    p.drawText(QRect(0, mark + int(18 * scale), image.width(), int(32 * scale)), Qt.AlignCenter,
-               "Pick something to watch")
-    font.setPixelSize(int(15 * scale))
-    font.setWeight(QFont.Normal)
-    p.setFont(font)
-    p.setPen(QColor(150, 158, 172))
-    p.drawText(QRect(0, mark + int(54 * scale), image.width(), int(60 * scale)), Qt.AlignHCenter | Qt.TextWordWrap,
-               "Enter plays the highlighted channel, Enter again goes fullscreen.\nCtrl+G opens the TV guide.")
+    p.setPen(QColor(236, 234, 229))
+    p.drawText(QRect(0, 0, image.width(), int(40 * scale)), Qt.AlignCenter, "Nothing playing")
+    hints = (("Enter", "play the channel"), ("Enter", "again for fullscreen"), ("Ctrl G", "TV guide"))
+    key_font, text_font = QFont(), QFont()
+    key_font.setFamilies(system.NUMBER_FONTS)
+    key_font.setPixelSize(int(13 * scale))
+    key_font.setWeight(QFont.DemiBold)
+    text_font.setFamilies(system.UI_FONTS)
+    text_font.setPixelSize(int(14 * scale))
+    kfm, tfm = QFontMetrics(key_font), QFontMetrics(text_font)
+    gap, pad = int(22 * scale), int(9 * scale)
+    widths = [kfm.horizontalAdvance(k) + 2 * pad + int(8 * scale) + tfm.horizontalAdvance(t) for k, t in hints]
+    x = (image.width() - sum(widths) - gap * (len(hints) - 1)) // 2
+    y = int(70 * scale)
+    cap_h = kfm.height() + int(8 * scale)
+    for (key, text), w in zip(hints, widths):
+        cap = QRectF(x, y, kfm.horizontalAdvance(key) + 2 * pad, cap_h)
+        p.setPen(QPen(QColor(255, 255, 255, 70), 1))
+        p.setBrush(QColor(255, 255, 255, 18))
+        p.drawRoundedRect(cap, 6 * scale, 6 * scale)
+        p.setFont(key_font)
+        p.setPen(QColor(236, 234, 229))
+        p.drawText(cap, Qt.AlignCenter, key)
+        p.setFont(text_font)
+        p.setPen(QColor(150, 146, 139))
+        p.drawText(QRectF(cap.right() + 8 * scale, y, tfm.horizontalAdvance(text) + 4, cap_h),
+                   Qt.AlignLeft | Qt.AlignVCenter, text)
+        x += w + gap
     p.end()
     return image
 
@@ -692,7 +837,7 @@ class Importer(QThread):
 
 
 class DayBar(QWidget):
-    """Which day the schedule under the player shows: ‹ Earlier, the day's name, Later ›, and back to Today.
+    """Which day the schedule under the player shows:  ‹  Today · Mon 14 Dec  ›   Back to today.
     A picked programme the archive still holds gets a Watch button here too."""
 
     changed = Signal()
@@ -704,33 +849,48 @@ class DayBar(QWidget):
         self.day = 0  # calendar days from today
         self.first = self.last = 0
         row = QHBoxLayout(self)
-        row.setContentsMargins(0, 6, 0, 6)
+        row.setContentsMargins(0, THEME.px(4), 0, THEME.px(4))
+        row.setSpacing(THEME.px(4))
+        self.earlier = QPushButton(objectName="IconButton", clicked=lambda: self.go(self.day - 1),
+                                   toolTip="The day before")
+        self.earlier.setAccessibleName("Earlier")
+        self.label = QLabel(objectName="DayLabel", alignment=Qt.AlignCenter)
+        self.later = QPushButton(objectName="IconButton", clicked=lambda: self.go(self.day + 1),
+                                 toolTip="The day after")
+        self.later.setAccessibleName("Later")
+        self.today = QPushButton("Back to today", objectName="Ghost", clicked=lambda: self.go(0))
+        self.title = SectionLabel("Schedule")
+        row.addWidget(self.title)
+        row.addSpacing(THEME.px(10))
+        row.addWidget(self.earlier)
+        row.addWidget(self.label)
+        row.addWidget(self.later)
+        row.addWidget(self.today)
+        row.addStretch(1)
         self.watch = QPushButton(GAP + "Watch from start", objectName="TrackPill",
                                  clicked=lambda: self.watchRequested.emit())
-        self.watch.setIcon(icons.icon("catchup", selected_color=None))
         self.watch.setFocusPolicy(Qt.NoFocus)
-        self.watch.setMinimumHeight(THEME.px(38))
         self.watch.hide()
         row.addWidget(self.watch)
         # Record the picked programme (or download it from the archive): the same as right-click › Record.
         self.record = QPushButton(GAP + "Record", objectName="TrackPill", clicked=lambda: self.recordRequested.emit())
-        self.record.setIcon(icons.icon("record", RECORD_RED, selected_color=None))
         self.record.setFocusPolicy(Qt.NoFocus)
-        self.record.setMinimumHeight(THEME.px(38))
         self.record.hide()
         row.addWidget(self.record)
-        self.earlier = QPushButton("‹  Earlier", clicked=lambda: self.go(self.day - 1))
-        self.label = QLabel(objectName="NowTitle", alignment=Qt.AlignCenter)
-        self.later = QPushButton("Later  ›", clicked=lambda: self.go(self.day + 1))
-        self.today = QPushButton("Today", clicked=lambda: self.go(0))
-        row.addWidget(self.earlier)
-        row.addWidget(self.label, 1)
-        row.addWidget(self.later)
-        row.addWidget(self.today)
         for button in (self.earlier, self.later, self.today):
             button.setFocusPolicy(Qt.NoFocus)  # the arrow keys stay on the channel list
-            button.setMinimumHeight(THEME.px(38))
-            button.setMinimumWidth(THEME.px(96))
+        self.apply_theme()
+
+    def apply_theme(self):
+        for button, name in ((self.earlier, "chevron_left"), (self.later, "chevron_right")):
+            button.setIcon(icons.icon(name, selected_color=None))
+            button.setIconSize(icons.icon_size(16))
+            button.setFixedSize(THEME.px(34), THEME.px(34))
+        self.watch.setIcon(icons.icon("catchup", selected_color=None))
+        self.record.setIcon(icons.icon("record", RECORD_RED, selected_color=None))
+        for button in (self.watch, self.record):
+            button.setMinimumHeight(THEME.px(36))
+        self.label.setMinimumWidth(THEME.px(150))
 
     def go(self, day):
         self.show_day(day)
@@ -748,10 +908,144 @@ class DayBar(QWidget):
 
     def _update(self):
         start = day_bounds(self.day)[0]
-        self.label.setText(f"{day_name(start)}  ·  {datetime.fromtimestamp(start):%a %d %b}")
+        self.label.setText(f"{day_name(start)}  ·  {datetime.fromtimestamp(start):%a %d %b}"
+                           if self.day in (-1, 0, 1) else f"{datetime.fromtimestamp(start):%A %d %b}")
         self.earlier.setEnabled(self.day > self.first)
         self.later.setEnabled(self.day < self.last)
         self.today.setEnabled(self.day != 0)
+        self.today.setVisible(self.day != 0)
+
+
+class LogoTile(QWidget):
+    """A channel logo on its plate, kept up to date as logos arrive."""
+
+    def __init__(self, logos, parent=None):
+        super().__init__(parent)
+        self.logos, self.url, self.name = logos, "", ""
+        logos.changed.connect(self.update)
+        self.apply_theme()
+
+    def apply_theme(self):
+        self.setFixedSize(THEME.px(66), THEME.px(42))
+
+    def set_channel(self, url, name):
+        self.url, self.name = url or "", name or ""
+        self.update()
+
+    def paintEvent(self, _event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setRenderHint(QPainter.SmoothPixmapTransform)
+        paint_logo(p, self.rect(), self.logos.get(self.url) if self.url else None, self.name)
+
+
+class WhenBar(QWidget):
+    """When a programme airs:  18:30 ━━━━━━━━━━━━━━────────── 20:30    57 min left
+    (no bar for one that isn't on: "Tomorrow  ·  20:30 – 21:30")."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.start = self.stop = 0
+        self.day_text = ""
+        self.setMinimumWidth(THEME.px(200))
+
+    def set_times(self, start, stop, day_text=""):
+        self.start, self.stop, self.day_text = start, stop, day_text
+        self.updateGeometry()
+        self.update()
+
+    def clear(self):
+        self.set_times(0, 0)
+
+    def sizeHint(self):
+        return QSize(THEME.px(300), QFontMetrics(THEME.font(10, QFont.Normal, "num")).height() + THEME.px(6))
+
+    def minimumSizeHint(self):
+        return QSize(THEME.px(200), self.sizeHint().height())
+
+    def paintEvent(self, _event):
+        if not self.stop:
+            return
+        t = THEME
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        font = t.font(10, QFont.Normal, "num")
+        fm = QFontMetrics(font)
+        p.setFont(font)
+        now = time.time()
+        h = self.height()
+        if self.start <= now < self.stop and not self.day_text:
+            a, b, left = hhmm(self.start), hhmm(self.stop), minutes_left(self.stop, now) + " left"
+            aw, bw, lw = fm.horizontalAdvance(a), fm.horizontalAdvance(b), fm.horizontalAdvance(left)
+            p.setPen(t.text)
+            p.drawText(QRect(0, 0, aw, h), Qt.AlignLeft | Qt.AlignVCenter, a)
+            right = self.width() - lw - t.px(18)
+            bar = QRectF(aw + t.px(12), h / 2 - t.px(1.5), max(20, right - bw - aw - t.px(24)), t.px(3))
+            paint_progress(p, bar, (now - self.start) / max(1, self.stop - self.start), t.accent)
+            p.drawText(QRect(int(bar.right()) + t.px(12), 0, bw, h), Qt.AlignLeft | Qt.AlignVCenter, b)
+            p.setPen(t.dim)
+            p.drawText(QRect(self.width() - lw, 0, lw, h), Qt.AlignRight | Qt.AlignVCenter, left)
+        else:
+            text = f"{hhmm(self.start)} – {hhmm(self.stop)}"
+            if self.day_text:
+                text = f"{self.day_text}   {text}"
+            p.setPen(t.dim)
+            p.drawText(self.rect(), Qt.AlignLeft | Qt.AlignVCenter, text)
+
+
+class ScheduleDelegate(QStyledItemDelegate):
+    """A programme in the day's schedule:   18:30   NOW   Tennis Masters Final          ⟲"""
+
+    def __init__(self, view):
+        super().__init__(view)
+        self.view = view
+
+    def sizeHint(self, option, index):
+        return QSize(0, THEME.px(40))
+
+    def paint(self, p, option, index):
+        prog = index.data(Qt.UserRole)
+        if not prog:
+            return
+        t = THEME
+        p.save()
+        p.setRenderHint(QPainter.Antialiasing)
+        r = QRect(option.rect).adjusted(0, 1, -t.px(4), -1)
+        ink, dim, spot = row_look(p, r, option.state, False, t.px(8))
+        now = time.time()
+        airing = prog["start"] <= now < prog["stop"]
+        past = prog["stop"] <= now
+        x = r.left() + t.px(16)
+        time_font = t.font(10, QFont.DemiBold if airing else QFont.Normal, "num")
+        p.setFont(time_font)
+        p.setPen(t.accent_text if airing else t.faint if past else dim)
+        tw = t.px(62)
+        p.drawText(QRect(x, r.top(), tw, r.height()), Qt.AlignLeft | Qt.AlignVCenter, hhmm(prog["start"]))
+        x += tw + t.px(6)
+        if airing:
+            label = t.label_font(7)
+            lfm = QFontMetrics(label)
+            chip = QRectF(x, r.center().y() - (lfm.height() + t.px(2)) / 2, lfm.horizontalAdvance("NOW") + t.px(12),
+                          lfm.height() + t.px(2))
+            p.setPen(Qt.NoPen)
+            p.setBrush(t.accent)
+            p.drawRoundedRect(chip, t.px(4), t.px(4))
+            p.setPen(t.on_accent)
+            p.setFont(label)
+            p.drawText(chip, Qt.AlignCenter, "NOW")
+            x = int(chip.right()) + t.px(10)
+        icon = index.data(Qt.DecorationRole)
+        icon_size = t.px(16)
+        right = r.right() - t.px(12)
+        if isinstance(icon, QIcon) and not icon.isNull():
+            icon.paint(p, QRect(right - icon_size, r.center().y() - icon_size // 2, icon_size, icon_size))
+            right -= icon_size + t.px(10)
+        font = t.font(10, QFont.DemiBold if airing else QFont.Normal)
+        p.setFont(font)
+        p.setPen(t.faint if past and not option.state & QStyle.State_Selected else ink)
+        p.drawText(QRect(x, r.top(), right - x, r.height()), Qt.AlignLeft | Qt.AlignVCenter,
+                   QFontMetrics(font).elidedText(prog["title"] or "No title", Qt.ElideRight, right - x))
+        p.restore()
 
 
 class ReminderToast(QWidget):
@@ -780,7 +1074,7 @@ class ReminderToast(QWidget):
         row = QHBoxLayout()
         row.addStretch()
         self.watch = QPushButton(GAP + "Watch  (W)", objectName="TrackPill", clicked=self._watch)
-        self.watch.setIcon(icons.icon("play", "#ffffff", selected_color=None))
+        self.watch.setIcon(icons.icon("play", selected_color=None))
         row.addWidget(self.watch)
         row.addWidget(QPushButton("Dismiss", clicked=self.hide))
         layout.addLayout(row)
@@ -1137,10 +1431,11 @@ class SourcesDialog(QDialog):
         super().__init__(parent)
         self.lib = library
         self.setWindowTitle("Playlists")
-        self.setMinimumSize(THEME.px(760), THEME.px(440))
+        self.setMinimumHeight(THEME.px(440))  # the width follows the buttons, so none is ever cut off
+        self.resize(THEME.px(900), THEME.px(520))
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(16, 16, 16, 16)
-        layout.setSpacing(10)
+        layout.setContentsMargins(THEME.px(20), THEME.px(18), THEME.px(20), THEME.px(18))
+        layout.setSpacing(THEME.px(12))
         layout.addWidget(QLabel("Your playlists and provider accounts", objectName="Title"))
         self.empty = QLabel("Nothing here yet. Add an Xtream Codes account (server, username and password from your "
                             "provider) or an M3U playlist (a web address or a file).", objectName="Dim",
@@ -1155,7 +1450,7 @@ class SourcesDialog(QDialog):
         layout.addWidget(self.list, 1)
         row = QHBoxLayout()
         add_xtream = QPushButton(GAP + "Add Xtream Codes…", objectName="Primary", clicked=lambda: self._add("xtream"))
-        add_xtream.setIcon(icons.icon("plus", "#ffffff", selected_color=None))
+        add_xtream.setIcon(icons.icon("plus", THEME.spot_ink, selected_color=None))
         add_m3u = QPushButton(GAP + "Add M3U playlist…", clicked=lambda: self._add("m3u"))
         add_m3u.setIcon(icons.icon("playlists", selected_color=None))
         row.addWidget(add_xtream)
@@ -1386,21 +1681,23 @@ class MainWindow(QMainWindow):
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
 
-        self.topbar = QWidget()
+        self.topbar = QWidget(objectName="TopBar")
+        self.topbar.setAttribute(Qt.WA_StyledBackground)
         top = QHBoxLayout(self.topbar)
-        top.setContentsMargins(14, 10, 14, 10)
+        top.setContentsMargins(THEME.px(20), THEME.px(9), THEME.px(14), THEME.px(9))
+        top.setSpacing(THEME.px(6))
         self.brand = QLabel()
         top.addWidget(self.brand)
-        top.addSpacing(4)
-        top.addWidget(QLabel(APP_NAME, objectName="Title"))
-        top.addSpacing(16)
+        top.addSpacing(THEME.px(4))
+        top.addWidget(QLabel(APP_NAME, objectName="Brand"))
+        top.addSpacing(THEME.px(26))
         self._icon_buttons = []  # (button, icon name): drawn again when the theme changes
         self.tab_buttons = {}
         self.tab_group = QButtonGroup(self)
         for key, label in TABS:
-            button = QPushButton(GAP + label, objectName="Tab", checkable=True)
+            button = QPushButton(label, objectName="Tab", checkable=True)
             button.setFocusPolicy(Qt.NoFocus)
-            self._icon_buttons.append((button, TAB_ICONS[key]))
+            button.setCursor(Qt.PointingHandCursor)
             if key == LIVE:
                 button.clicked.connect(lambda: self.set_live_view("list"))
             else:
@@ -1409,27 +1706,26 @@ class MainWindow(QMainWindow):
             self.tab_buttons[key] = button
             top.addWidget(button)
             if key == LIVE:  # the TV guide grid sits right after Live TV, like on a TV box
-                self.guide_button = QPushButton(GAP + "TV Guide", objectName="Tab", checkable=True)
+                self.guide_button = QPushButton("TV Guide", objectName="Tab", checkable=True)
                 self.guide_button.setFocusPolicy(Qt.NoFocus)
+                self.guide_button.setCursor(Qt.PointingHandCursor)
                 self.guide_button.setToolTip("Every channel's programmes on a timeline (Ctrl+G)")
                 self.guide_button.clicked.connect(lambda: self.set_live_view(GUIDE))
-                self._icon_buttons.append((self.guide_button, "guide"))
                 self.tab_group.addButton(self.guide_button)
                 top.addWidget(self.guide_button)
         # Shown, and checked, only while the Search view is up.
-        self.search_tab = QPushButton(GAP + "Search", objectName="Tab", checkable=True)
-        self._icon_buttons.append((self.search_tab, "search"))
+        self.search_tab = QPushButton("Search", objectName="Tab", checkable=True)
         self.search_tab.setFocusPolicy(Qt.NoFocus)
         self.search_tab.clicked.connect(self._focus_search)
         self.tab_group.addButton(self.search_tab)
         self.search_tab.hide()
         top.addWidget(self.search_tab)
         self.tab_buttons[LIVE].setChecked(True)
-        top.addSpacing(16)
+        top.addStretch(1)
         self.source_combo = QComboBox(minimumWidth=200)
         self.source_combo.currentIndexChanged.connect(self._on_source_changed)
         top.addWidget(self.source_combo)
-        self.search = QLineEdit(placeholderText=SEARCH_HINT)
+        self.search = QLineEdit(placeholderText=SEARCH_HINT, objectName="Search")
         self.search_icon = self.search.addAction(icons.icon("search"), QLineEdit.LeadingPosition)
         # A full-size clear button (Qt's own is a 16 px target).
         self.search_clear = QToolButton(self.search, objectName="ClearButton", cursor=Qt.PointingHandCursor,
@@ -1441,8 +1737,8 @@ class MainWindow(QMainWindow):
         inside.addWidget(self.search_clear, 0, Qt.AlignVCenter)
         self.search.textChanged.connect(lambda text: self.search_clear.setVisible(bool(text)))
         self.search_clear.hide()
-        self.search.setMaximumWidth(420)
-        self.search.setMinimumWidth(170)
+        self.search.setMaximumWidth(THEME.px(480))
+        self.search.setMinimumWidth(THEME.px(300))
         self.search.textChanged.connect(lambda: self.search_timer.start())
         self.search.setToolTip("Searches Live TV, movies, series and the TV guide at once. Click to see your recent searches; "
                                "✕ removes one")
@@ -1468,18 +1764,18 @@ class MainWindow(QMainWindow):
             button.setFocusPolicy(Qt.NoFocus)
             button.setMinimumHeight(THEME.px(34))
         self._update_sort_button()
-        top.addStretch()
+        top.addStretch(1)
         # Busy while playlists and guides load: the status bar says what's going on.
         self.busy = QProgressBar(objectName="Busy", textVisible=False, maximumWidth=THEME.px(120))
         self.busy.setRange(0, 0)
         self.busy.setFixedHeight(THEME.px(4))
         self.busy.hide()
         top.addWidget(self.busy)
-        self.recordings_button = QPushButton(GAP + "Recordings", clicked=self.open_recordings)
+        self.recordings_button = QPushButton(GAP + "Recordings", clicked=self.open_recordings, objectName="Ghost")
         self.recordings_button.setToolTip("Recordings: waiting, recording now, and done")
         self._icon_buttons.append((self.recordings_button, "record"))
         top.addWidget(self.recordings_button)
-        playlists = QPushButton(GAP + "Playlists", clicked=self.open_sources)
+        playlists = QPushButton(GAP + "Playlists", clicked=self.open_sources, objectName="Ghost")
         playlists.setToolTip("Add, edit or remove playlists and provider accounts")
         self._icon_buttons.append((playlists, "playlists"))
         top.addWidget(playlists)
@@ -1506,7 +1802,10 @@ class MainWindow(QMainWindow):
         root.addWidget(self.topbar)
 
         self.categories = QListWidget()
-        self.categories_panel = list_panel(self.group_sort_button, self.categories)
+        self.categories.setItemDelegate(CategoryDelegate(self.categories))
+        self.categories.setMouseTracking(True)
+        self.categories.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
+        self.categories_panel = list_panel(self.group_sort_button, self.categories, "Categories")
         self.splitter = EdgeSplitter(Qt.Horizontal, self.categories_panel)
         self.splitter.setHandleWidth(self.splitter.edge_handle_width())  # room for the show / hide tab
         self.categories_panel.setMinimumWidth(180)
@@ -1523,7 +1822,7 @@ class MainWindow(QMainWindow):
 
         self.middle = QStackedWidget()
         self.model = RowModel(self)
-        self.channels_view = HintListView()
+        self.channels_view = HintListView(objectName="Content")
         self.channels_view.setModel(self.model)
         self.channels_view.setItemDelegate(ChannelDelegate(self.channels_view, self.model, self.logos))
         self.channels_view.setUniformItemSizes(True)
@@ -1548,7 +1847,7 @@ class MainWindow(QMainWindow):
         self.middle.addWidget(self.guide_view)
 
         self.vod_model = RowModel(self, key="xid")
-        self.grid = HintListView()
+        self.grid = PosterGrid(objectName="Content")
         self.grid.setModel(self.vod_model)
         self.poster_delegate = PosterDelegate(self.grid, self.vod_model, self.posters)
         self.grid.setItemDelegate(self.poster_delegate)
@@ -1588,7 +1887,7 @@ class MainWindow(QMainWindow):
         self.episodes_status.setContentsMargins(12, 4, 12, 0)
         page.addWidget(self.episodes_status)
         self.episode_model = RowModel(self, key="xid")
-        self.episodes_view = HintListView()
+        self.episodes_view = HintListView(objectName="Content")
         self.episodes_view.setModel(self.episode_model)
         self.episodes_view.setItemDelegate(EpisodeDelegate(self.episodes_view, self.episode_model))
         self.episodes_view.setUniformItemSizes(True)
@@ -1612,17 +1911,20 @@ class MainWindow(QMainWindow):
         # Back up into the box without popping up the recent searches (that reason doesn't open them).
         self.search_page.focusSearch.connect(lambda: self.search.setFocus(Qt.BacktabFocusReason))
         self.middle.addWidget(self.search_page)
-        self.middle_panel = list_panel(self.sort_button, self.middle)
+        self.middle_panel = list_panel(self.sort_button, self.middle, "Channels", content=True)
         self.middle_header = self.sort_button.parentWidget()
+        for model in (self.model, self.vod_model, self.episode_model):
+            model.modelReset.connect(self._update_list_titles)
         # Search has a sort button on each row of its own, and the welcome page has nothing to sort.
         self.middle.currentChanged.connect(lambda _i: self.middle_header.setVisible(
             self.middle.currentWidget() not in (self.search_page, self.welcome)))
+        self.middle.currentChanged.connect(lambda _i: self._update_list_titles())
         self.splitter.addWidget(self.middle_panel)
 
         right = self.player_panel = QWidget()
         self.right_layout = QVBoxLayout(right)
-        self.right_layout.setContentsMargins(10, 10, 10, 10)
-        self.right_layout.setSpacing(10)
+        self.right_layout.setContentsMargins(THEME.px(12), THEME.px(14), THEME.px(18), THEME.px(12))
+        self.right_layout.setSpacing(THEME.px(10))
         self.video = VideoView()
         self.video.keyPressed.connect(self._on_video_key)
         self.video.status.connect(self._on_video_status)
@@ -1658,26 +1960,48 @@ class MainWindow(QMainWindow):
         self.lower = QStackedWidget()
         self.info_panel = QWidget()
         info = QVBoxLayout(self.info_panel)
-        info.setContentsMargins(4, 4, 4, 0)
+        info.setContentsMargins(THEME.px(4), THEME.px(8), 0, 0)
+        info.setSpacing(THEME.px(4))
         # Names and descriptions come from the provider: shown as text, never as HTML.
-        self.info_title = QLabel(objectName="ChannelTitle", textFormat=Qt.RichText)
-        self.info_now = QLabel(objectName="NowTitle", wordWrap=True, textFormat=Qt.PlainText)
+        head = QHBoxLayout()
+        head.setSpacing(THEME.px(14))
+        self.info_logo = LogoTile(self.logos)
+        head.addWidget(self.info_logo, 0, Qt.AlignVCenter)
+        names = QVBoxLayout()
+        names.setSpacing(THEME.px(1))
+        self.info_title = QLabel(objectName="InfoChannel", textFormat=Qt.RichText)
+        self.info_meta = QLabel(objectName="Dim", textFormat=Qt.PlainText)
+        names.addStretch()
+        names.addWidget(self.info_title)
+        names.addWidget(self.info_meta)
+        names.addStretch()
+        head.addLayout(names, 1)
+        info.addLayout(head)
+        info.addSpacing(THEME.px(12))
+        self.info_kicker = SectionLabel("On now", color_key="accent_text")
+        self.info_now = QLabel(objectName="NowHeadline", wordWrap=True, textFormat=Qt.PlainText)
+        self.info_when = WhenBar()
         self.info_desc = QLabel(objectName="Dim", wordWrap=True, textFormat=Qt.PlainText)
-        self.info_desc.setMaximumHeight(64)
+        self.info_desc.setMaximumHeight(THEME.px(66))
         self.info_desc.setAlignment(Qt.AlignTop | Qt.AlignLeft)
         self.day_bar = DayBar()
         self.day_bar.changed.connect(lambda: self._show_info(self.info_row))
         self.day_bar.watchRequested.connect(self._watch_picked)
         self.day_bar.recordRequested.connect(self._record_picked)
-        self.schedule = QListWidget()
+        self.schedule = QListWidget(objectName="Content")
+        self.schedule.setItemDelegate(ScheduleDelegate(self.schedule))
+        self.schedule.setMouseTracking(True)
+        self.schedule.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
         self.schedule.setFocusPolicy(Qt.NoFocus)
         self.schedule.itemClicked.connect(lambda item: self._show_programme(item.data(Qt.UserRole)))
         self.schedule.itemDoubleClicked.connect(self._watch_item)
         self.schedule.setContextMenuPolicy(Qt.CustomContextMenu)
         self.schedule.setIconSize(icons.icon_size(15))
         self.schedule.customContextMenuRequested.connect(self._schedule_menu)
-        for w in (self.info_title, self.info_now, self.info_desc, self.day_bar):
+        for w in (self.info_kicker, self.info_now, self.info_when, self.info_desc):
             info.addWidget(w)
+        info.addSpacing(THEME.px(10))
+        info.addWidget(self.day_bar)
         info.addWidget(self.schedule, 1)
         self.lower.addWidget(self.info_panel)
         self.detail = VodDetail(self.posters)
@@ -1695,7 +2019,7 @@ class MainWindow(QMainWindow):
         self.splitter.setSizes(DEFAULT_SPLITS[LIVE])
         root.addWidget(self.splitter, 1)
         self.setCentralWidget(central)
-        self.statusBar().showMessage("Ready")
+        self.statusBar().setSizeGripEnabled(False)
         for widget in (self.search, self.categories, self.channels_view, self.guide_view, self.grid,
                        self.episodes_view, *self.search_page.views()):
             widget.installEventFilter(self)
@@ -1728,6 +2052,7 @@ class MainWindow(QMainWindow):
         self._update_sort_button()
         self.middle.setCurrentWidget(self._live_page() if tab == LIVE else self.grid)
         self.lower.setCurrentWidget(self.info_panel if tab == LIVE else self.detail)
+        self._update_idle()
         if old_layout != new_layout:
             if new_layout in self.splitter_states:
                 self.splitter.restoreState(self.splitter_states[new_layout])
@@ -1779,6 +2104,7 @@ class MainWindow(QMainWindow):
             self._sync_guide()
         self.settings.setValue("live_view", self.live_view)
         self._check_tab_button()
+        self._update_list_titles()
         self._focus_middle()
 
     def _sync_guide(self):
@@ -1892,7 +2218,6 @@ class MainWindow(QMainWindow):
                     entries += [(g["grp"], g["grp"], g["n"], "child") for g in kids]
             entries += [(g["grp"], g["grp"], g["n"], "group") for g in shown if g["grp"] not in members]
             kind_icons = {"folder": folder_icon(False), "folder_open": folder_icon(True), "child": branch_icon()}
-            category = icons.list_icon("category")
             for label, key, count, kind in entries:
                 # Isolated in a left-to-right line, so the count stays on the right of Arabic names too
                 # (digits after Arabic text would otherwise join it and show on its left).
@@ -1902,8 +2227,6 @@ class MainWindow(QMainWindow):
                 item.setData(KIND_ROLE, kind)
                 if kind in kind_icons:
                     item.setIcon(kind_icons[kind])
-                elif kind == "group":
-                    item.setIcon(category)  # every row has an icon in the same column, so names line up
                 elif kind == "pinned":
                     item.setIcon(pinned_icon(key))
                 if key in locked:
@@ -2008,12 +2331,27 @@ class MainWindow(QMainWindow):
 
     # Sorting
     def _update_sort_button(self):
+        """The list headers: the sort buttons say how each list is ordered, the titles what it lists."""
         tab, noun = self.tab, ITEM_NOUNS[self.tab]
-        self.group_sort_button.setText(f"Categories: {GROUP_SHORT[self.sorts[tab]['groups']]}")
+        self.group_sort_button.setText(GROUP_SHORT[self.sorts[tab]['groups']])
         self.group_sort_button.setToolTip("How the category list on the left is ordered. Click to change it, "
                                           "or to show hidden categories.")
-        self.sort_button.setText(f"{noun.capitalize()}: {ITEM_SHORT[self.sorts[tab]['items']]}")
+        self.sort_button.setText(ITEM_SHORT[self.sorts[tab]['items']])
         self.sort_button.setToolTip(f"How the {noun} in the selected category are ordered. Click to change it.")
+        self._update_list_titles()
+
+    def _update_list_titles(self):
+        panel = getattr(self, "middle_panel", None)
+        if panel is None:
+            return
+        if self.tab == LIVE:
+            noun, count = ("TV guide" if self.live_view == GUIDE else "Channels"), self.model.rowCount()
+        elif self.series is not None:
+            noun, count = "Episodes", self.episode_model.rowCount()
+        else:
+            noun, count = ("Movies" if self.tab == db.MOVIE else "Series"), self.vod_model.rowCount()
+        panel.title.setText(f"{noun}   {count:,}" if count else noun)
+        panel.title.updateGeometry()
 
     def _show_item_sort_menu(self):
         tab, menu = self.tab, self._menu()
@@ -2689,7 +3027,7 @@ class MainWindow(QMainWindow):
         self.playing = dict(row) | {"kind": LIVE}
         self.play_list, self.play_index = play_list, index
         self.play_source = sid
-        self.player_stack.setCurrentWidget(self.video)  # before mpv starts drawing into it
+        self._show_video()
         self.video.play(sources.stream_address(source, row["url"]), source["user_agent"] if source else "", live=True)
         if sid is not None:
             self.lib.add_recent(sid, row["name"])
@@ -3050,7 +3388,14 @@ class MainWindow(QMainWindow):
     def _show_programme(self, p):
         """A programme picked from the schedule or a search: its time and description under the channel name."""
         self.picked = True
-        self.info_now.setText(f"{day_name(p['start'])}  {hhmm(p['start'])} – {hhmm(p['stop'])}   {p['title']}")
+        now = time.time()
+        airing = p["start"] <= now < p["stop"]
+        self.info_kicker.setText("On now" if airing else "Earlier" if p["stop"] <= now else "Coming up")
+        self.info_kicker.color_key = "accent_text" if airing else "dim"
+        self.info_kicker.show()
+        self.info_kicker.update()
+        self.info_now.setText(p["title"] or "No title")
+        self.info_when.set_times(p["start"], p["stop"], "" if airing else day_name(p["start"]))
         self.info_desc.setText(p["descr"])
         watchable = self.info_row is not None and db.catchup_ok(self.info_row, p)
         self.picked_programme = p if watchable else None
@@ -3111,16 +3456,22 @@ class MainWindow(QMainWindow):
         self._recordable = None
         self.day_bar.record.hide()
         if row is None:
-            for label in (self.info_title, self.info_now, self.info_desc):
+            for label in (self.info_title, self.info_now, self.info_desc, self.info_meta):
                 label.clear()
+            self.info_when.clear()
+            self.info_kicker.hide()
+            self.info_logo.set_channel("", "")
             self.day_bar.hide()
             return
         days = row["archive_days"]
-        archive = f"   ·   ⟲ catch-up {days} day{'s' * (days != 1)}" if days else ""
         clean, tags = name_and_tags(row["name"])
-        badges = (f'&nbsp;&nbsp;<span style="color:{THEME.dim.name()}; font-size:70%; font-weight:700">'
-                  + "&nbsp;·&nbsp;".join(html.escape(t) for t in tags) + "</span>") if tags else ""
-        self.info_title.setText(f"{row['num']}.&nbsp;&nbsp;{html.escape(clean)}{badges}{html.escape(archive)}")
+        number = (f'<span style="font-family:{css_family("num")}; color:{THEME.dim.name()}">'
+                  f'{html.escape(str(row["num"]))}</span>&nbsp;&nbsp;&nbsp;')
+        self.info_title.setText(number + html.escape(clean))
+        meta = list(tags) + ([f"Catch-up, {days} day{'s' * (days != 1)}"] if days else [])
+        self.info_meta.setText("   ·   ".join(meta))
+        self.info_meta.setVisible(bool(meta))
+        self.info_logo.set_channel(row["logo"], clean)
         now = int(time.time())
         first, last = self.lib.guide_range(self.source_id, row["epg_key"]) if row["epg_key"] else (None, None)
         self.day_bar.setVisible(first is not None)
@@ -3134,10 +3485,17 @@ class MainWindow(QMainWindow):
         current = next((p for p in self.lib.schedule(self.source_id, row["epg_key"], now, now + 1)
                         if p["start"] <= now < p["stop"]), None)
         if current:
-            self.info_now.setText(f"{hhmm(current['start'])} – {hhmm(current['stop'])}   {current['title']}")
+            self.info_kicker.setText("On now")
+            self.info_kicker.color_key = "accent_text"
+            self.info_kicker.show()
+            self.info_kicker.update()
+            self.info_now.setText(current["title"] or "No title")
+            self.info_when.set_times(current["start"], current["stop"])
             self.info_desc.setText(current["descr"])
         else:
+            self.info_kicker.hide()
             self.info_now.setText("No guide information" if first is None else "")
+            self.info_when.clear()
             self.info_desc.clear()
         current_item = None
         reminded = self.lib.reminder_keys(self.source_id)
@@ -3547,7 +3905,7 @@ class MainWindow(QMainWindow):
         self.play_list, self.play_index = [], 0
         self.play_source = r["source_id"]
         self._resume_ticks = 0
-        self.player_stack.setCurrentWidget(self.video)
+        self._show_video()
         self.video.play(r["path"], "", live=False, start=start, local=True)
         self.model.playing_id = self.vod_model.playing_id = self.episode_model.playing_id = None
         self.model.refresh_all()
@@ -4004,7 +4362,7 @@ class MainWindow(QMainWindow):
         minutes = max(1, math.ceil((end - begin) / 60))
         source = self.lib.source(self.play_source)
         p["base"], p["pos"], p["opened_at"] = float(begin - p["start"]), float(offset), float(offset)
-        self.player_stack.setCurrentWidget(self.video)  # before mpv starts drawing into it
+        self._show_video()
         self.video.play(sources.catchup_url(source, p["channel"], begin, minutes), source["user_agent"], live=False,
                         window=minutes * 60, reopen=lambda pos, tries: self._reopen_catchup(p, pos, tries),
                         retries=retries)
@@ -4082,7 +4440,7 @@ class MainWindow(QMainWindow):
         self.play_list, self.play_index = play_list, index
         self.play_source = sid
         self._resume_ticks = 0
-        self.player_stack.setCurrentWidget(self.video)  # before mpv starts drawing into it
+        self._show_video()
         self.video.play(sources.stream_address(source, entry["url"]), source["user_agent"] if source else "",
                         live=False, start=start)
         self.model.playing_id = None
@@ -4158,8 +4516,18 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(f"Finished: {p['title']}", 5000)
 
     def _update_idle(self):
-        """The idle card in place of the player while nothing plays."""
+        """The idle card in place of the player while nothing plays. Browsing movies or series with nothing playing,
+        there's no empty player at all: the details get the whole column."""
         self.player_stack.setCurrentWidget(self.video if self.playing else self.idle_panel)
+        self.player_stack.setVisible(bool(self.playing) or self.tab == LIVE or self.fullscreen)
+
+    def _show_video(self):
+        """The video in place of the idle card, and the player in view: before mpv starts drawing into it."""
+        self.player_stack.show()
+        self.player_stack.setCurrentWidget(self.video)
+
+    def _player_margins(self):
+        return THEME.px(12), THEME.px(14), THEME.px(18), THEME.px(12)
 
     def _on_handed_back(self):
         """macOS: the Dolby Vision window was closed; the position is saved so the title can be resumed."""
@@ -4344,7 +4712,7 @@ class MainWindow(QMainWindow):
             w.setVisible(not on)
         self.transport.setVisible(not on and bool(self.playing))
         self.banner.set_enabled(on)
-        self.right_layout.setContentsMargins(*((0, 0, 0, 0) if on else (10, 10, 10, 10)))
+        self.right_layout.setContentsMargins(*((0, 0, 0, 0) if on else self._player_margins()))
         if on:
             self.showFullScreen()
             self.setFocus()
@@ -4565,7 +4933,7 @@ class MainWindow(QMainWindow):
             item = self.categories.itemAt(event.position().toPoint())
             if event.button() == Qt.LeftButton and item is not None and item.data(KIND_ROLE) in FOLDER_KINDS:
                 # A click on the folder icon (or left of it) opens or closes the folder; on its name, selects it.
-                arrow = self.categories.visualItemRect(item).left() + self.categories.iconSize().width() + 22
+                arrow = self.categories.visualItemRect(item).left() + THEME.px(20) + self.categories.iconSize().width() + 4
                 if event.position().x() <= arrow:
                     if event.type() == QEvent.MouseButtonPress:
                         name = item.data(Qt.UserRole)[len(db.FOLDER):]
@@ -4855,6 +5223,7 @@ class MainWindow(QMainWindow):
         banner.ACCENT = THEME.accent
         self.posters.set_size(THEME.poster)
         self.grid.setGridSize(THEME.cell)
+        self.grid.fit_columns()
         self.detail.apply_theme()
         self.transport.apply_theme()
         self.search_page.apply_theme(prefs["imdb"])
@@ -4877,10 +5246,12 @@ class MainWindow(QMainWindow):
         for button, name in self._icon_buttons:
             if button.objectName() == "IconButton":
                 button.setMinimumSize(THEME.px(36), THEME.px(36))
-        icon = sort_icon()
+        icon = icons.icon("sort", THEME.dim, selected_color=None)
         for button in (self.group_sort_button, self.sort_button):
             button.setIcon(icon)
-            button.setIconSize(QSize(THEME.px(16), THEME.px(16)))
+            button.setIconSize(QSize(THEME.px(15), THEME.px(15)))
+        for label in self.findChildren(SectionLabel):
+            label.updateGeometry()
         for view in (self.channels_view, self.grid, self.episodes_view):
             view.doItemsLayout()
             view.viewport().update()

@@ -1,15 +1,15 @@
 """Search everywhere: one row of results each for Live TV, movies, series and the TV guide, each scrolling sideways."""
 import time
 
-from PySide6.QtCore import QEvent, QRect, QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QRect, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPen
 from PySide6.QtWidgets import (
     QAbstractItemView, QFrame, QHBoxLayout, QLabel, QListView, QMenu, QPushButton, QScrollArea, QStyle,
     QStyledItemDelegate, QVBoxLayout, QWidget,
 )
 
-from . import db
-from .common import ROW_ROLE, THEME, RowModel, when_text
+from . import db, icons
+from .common import ROW_ROLE, THEME, RowModel, SectionLabel, paint_logo, paint_playing, row_look, when_text
 from .vod import PosterDelegate, two_lines
 
 LIVE = "live"
@@ -76,7 +76,8 @@ def sort_results(rows, kind, key, descending):
 
 
 class ChannelCardDelegate(QStyledItemDelegate):
-    """A channel as a card: logo, name, and what's on now."""
+    """A channel as a card:  [logo]  Name
+                                     What's on now"""
 
     def __init__(self, view, model, logos):
         super().__init__(view)
@@ -84,82 +85,77 @@ class ChannelCardDelegate(QStyledItemDelegate):
 
     @staticmethod
     def card_size():
-        return QSize(THEME.px(184), THEME.px(158))
+        return QSize(THEME.px(300), THEME.px(86))
 
     def sizeHint(self, option, index):
         return self.card_size()
 
     def _card(self, p, option):
-        """Draw the card's background and selection; returns its rectangle."""
+        """Draw the card's background and selection; returns (its rectangle, ink, dim ink, spotlit)."""
         t = THEME
         p.setRenderHint(QPainter.Antialiasing)
         p.setRenderHint(QPainter.SmoothPixmapTransform)
-        r = option.rect.adjusted(6, 8, -6, -6)
-        p.setPen(Qt.NoPen)
-        p.setBrush(t.hover if option.state & QStyle.State_MouseOver else t.input)
-        p.drawRoundedRect(r, 10, 10)
-        if option.state & QStyle.State_Selected:
-            p.setPen(QPen(t.accent if self.view.hasFocus() else t.outline, 3))
-            p.setBrush(Qt.NoBrush)
-            p.drawRoundedRect(r.adjusted(1, 1, -1, -1), 10, 10)
-        return r
-
-    def _logo(self, p, row, box):
-        t = THEME
-        pixmap = self.logos.get(row["logo"])
-        if pixmap is not None:
-            size = pixmap.size().scaled(box.size(), Qt.KeepAspectRatio) if (
-                pixmap.width() > box.width() or pixmap.height() > box.height()) else pixmap.size()
-            p.drawPixmap(QRect(box.x() + (box.width() - size.width()) // 2,
-                               box.y() + (box.height() - size.height()) // 2, size.width(), size.height()), pixmap)
-        else:
+        r = option.rect.adjusted(t.px(4), t.px(4), -t.px(4), -t.px(4))
+        if not option.state & QStyle.State_Selected:
             p.setPen(Qt.NoPen)
-            p.setBrush(QColor(128, 128, 128, 40))
-            p.drawRoundedRect(box, 8, 8)
-            p.setPen(t.dim)
-            p.setFont(t.font(12, QFont.Bold))
-            p.drawText(box, Qt.AlignCenter, "".join(w[0] for w in row["name"].split()[:2]).upper() or "?")
+            p.setBrush(t.hover2 if option.state & QStyle.State_MouseOver else t.panel)
+            p.drawRoundedRect(QRectF(r), t.px(12), t.px(12))
+        ink, dim, spot = row_look(p, r, option.state, self.view.hasFocus(), t.px(12), tick=False)
+        if option.state & QStyle.State_Selected and not spot:
+            p.setPen(QPen(t.outline, 1.5))
+            p.setBrush(Qt.NoBrush)
+            p.drawRoundedRect(QRectF(r).adjusted(0.75, 0.75, -0.75, -0.75), t.px(12), t.px(12))
+        return r, ink, dim, spot
+
+    def _logo(self, p, row, r):
+        t = THEME
+        box = QRect(r.x() + t.px(12), r.center().y() - t.px(23), t.px(72), t.px(46))
+        paint_logo(p, box, self.logos.get(row["logo"]), row["name"])
+        return box.right() + t.px(14)
+
+    def _lines(self, p, x, r, first, second, ink, dim, second_color=None, playing=False, favorite=False):
+        t = THEME
+        width = r.right() - x - t.px(14)
+        font, small = t.font(10, QFont.DemiBold), t.font(9)
+        fm, sfm = QFontMetrics(font), QFontMetrics(small)
+        top = r.center().y() - (fm.height() + (sfm.height() + t.px(3) if second else 0)) // 2
+        if playing:
+            step = int(paint_playing(p, x, top + fm.height() / 2, ink if ink != t.text else t.accent, t.px(10)))
+            x += step + t.px(7)
+            width -= step + t.px(7)
+        star = t.px(13) if favorite else 0
+        text = fm.elidedText(first, Qt.ElideRight, width - (star + t.px(6) if star else 0))
+        p.setFont(font)
+        p.setPen(ink)
+        p.drawText(QRect(x, top, width, fm.height()), Qt.AlignLeft | Qt.AlignVCenter, text)
+        if star:
+            p.drawPixmap(x + fm.horizontalAdvance(text) + t.px(6), top + (fm.height() - star) // 2,
+                         icons.pixmap("star", star, QColor("#f5c518")))
+        if second:
+            p.setFont(small)
+            p.setPen(second_color or dim)
+            p.drawText(QRect(x, top + fm.height() + t.px(3), width, sfm.height()), Qt.AlignLeft | Qt.AlignVCenter,
+                       sfm.elidedText(second, Qt.ElideRight, width))
 
     def paint(self, p, option, index):
         row = index.data(ROW_ROLE)
         if row is None:
             return
-        t = THEME
         p.save()
-        r = self._card(p, option)
-        box = QRect(r.x() + 12, r.y() + 12, r.width() - 24, t.px(62))
-        self._logo(p, row, box)
-        name = row["name"]
-        if row["id"] == self.model.playing_id:
-            name = "▶  " + name
-        if row["name"] in self.model.favorites:
-            name += "  ★"
-        x, width = r.x() + 10, r.width() - 20
-        font = t.font(9, QFont.DemiBold)
-        fm = QFontMetrics(font)
-        line1, line2 = two_lines(fm, name, width)
-        p.setFont(font)
-        p.setPen(t.text)
-        y = box.bottom() + t.px(8)
-        p.drawText(QRect(x, y, width, fm.height()), Qt.AlignHCenter | Qt.AlignTop, line1)
-        if line2:
-            p.drawText(QRect(x, y + fm.height(), width, fm.height()), Qt.AlignHCenter | Qt.AlignTop, line2)
-        if row["now_title"]:
-            small = t.font(8)
-            sfm = QFontMetrics(small)
-            p.setFont(small)
-            p.setPen(t.dim)
-            p.drawText(QRect(x, r.bottom() - sfm.height() - 6, width, sfm.height()), Qt.AlignHCenter | Qt.AlignTop,
-                       sfm.elidedText(row["now_title"], Qt.ElideRight, width))
+        r, ink, dim, _spot = self._card(p, option)
+        x = self._logo(p, row, r)
+        self._lines(p, x, r, row["name"], row["now_title"] or "", ink, dim,
+                    playing=row["id"] == self.model.playing_id, favorite=row["name"] in self.model.favorites)
         p.restore()
 
 
 class ProgrammeCardDelegate(ChannelCardDelegate):
-    """A programme as a card: channel logo, title, when it airs and on which channel."""
+    """A programme as a card:  [logo]  Title
+                                       Now, until 9:30 PM  ·  Channel"""
 
     @staticmethod
     def card_size():
-        return QSize(THEME.px(236), THEME.px(158))
+        return QSize(THEME.px(330), THEME.px(86))
 
     def paint(self, p, option, index):
         row = index.data(ROW_ROLE)
@@ -167,28 +163,12 @@ class ProgrammeCardDelegate(ChannelCardDelegate):
             return
         t = THEME
         p.save()
-        r = self._card(p, option)
-        self._logo(p, row, QRect(r.x() + 12, r.y() + 12, r.width() - 24, t.px(40)))
-        x, width = r.x() + 10, r.width() - 20
-        font = t.font(9, QFont.DemiBold)
-        fm = QFontMetrics(font)
-        line1, line2 = two_lines(fm, row["title"], width)
-        p.setFont(font)
-        p.setPen(t.text)
-        y = r.y() + 12 + t.px(40) + t.px(6)
-        p.drawText(QRect(x, y, width, fm.height()), Qt.AlignHCenter | Qt.AlignTop, line1)
-        if line2:
-            p.drawText(QRect(x, y + fm.height(), width, fm.height()), Qt.AlignHCenter | Qt.AlignTop, line2)
-        small = t.font(8)
-        sfm = QFontMetrics(small)
-        p.setFont(small)
-        bottom = r.bottom() - sfm.height() - 6
-        p.setPen(t.accent_text if row["start"] <= time.time() < row["stop"] else t.text)
-        p.drawText(QRect(x, bottom - sfm.height(), width, sfm.height()), Qt.AlignHCenter | Qt.AlignTop,
-                   sfm.elidedText(when_text(row["start"], row["stop"]), Qt.ElideRight, width))
-        p.setPen(t.dim)
-        p.drawText(QRect(x, bottom, width, sfm.height()), Qt.AlignHCenter | Qt.AlignTop,
-                   sfm.elidedText(row["name"], Qt.ElideRight, width))
+        r, ink, dim, spot = self._card(p, option)
+        x = self._logo(p, row, r)
+        airing = row["start"] <= time.time() < row["stop"]
+        when = f"{when_text(row['start'], row['stop'])}   ·   {row['name']}"
+        self._lines(p, x, r, row["title"], when, ink, dim,
+                    second_color=(t.accent_text if airing and not spot else None))
         p.restore()
 
 
@@ -253,8 +233,8 @@ class SearchPage(QScrollArea):
         self.setFrameShape(QFrame.NoFrame)
         body = QWidget()
         layout = QVBoxLayout(body)
-        layout.setContentsMargins(14, 10, 8, 10)
-        layout.setSpacing(4)
+        layout.setContentsMargins(THEME.px(20), THEME.px(14), THEME.px(10), THEME.px(10))
+        layout.setSpacing(THEME.px(4))
         self.title = QLabel(objectName="Title")
         layout.addWidget(self.title)
         self.empty = QLabel(objectName="Dim", wordWrap=True)
@@ -265,19 +245,18 @@ class SearchPage(QScrollArea):
         for kind, label in SECTIONS:
             header = QWidget()
             line = QHBoxLayout(header)
-            line.setContentsMargins(0, 10, 0, 2)
-            line.setSpacing(8)
-            count = QLabel(objectName="NowTitle")
-            choice = QPushButton(clicked=lambda _=False, k=kind: self._sort_menu(k))
-            arrow = QPushButton(clicked=lambda _=False, k=kind: self._toggle(k))
+            line.setContentsMargins(0, THEME.px(14), 0, THEME.px(2))
+            line.setSpacing(THEME.px(6))
+            count = SectionLabel(color_key="text")
+            choice = QPushButton(clicked=lambda _=False, k=kind: self._sort_menu(k), objectName="ListHeader")
+            arrow = QPushButton(clicked=lambda _=False, k=kind: self._toggle(k), objectName="IconButton")
             for button in (choice, arrow):
                 button.setFocusPolicy(Qt.NoFocus)  # ↑ ↓ keep moving between the rows
                 button.setCursor(Qt.PointingHandCursor)
-            line.addWidget(count)
             line.addWidget(arrow)
-            line.addSpacing(10)
-            line.addWidget(choice)
+            line.addWidget(count)
             line.addStretch(1)
+            line.addWidget(choice)
             header.count = count
             self.sort_buttons[kind] = (choice, arrow)
             self.sorts[kind] = self._saved_sort(kind)
@@ -313,8 +292,9 @@ class SearchPage(QScrollArea):
         if show_imdb is not None:
             self.show_imdb = show_imdb
         for kind, (choice, arrow) in self.sort_buttons.items():
-            choice.setMinimumHeight(THEME.px(34))
-            arrow.setMinimumSize(THEME.px(42), THEME.px(34))
+            choice.setMinimumHeight(THEME.px(32))
+            arrow.setFixedSize(THEME.px(32), THEME.px(32))
+            self._update_sort_buttons(kind)
             if self.sorts[kind][0] == "imdb" and not self.show_imdb:  # IMDb ratings switched off
                 self._set_sort(kind, "rating")
         for kind, (_label, _header, view, _model, delegate) in self.sections.items():
@@ -331,7 +311,7 @@ class SearchPage(QScrollArea):
         """results / favorites: kind -> rows / favorite set. A new text starts every row at its beginning."""
         new = text != self._text
         self._text = text
-        self.title.setText(f"Search:  “{text}”")
+        self.title.setText(f"Results for “{text}”")
         total = 0
         for kind, section in self.sections.items():
             self._results[kind] = list(results.get(kind) or [])
@@ -356,7 +336,8 @@ class SearchPage(QScrollArea):
         key, descending = self.sorts[kind]
         model.set_rows(sort_results(rows, kind, key, descending)[:RESULT_LIMIT])
         more = f"   (showing the first {RESULT_LIMIT:,})" if len(rows) > RESULT_LIMIT else ""
-        header.count.setText(f"<b>{label}:</b>&nbsp;&nbsp;{len(rows):,}{more}")
+        header.count.setText(f"{label}   {len(rows):,}{more}")
+        header.count.updateGeometry()
         header.setVisible(bool(rows))
         view.setVisible(bool(rows) and not self.collapsed[kind])
         self.sort_buttons[kind][0].setVisible(not self.collapsed[kind])
@@ -426,9 +407,12 @@ class SearchPage(QScrollArea):
         choice, arrow = self.sort_buttons[kind]
         key, descending = self.sorts[kind]
         label = SEARCH_SORTS[kind][key][0]
-        choice.setText(f"Sort: {label}, {self._direction(kind, key, descending).lower()}  ▾")
+        choice.setText(f"{label}, {self._direction(kind, key, descending).lower()}")
+        choice.setIcon(icons.icon("sort", THEME.dim, selected_color=None))
         choice.setToolTip("How this row is ordered. Click to change it.")
-        arrow.setText("▼" if self.collapsed[kind] else "▲")
+        arrow.setIcon(icons.icon("chevron_right" if self.collapsed[kind] else "chevron_down", THEME.dim,
+                                 selected_color=None))
+        arrow.setIconSize(QSize(THEME.px(16), THEME.px(16)))
         arrow.setToolTip("Show these results" if self.collapsed[kind] else "Hide these results")
 
     @staticmethod

@@ -10,7 +10,7 @@ import queue
 import re
 import time
 
-from PySide6.QtCore import QCoreApplication, QRect, QRectF, QSize, Qt, QThread, QUrl, Signal
+from PySide6.QtCore import QCoreApplication, QPointF, QRect, QRectF, QSize, Qt, QThread, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QFont, QFontMetrics, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (
     QAbstractButton, QHBoxLayout, QLabel, QLayout, QPushButton, QSlider, QStyle, QStyledItemDelegate, QVBoxLayout,
@@ -22,7 +22,8 @@ from .banner import (
     VOLUME_MAX, draw_fullscreen_icon, draw_next_icon, draw_play_pause, draw_speaker, draw_volume_track, duration_text,
     snap_volume, volume_color,
 )
-from .common import IMDB_YELLOW, THEME, field, provider_rating, score_text, votes_text
+from .common import (IMDB_YELLOW, THEME, field, paint_playing, paint_progress, provider_rating, row_look,
+                     score_text, votes_text)
 
 GOLD = QColor("#ffc940")
 RECORD_RED = QColor("#ef4444")
@@ -97,6 +98,9 @@ def placeholder_pixmap(size, name, kind):
 
 
 class PosterDelegate(QStyledItemDelegate):
+    """A poster, its title (up to two lines) and one line of facts: 2025 · ★ 7.8 · IMDb 8.1.
+    The poster keeps only what belongs on it: how far you got, watched, favorite."""
+
     def __init__(self, view, model, posters):
         super().__init__(view)
         self.view, self.model, self.posters = view, model, posters
@@ -116,9 +120,19 @@ class PosterDelegate(QStyledItemDelegate):
         r = option.rect
         size = t.poster
         selected = bool(option.state & QStyle.State_Selected)
-        poster = QRect(r.x() + (r.width() - size.width()) // 2, r.y() + 10, size.width(), size.height())
+        hover = bool(option.state & QStyle.State_MouseOver)
+        focused = selected and self.view.hasFocus()
+        poster = QRect(r.x() + (r.width() - size.width()) // 2, r.y() + t.px(14), size.width(), size.height())
+        radius = t.px(10)
+        if focused or hover:  # a soft shadow lifts the poster you're on
+            for i, alpha in enumerate((70, 40, 20)):
+                spread = t.px(3) * (i + 1)
+                p.setPen(Qt.NoPen)
+                p.setBrush(QColor(0, 0, 0, alpha))
+                p.drawRoundedRect(QRectF(poster).adjusted(-spread, -spread + t.px(4), spread, spread + t.px(6)),
+                                  radius + spread, radius + spread)
         clip = QPainterPath()
-        clip.addRoundedRect(QRectF(poster), 8, 8)
+        clip.addRoundedRect(QRectF(poster), radius, radius)
         p.setClipPath(clip)
         pixmap = self.posters.get(row["poster"])
         if pixmap is not None:
@@ -130,153 +144,195 @@ class PosterDelegate(QStyledItemDelegate):
         note = field(row, "note")
         frac = watch_fraction(row["position"], row["duration"]) if row["kind"] == db.MOVIE or note else None
         if frac is not None and frac < 1.0:
-            bar = QRect(poster.x(), poster.bottom() - 5, poster.width(), 6)
-            p.fillRect(bar, QColor(0, 0, 0, 170))
-            p.fillRect(QRect(bar.x(), bar.y(), int(bar.width() * frac), bar.height()), t.accent)
+            shade = QLinearGradient(0, poster.bottom() - t.px(40), 0, poster.bottom())
+            shade.setColorAt(0, QColor(0, 0, 0, 0))
+            shade.setColorAt(1, QColor(0, 0, 0, 200))
+            p.fillRect(QRect(poster.x(), poster.bottom() - t.px(40), poster.width(), t.px(40)), shade)
+            bar = QRectF(poster.x() + t.px(10), poster.bottom() - t.px(12), poster.width() - t.px(20), t.px(4))
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(255, 255, 255, 70))
+            p.drawRoundedRect(bar, bar.height() / 2, bar.height() / 2)
+            p.setBrush(t.accent)
+            p.drawRoundedRect(QRectF(bar.x(), bar.y(), max(bar.height(), bar.width() * frac), bar.height()),
+                              bar.height() / 2, bar.height() / 2)
         p.setClipping(False)
-
-        if selected:
-            p.setPen(QPen(t.accent if self.view.hasFocus() else t.outline, 3))
+        # The poster's edge: a light ring where the keyboard is, a quiet one where the mouse is.
+        if focused:
+            p.setPen(QPen(t.spot, t.px(3)))
             p.setBrush(Qt.NoBrush)
-            p.drawRoundedRect(QRectF(poster).adjusted(-2.5, -2.5, 2.5, 2.5), 10, 10)
-        elif option.state & QStyle.State_MouseOver:
-            p.setPen(QPen(t.hover_outline, 2))
+            p.drawRoundedRect(QRectF(poster).adjusted(-t.px(4), -t.px(4), t.px(4), t.px(4)), radius + t.px(3),
+                              radius + t.px(3))
+        elif selected:
+            p.setPen(QPen(t.outline, t.px(2)))
             p.setBrush(Qt.NoBrush)
-            p.drawRoundedRect(QRectF(poster).adjusted(-2, -2, 2, 2), 10, 10)
+            p.drawRoundedRect(QRectF(poster).adjusted(-t.px(3), -t.px(3), t.px(3), t.px(3)), radius + t.px(2),
+                              radius + t.px(2))
+        else:
+            edge = QColor(255, 255, 255, 22 if not hover else 60)
+            p.setPen(QPen(edge, 1))
+            p.setBrush(Qt.NoBrush)
+            p.drawRoundedRect(QRectF(poster).adjusted(0.5, 0.5, -0.5, -0.5), radius, radius)
 
-        badge_font = t.font(8, QFont.Bold)
-        p.setFont(badge_font)
+        mark = t.px(24)
         if row["xid"] in self.model.favorites:
-            star = QRectF(poster.right() - 30, poster.top() + 6, 24, 24)
+            disc = QRectF(poster.right() - mark - t.px(7), poster.top() + t.px(7), mark, mark)
             p.setPen(Qt.NoPen)
-            p.setBrush(QColor(0, 0, 0, 170))
-            p.drawEllipse(star)
-            p.setPen(GOLD)
-            p.drawText(star, Qt.AlignCenter, "★")
-        y = poster.top() + 6
+            p.setBrush(QColor(0, 0, 0, 160))
+            p.drawEllipse(disc)
+            p.drawPixmap(disc.adjusted(t.px(5), t.px(5), -t.px(5), -t.px(5)).toRect(),
+                         icons.pixmap("star", mark - t.px(10), GOLD))
         if frac == 1.0 and not note:
-            tick = QRectF(poster.left() + 6, y, 24, 24)
+            disc = QRectF(poster.left() + t.px(7), poster.top() + t.px(7), mark, mark)
             p.setPen(Qt.NoPen)
-            p.setBrush(t.accent_fill)
-            p.drawEllipse(tick)
-            p.setPen(QColor("#ffffff"))
-            p.drawText(tick, Qt.AlignCenter, "✓")
-            y += 28
-        pills = []
-        provider = provider_rating(row["rating"])
-        if provider is not None:
-            pills.append((f"★ {score_text(provider)}", QColor(0, 0, 0, 170), GOLD))
-        imdb = field(row, "imdb_rating") if self.show_imdb else None
-        if imdb:
-            pills.append((f"IMDb {score_text(imdb)}", IMDB_YELLOW, QColor("#000000")))
-        fm = QFontMetrics(badge_font)
-        for text, background, color in pills:
-            pill = QRectF(poster.left() + 6, y, fm.horizontalAdvance(text) + 12, fm.height() + 4)
-            p.setPen(Qt.NoPen)
-            p.setBrush(background)
-            p.drawRoundedRect(pill, 5, 5)
-            p.setPen(color)
-            p.drawText(pill, Qt.AlignCenter, text)
-            y += pill.height() + 4
+            p.setBrush(t.spot)
+            p.drawEllipse(disc)
+            p.setPen(QPen(t.spot_ink, max(1.6, t.px(2)), Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+            c = disc.center()
+            u = mark / 24
+            p.drawPolyline([QPointF(c.x() - 5 * u, c.y()), QPointF(c.x() - 1.5 * u, c.y() + 3.5 * u),
+                            QPointF(c.x() + 5.5 * u, c.y() - 4 * u)])
 
-        width = r.width() - 16
-        x = r.x() + 8
-        title_font = t.font(9, QFont.DemiBold)
+        x, width = poster.x(), poster.width()
+        title_font = t.font(9.5, QFont.DemiBold)
         fm = QFontMetrics(title_font)
         line1, line2 = two_lines(fm, row["name"], width)
         p.setFont(title_font)
-        p.setPen(t.text)
-        y = poster.bottom() + 8
-        p.drawText(QRect(x, y, width, fm.height()), Qt.AlignHCenter | Qt.AlignTop, line1)
+        p.setPen(t.text if (selected or hover) else QColor(t.text).darker(108))
+        y = poster.bottom() + t.px(12)
+        p.drawText(QRect(x, y, width, fm.height()), Qt.AlignLeft | Qt.AlignTop, line1)
         if line2:
-            p.drawText(QRect(x, y + fm.height(), width, fm.height()), Qt.AlignHCenter | Qt.AlignTop, line2)
-        caption = note or row["year"]
-        if caption:
-            small = t.font(8, QFont.DemiBold if note else QFont.Normal)
-            p.setFont(small)
-            p.setPen(t.accent_text if note else t.dim)
-            p.drawText(QRect(x, y + 2 * fm.height() + 1, width, QFontMetrics(small).height()),
-                       Qt.AlignHCenter | Qt.AlignTop, QFontMetrics(small).elidedText(caption, Qt.ElideRight, width))
+            y += fm.height()
+            p.drawText(QRect(x, y, width, fm.height()), Qt.AlignLeft | Qt.AlignTop, line2)
+        y += fm.height() + t.px(2)
+        small = t.font(8.5, QFont.Normal, "num")
+        sfm = QFontMetrics(small)
+        p.setFont(small)
+        if note:
+            p.setPen(t.accent_text)
+            p.drawText(QRect(x, y, width, sfm.height()), Qt.AlignLeft | Qt.AlignTop,
+                       sfm.elidedText(note, Qt.ElideRight, width))
+        else:
+            facts = [str(row["year"])] if row["year"] else []
+            provider = provider_rating(row["rating"])
+            if provider is not None:
+                facts.append(f"★ {score_text(provider)}")
+            imdb = field(row, "imdb_rating") if self.show_imdb else None
+            if imdb:
+                facts.append(f"IMDb {score_text(imdb)}")
+            p.setPen(t.dim)
+            p.drawText(QRect(x, y, width, sfm.height()), Qt.AlignLeft | Qt.AlignTop,
+                       sfm.elidedText("   ·   ".join(facts), Qt.ElideRight, width))
         p.restore()
 
 
+EPISODE_PREFIX_RE = re.compile(r"^[\s._|:–—-]+|[\s._|:–—-]+$")
+
+
+def episode_title(title, number):
+    """What an episode is called without the show's name and its S01E02 marker: "The Storm", else "Episode 2"."""
+    match, _show = sources.episode_of(title or "")
+    rest = title[match.end():] if match else title
+    rest = EPISODE_PREFIX_RE.sub("", rest or "")
+    return rest if rest and match else (title if not match and title else f"Episode {number}")
+
+
 class EpisodeDelegate(QStyledItemDelegate):
+    """  3    The Storm                                       42 min
+              A widowed lighthouse keeper takes in…   ━━━━━━──── """
+
     def __init__(self, view, model):
         super().__init__(view)
         self.view, self.model = view, model
 
     def sizeHint(self, option, index):
-        return QSize(0, THEME.px(62))
+        return QSize(0, THEME.px(66))
 
     def paint(self, p, option, index):
         row = index.data(Qt.UserRole + 1)
         if row is None:
             return
         t = THEME
-        k = t.scale
-        name_font, small_font = t.font(10, QFont.DemiBold), t.font(9)
+        name_font, small_font = t.font(10.5, QFont.DemiBold), t.font(9.5)
         p.save()
         p.setRenderHint(QPainter.Antialiasing)
-        r = option.rect.adjusted(6, 2, -6, -2)
-        selected = bool(option.state & QStyle.State_Selected)
-        p.setPen(Qt.NoPen)
-        if selected:  # the same selection look as the channel list
-            p.setBrush(t.selected)
-            p.drawRoundedRect(r, 8, 8)
-            if self.view.hasFocus():
-                p.setPen(QPen(t.accent, 2))
-                p.setBrush(Qt.NoBrush)
-                p.drawRoundedRect(r.adjusted(1, 1, -1, -1), 8, 8)
-                p.setPen(Qt.NoPen)
-        elif option.state & QStyle.State_MouseOver:
-            p.setBrush(t.hover)
-            p.drawRoundedRect(r, 8, 8)
-        on_accent = False
-        dim = t.dim
-        x = r.left() + 12
-        p.setFont(small_font)
-        p.setPen(dim)
-        p.drawText(QRect(x, r.top(), int(44 * k), r.height()), Qt.AlignVCenter | Qt.AlignLeft, f"E{row['episode']}")
-        x += int(48 * k)
+        r = QRect(option.rect).adjusted(t.px(8), t.px(2), -t.px(8), -t.px(2))
+        ink, dim, spot = row_look(p, r, option.state, self.view.hasFocus())
+        playing = row["xid"] == self.model.playing_id
+        x = r.left() + t.px(12)
+        p.setFont(t.font(15, QFont.DemiBold, "num"))
+        p.setPen(t.accent_text if playing and not spot else dim)
+        p.drawText(QRect(x, r.top(), t.px(40), r.height()), Qt.AlignVCenter | Qt.AlignHCenter, str(row["episode"]))
+        x += t.px(40) + t.px(14)
         frac = watch_fraction(row["position"], row["watched_duration"] or row["duration"])
         right_text = ""
         if frac == 1.0:
-            right_text = "✓ Watched"
+            right_text = "Watched"
         elif frac is not None and row["watched_duration"]:
             right_text = f"{max(1, round((row['watched_duration'] - row['position']) / 60))} min left"
         elif row["duration"]:
             right_text = f"{max(1, round(row['duration'] / 60))} min"
-        right_w = QFontMetrics(small_font).horizontalAdvance(right_text) + 16 if right_text else 0
-        width = r.right() - x - right_w - 10
-        title = row["title"]
-        if row["xid"] == self.model.playing_id:
-            title = "▶  " + title
+        num_font = t.font(9, QFont.Normal, "num")
+        right_w = QFontMetrics(num_font).horizontalAdvance(right_text) if right_text else 0
+        width = r.right() - x - right_w - t.px(28)
+        title = episode_title(row["title"], row["episode"])
+        name_h, small_h = QFontMetrics(name_font).height(), QFontMetrics(small_font).height()
+        has_plot = bool(row["plot"])
+        top = r.center().y() - (name_h + (small_h + t.px(2) if has_plot else 0)) // 2
+        if playing:
+            step = int(paint_playing(p, x, top + name_h / 2, ink if spot else t.accent, t.px(11))) + t.px(8)
+            x += step
+            width -= step
         p.setFont(name_font)
-        p.setPen(QColor("#ffffff") if on_accent else t.text)
-        p.drawText(QRect(x, r.top() + int(8 * k), width, int(22 * k)), Qt.AlignLeft | Qt.AlignVCenter,
+        p.setPen(ink)
+        p.drawText(QRect(x, top, width, name_h), Qt.AlignLeft | Qt.AlignVCenter,
                    QFontMetrics(name_font).elidedText(title, Qt.ElideRight, width))
-        if row["plot"]:
+        if has_plot:
             p.setFont(small_font)
             p.setPen(dim)
-            p.drawText(QRect(x, r.top() + int(30 * k), width, int(18 * k)), Qt.AlignLeft | Qt.AlignVCenter,
+            p.drawText(QRect(x, top + name_h + t.px(2), width, small_h), Qt.AlignLeft | Qt.AlignVCenter,
                        QFontMetrics(small_font).elidedText(row["plot"], Qt.ElideRight, width))
+        right = r.right() - t.px(16)
         if right_text:
-            p.setFont(small_font)
+            p.setFont(num_font)
             p.setPen(dim)
-            p.drawText(QRect(r.right() - right_w - 6, r.top(), right_w, r.height()),
-                       Qt.AlignVCenter | Qt.AlignRight, right_text)
-        if frac is not None and frac < 1.0:
-            bar = QRect(x, r.bottom() - 7, width, 3)
-            p.setPen(Qt.NoPen)
-            p.setBrush(QColor(128, 128, 128, 70))
-            p.drawRoundedRect(bar, 1.5, 1.5)
-            p.setBrush(QColor("#ffffff") if on_accent else t.accent)
-            p.drawRoundedRect(QRect(bar.x(), bar.y(), int(bar.width() * frac), 3), 1.5, 1.5)
+            p.drawText(QRect(right - right_w, top, right_w, name_h), Qt.AlignVCenter | Qt.AlignRight, right_text)
+        if frac == 1.0:
+            p.setPen(QPen(t.accent if not spot else ink, max(1.6, t.px(2)), Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+            cx, cy, u = right - right_w - t.px(14), top + name_h / 2, t.px(5)
+            p.drawPolyline([QPointF(cx - u, cy), QPointF(cx - u * 0.3, cy + u * 0.7), QPointF(cx + u, cy - u * 0.8)])
+        elif frac is not None:
+            meter = max(right_w, t.px(58))
+            track = QColor(ink)
+            track.setAlpha(40)
+            paint_progress(p, QRectF(right - meter, top + name_h + t.px(8), meter, t.px(3)), frac,
+                           ink if spot else t.accent, track)
         p.restore()
 
 
+def rounded_pixmap(pixmap, radius):
+    out = QPixmap(pixmap.size())
+    out.setDevicePixelRatio(pixmap.devicePixelRatio())
+    out.fill(Qt.transparent)
+    p = QPainter(out)
+    p.setRenderHint(QPainter.Antialiasing)
+    p.setRenderHint(QPainter.SmoothPixmapTransform)
+    path = QPainterPath()
+    ratio = pixmap.devicePixelRatio() or 1
+    path.addRoundedRect(QRectF(0, 0, pixmap.width() / ratio, pixmap.height() / ratio), radius, radius)
+    p.setClipPath(path)
+    p.drawPixmap(0, 0, pixmap)
+    p.end()
+    return out
+
+
+def ambient_of(pixmap):
+    """The poster's colours as a soft field: shrunk to a few pixels, then smoothed back up."""
+    tiny = pixmap.scaled(6, 9, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+    return tiny.scaled(60, 90, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+
+
 class VodDetail(QWidget):
-    """Poster, facts and plot for the selected movie or series."""
+    """Poster, facts and plot for the selected movie or series, over a soft wash of the poster's own colours."""
 
     playRequested = Signal(bool)     # True = start over
     episodesRequested = Signal()
@@ -286,16 +342,18 @@ class VodDetail(QWidget):
 
     def __init__(self, posters, parent=None):
         super().__init__(parent)
+        self.setObjectName("Detail")
         self.posters = posters
         self._poster_url = ""
+        self._ambient = None
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(4, 4, 4, 0)
-        layout.setSpacing(16)
+        layout.setContentsMargins(THEME.px(16), THEME.px(18), THEME.px(16), THEME.px(8))
+        layout.setSpacing(THEME.px(22))
         self.poster = QLabel(alignment=Qt.AlignTop | Qt.AlignHCenter)
         layout.addWidget(self.poster)
         col = QVBoxLayout()
-        col.setSpacing(6)
-        self.title = QLabel(objectName="ChannelTitle", wordWrap=True, textFormat=Qt.PlainText)
+        col.setSpacing(THEME.px(7))
+        self.title = QLabel(objectName="DetailTitle", wordWrap=True, textFormat=Qt.PlainText)
         self.meta = QLabel(objectName="NowTitle", wordWrap=True, textFormat=Qt.RichText)
         self.meta.setTextInteractionFlags(Qt.LinksAccessibleByMouse)  # the IMDb badge is a link
         self.meta.linkActivated.connect(open_imdb)
@@ -336,7 +394,7 @@ class VodDetail(QWidget):
         self.poster.setFixedWidth(THEME.poster.width())
         self.poster.clear()
         self._refresh_poster()
-        self.play_button.setIcon(icons.icon("play", "#ffffff", selected_color=None))
+        self.play_button.setIcon(icons.icon("play", THEME.spot_ink, selected_color=None))
         self.restart_button.setIcon(icons.icon("refresh", selected_color=None))
         self.episodes_button.setIcon(icons.icon("series", selected_color=None))
         self.download_button.setIcon(icons.icon("download", selected_color=None))
@@ -345,6 +403,8 @@ class VodDetail(QWidget):
         self._kind = None
         self._next_up = None
         self._poster_url = ""
+        self._ambient = None
+        self.update()
         self.poster.clear()
         for w in (self.title, self.meta, self.plot, self.credits, self.resume):
             w.clear()
@@ -362,11 +422,37 @@ class VodDetail(QWidget):
             return
         pixmap = self.posters.get(self._poster_url) if self._poster_url else None
         if pixmap is not None:
-            self.poster.setPixmap(pixmap)
+            self.poster.setPixmap(rounded_pixmap(pixmap, THEME.px(10)))
+            self._ambient = ambient_of(pixmap)
             self._placeholder = False
+            self.update()
         elif self.poster.pixmap().isNull():
             self.poster.setPixmap(placeholder_pixmap(THEME.poster, self.title.text(), self._kind))
+            self._ambient = None
             self._placeholder = True
+            self.update()
+
+    def paintEvent(self, _event):
+        p = QPainter(self)
+        p.fillRect(self.rect(), THEME.bg)
+        if self._ambient is None:
+            return
+        p.setRenderHint(QPainter.SmoothPixmapTransform)
+        w, h = self.width(), self.height()
+        cover = max(w / self._ambient.width(), h / self._ambient.height())
+        tw, th = self._ambient.width() * cover, self._ambient.height() * cover
+        p.setOpacity(0.32 if THEME.light else 0.5)
+        p.drawPixmap(QRectF((w - tw) / 2, (h - th) / 2, tw, th), self._ambient, QRectF(self._ambient.rect()))
+        p.setOpacity(1.0)
+        veil = QColor(THEME.bg)
+        veil.setAlpha(110)
+        p.fillRect(self.rect(), veil)
+        fade = QLinearGradient(0, 0, 0, h)
+        clear, solid = QColor(THEME.bg), QColor(THEME.bg)
+        clear.setAlpha(0)
+        fade.setColorAt(0, clear)
+        fade.setColorAt(0.85, solid)
+        p.fillRect(self.rect(), fade)
 
     def show_item(self, item, favorite, resume_at=0.0, episodes=None, loading=False, next_up=None):
         """item: a full `vod` row. next_up: (episode row, resume?) from db.up_next for a series."""
@@ -469,7 +555,9 @@ class SeekSlider(QSlider):
 
 
 class RoundButton(QAbstractButton):
-    """A round icon button in the style of the fullscreen banner's play/pause button."""
+    """A round icon button: a ghost (a soft disc under the mouse), or filled for the main one (play / pause)."""
+
+    filled = False
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -487,21 +575,33 @@ class RoundButton(QAbstractButton):
     def paintEvent(self, _event):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
+        r = QRectF(self.rect()).adjusted(1, 1, -1, -1)
+        if self.filled:
+            fill = QColor(THEME.spot)
+            if self.isDown():
+                fill = QColor(THEME.dim)
+            elif not self.underMouse():
+                fill.setAlpha(235)
+            p.setPen(Qt.NoPen)
+            p.setBrush(fill)
+            p.drawEllipse(r)
+            self.draw_icon(p, r, QColor(THEME.spot_ink))
+            return
         ink = QColor(THEME.text)
         if not self.isEnabled():
             ink.setAlpha(80)
-        rim, fill = QColor(ink), QColor(ink)
-        rim.setAlpha(150 if self.underMouse() else 110)
-        fill.setAlpha(90 if self.isDown() else 60 if self.underMouse() else 22)
-        r = QRectF(self.rect()).adjusted(1, 1, -1, -1)
-        p.setPen(QPen(rim, 1.2))
-        p.setBrush(fill)
-        p.drawEllipse(r)
+        if self.underMouse() or self.isDown():
+            halo = QColor(ink)
+            halo.setAlpha(60 if self.isDown() else 34)
+            p.setPen(Qt.NoPen)
+            p.setBrush(halo)
+            p.drawEllipse(r)
         self.draw_icon(p, r, ink)
 
 
 class PlayPauseButton(RoundButton):
     paused = False
+    filled = True
 
     def set_paused(self, paused):
         if paused != self.paused:
@@ -671,8 +771,8 @@ class Transport(QWidget):
         self.seek_row = QWidget()
         row = QHBoxLayout(self.seek_row)
         row.setContentsMargins(0, 0, 0, 0)
-        self.elapsed = QLabel("0:00", objectName="Dim")
-        self.total = QLabel("--:--", objectName="Dim")
+        self.elapsed = QLabel("0:00", objectName="Times")
+        self.total = QLabel("--:--", objectName="Times")
         self.slider = SeekSlider()
         self.slider.seekRequested.connect(self.seekRequested.emit)
         row.addWidget(self.elapsed)
@@ -688,9 +788,9 @@ class Transport(QWidget):
         self.volume.muteRequested.connect(self.muteRequested.emit)
         controls.addWidget(self.volume)
         controls.addSpacing(8)
-        self.live_tag = QLabel("LIVE", objectName="LiveTag")
+        self.live_tag = QLabel("● LIVE", objectName="LiveTag")
         controls.addWidget(self.live_tag)
-        self.live_button = QPushButton("●  Go live", objectName="TrackPill", clicked=lambda: self.liveRequested.emit())
+        self.live_button = QPushButton("● Go live", objectName="TrackPill", clicked=lambda: self.liveRequested.emit())
         self.live_button.setFocusPolicy(Qt.NoFocus)
         self.live_button.setToolTip("Back to the channel live  (L)")
         self.live_button.hide()

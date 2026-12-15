@@ -14,7 +14,7 @@ from .common import ACCENTS, DENSITIES, POSTER_SIZES, THEME, TEXT_SIZES, THEMES
 from .db import DEFAULT_PAST_DAYS, DEFAULT_UPDATE_DAYS, GUIDE_PAST_DAYS, PART_NAMES, PARTS, UPDATE_CHOICES
 
 DEFAULTS = dict(
-    theme="dark", accent="blue", text_size=100, poster="medium", density="comfortable", player_side="right",
+    theme="dark", accent="amber", text_size=100, poster="medium", density="comfortable", player_side="right",
     hdr_output="auto", smooth_motion=False, picture_quality="standard", super_resolution=False,
     external_player="", external_player_path="", external_live=False,
     banner_secs=5, seek_step=10, show_clock=True, record_folder="", record_keep_awake=True, close_to_tray=False, autoplay_next=True, audio_lang="", subs_lang="", sub_scale=100, sub_offset=0, sub_bg="none", sub_bg_opacity=75, imdb=True,

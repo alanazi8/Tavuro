@@ -194,6 +194,20 @@ def _draw(p, name, color):
     elif name == "close":
         line(6.5, 6.5, 17.5, 17.5)
         line(17.5, 6.5, 6.5, 17.5)
+    elif name == "sort":  # an arrow up and an arrow down, side by side
+        line(8, 19, 8, 5)
+        p.drawPolyline([QPointF(4.5, 8.5), QPointF(8, 5), QPointF(11.5, 8.5)])
+        line(16, 5, 16, 19)
+        p.drawPolyline([QPointF(12.5, 15.5), QPointF(16, 19), QPointF(19.5, 15.5)])
+    elif name in ("chevron_left", "chevron_right", "chevron_down"):
+        pen.setWidthF(2.2)
+        p.setPen(pen)
+        if name == "chevron_left":
+            p.drawPolyline([QPointF(14.5, 6), QPointF(8.5, 12), QPointF(14.5, 18)])
+        elif name == "chevron_right":
+            p.drawPolyline([QPointF(9.5, 6), QPointF(15.5, 12), QPointF(9.5, 18)])
+        else:
+            p.drawPolyline([QPointF(6, 9.5), QPointF(12, 15.5), QPointF(18, 9.5)])
     elif name == "record":  # a filled dot in a ring, like a recorder's button
         p.drawEllipse(QPointF(12, 12), 9.3, 9.3)
         p.setBrush(color)
