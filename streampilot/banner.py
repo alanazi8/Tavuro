@@ -13,7 +13,7 @@ from PySide6.QtGui import QColor, QFont, QFontMetrics, QImage, QLinearGradient, 
 
 from .system import DISPLAY_FONTS, NUMBER_FONTS, UI_FONTS
 
-BANNER_ID, CLOCK_ID = 1, 2
+BANNER_ID, CLOCK_ID, BUFFER_ID = 1, 2, 3
 ACCENT = QColor("#f2a93b")  # replaced by the window when the theme changes
 LIVE_RED = QColor("#e5312f")
 HIDE_AFTER_MS = 5000
@@ -514,6 +514,41 @@ def render_banner(data, osd_w, osd_h, info, logo):
                    body_fm.elidedText(title or "No information", Qt.ElideRight, room))
     p.end()
     return img, hits
+
+
+def render_buffering(osd_w, osd_h, have, need, live_buffer=False):
+    """The card in the middle of the picture while the stream fills its buffer: a ring filling up in the accent,
+    "Buffering", and how far along: 3 of 5 s. So a wait for the buffer doesn't look like a broken stream."""
+    s = max(0.62, min(osd_w / 1920, osd_h / 1080))
+    title_font = _font(30 * s, QFont.DemiBold, DISPLAY_FONTS)
+    sub_font = _font(19 * s, QFont.Normal, NUMBER_FONTS)
+    have = max(0.0, min(have, need))
+    sub = f"{have:.0f} of {need:.0f} s" + ("  ·  Live TV buffer" if live_buffer else "")
+    ring, pad, gap = 54 * s, 24 * s, 20 * s
+    text_w = max(QFontMetrics(title_font).horizontalAdvance("Buffering"), QFontMetrics(sub_font).horizontalAdvance(sub))
+    w, h = int(pad + ring + gap + text_w + pad + 6 * s), int(ring + 2 * pad)
+    img = QImage(w, h, QImage.Format_ARGB32_Premultiplied)
+    img.fill(Qt.transparent)
+    p = QPainter(img)
+    p.setRenderHint(QPainter.Antialiasing)
+    p.setPen(Qt.NoPen)
+    p.setBrush(QColor(12, 12, 12, 205))
+    p.drawRoundedRect(QRectF(0, 0, w, h), 18 * s, 18 * s)
+    r = QRectF(pad, pad, ring, ring).adjusted(3 * s, 3 * s, -3 * s, -3 * s)
+    p.setBrush(Qt.NoBrush)
+    p.setPen(QPen(QColor(255, 255, 255, 50), 6 * s))
+    p.drawEllipse(r)
+    p.setPen(QPen(ACCENT, 6 * s, Qt.SolidLine, Qt.RoundCap))
+    p.drawArc(r, 90 * 16, -int(360 * 16 * (have / need if need else 0)) or -16)
+    x = pad + ring + gap
+    p.setPen(QColor("#ffffff"))
+    p.setFont(title_font)
+    p.drawText(QRectF(x, pad - 2 * s, text_w + 6 * s, ring * 0.58), Qt.AlignLeft | Qt.AlignVCenter, "Buffering")
+    p.setPen(QColor(255, 255, 255, 175))
+    p.setFont(sub_font)
+    p.drawText(QRectF(x, pad + ring * 0.56, text_w + 6 * s, ring * 0.44), Qt.AlignLeft | Qt.AlignVCenter, sub)
+    p.end()
+    return img
 
 
 def render_clock(osd_w, live, ends_at=None):

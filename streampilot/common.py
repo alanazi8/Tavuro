@@ -387,6 +387,7 @@ QWidget#TopBar QLabel {{ background: transparent; }}
 #Times {{ {font('num', 400)} font-size: {pt(10)}; color: {c['dim']}; }}
 #Badge {{ background: {c['dim']}; color: {c['spot_ink']}; border: none;
     border-radius: 5px; padding: 1px 6px; {font('num', 700)} font-size: {pt(8)}; }}
+#Badge[compact="true"] {{ border-radius: 4px; padding: 0px 4px; font-size: {pt(7)}; }}
 #LiveTag {{ background: #e5312f; color: #ffffff; border-radius: {px(5)}px; padding: 1px {px(7)}px; {font('num', 700)}
     font-size: {pt(8.5)}; }}
 """

@@ -15,8 +15,8 @@ from PySide6.QtGui import (
     QColor, QDesktopServices, QFont, QFontMetrics, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QPolygonF,
 )
 from PySide6.QtWidgets import (
-    QAbstractButton, QHBoxLayout, QLabel, QLayout, QPushButton, QSlider, QStyle, QStyledItemDelegate, QVBoxLayout,
-    QWidget,
+    QAbstractButton, QHBoxLayout, QLabel, QLayout, QPushButton, QSizePolicy, QSlider, QStyle, QStyledItemDelegate,
+    QVBoxLayout, QWidget,
 )
 
 from . import db, icons, sources
@@ -722,6 +722,59 @@ class NextButton(RoundButton):
         draw_next_icon(p, rect, ink)
 
 
+class StreamChips(QWidget):
+    """What the player measured in the stream (FHD · 30 FPS · STEREO), as solid chips: a different kind of fact
+    from the provider's tags in a channel's name, so it looks different. Drawn here, with its size known at once,
+    so the control bar can make them smaller (or move them to their own line) instead of dropping them."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.texts, self.compact = [], False
+        self.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+        self.setToolTip("What the player measured in this stream: picture, frame rate and sound")
+
+    def set_chips(self, texts):
+        self.texts = list(texts)
+        self.setVisible(bool(self.texts))
+        self.updateGeometry()
+        self.update()
+
+    def set_compact(self, compact):
+        if compact != self.compact:
+            self.compact = compact
+            self.updateGeometry()
+            self.update()
+
+    def _metrics(self):
+        t = THEME
+        font = t.font(7 if self.compact else 8, QFont.Bold, "num")
+        return font, QFontMetrics(font), t.px(4 if self.compact else 7), t.px(4), t.px(18 if self.compact else 24)
+
+    def sizeHint(self):
+        _font, fm, pad, gap, h = self._metrics()
+        width = sum(fm.horizontalAdvance(x) + 2 * pad for x in self.texts) + gap * max(0, len(self.texts) - 1)
+        return QSize(max(1, width), h)
+
+    def minimumSizeHint(self):
+        return self.sizeHint()
+
+    def paintEvent(self, _event):
+        t = THEME
+        font, fm, pad, gap, h = self._metrics()
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setFont(font)
+        x, y = 0.0, (self.height() - h) / 2
+        for text in self.texts:
+            r = QRectF(x, y, fm.horizontalAdvance(text) + 2 * pad, h)
+            p.setPen(Qt.NoPen)
+            p.setBrush(t.dim)
+            p.drawRoundedRect(r, t.px(4 if self.compact else 5), t.px(4 if self.compact else 5))
+            p.setPen(t.spot_ink)
+            p.drawText(r, Qt.AlignCenter, text)
+            x = r.right() + gap
+
+
 class VolumeControl(QWidget):
     """(speaker) ━━━━━━●━━━━ 100%   The middle of the bar is 100%; the right half boosts up to 200% and
     turns yellow, orange, then red. Click the speaker to mute; drag, click or scroll the bar."""
@@ -743,8 +796,14 @@ class VolumeControl(QWidget):
         self.apply_theme()
 
     def apply_theme(self):
-        self.setFixedSize(THEME.px(214), THEME.px(28))
+        self.setFixedSize(THEME.px(150 if getattr(self, "compact", False) else 214), THEME.px(28))
         self.update()
+
+    def set_compact(self, compact):
+        """A shorter bar when the player is narrow (the same 0 to 200%, in less room)."""
+        if compact != getattr(self, "compact", False):
+            self.compact = compact
+            self.apply_theme()
 
     def set_volume(self, volume, muted):
         if (volume, muted) != (self.volume, self.muted):
@@ -901,10 +960,11 @@ class Transport(QWidget):
         self.record_button.setFocusPolicy(Qt.NoFocus)
         self.record_button.hide()
         controls.addWidget(self.record_button)
-        self.badge_row = QHBoxLayout()
-        self.badge_row.setSpacing(4)
-        controls.addLayout(self.badge_row)
+        # What the player measured (FHD, 30 FPS, STEREO): kept whatever the width, on their own line if need be.
+        self.badge_box = StreamChips()
+        controls.addWidget(self.badge_box, 0, Qt.AlignVCenter)
         controls.addStretch(1)
+        self._controls = controls
         # Boxed like the fullscreen banner's pills, so they don't get lost under the picture.
         self.audio_button = QPushButton("Audio", objectName="TrackPill", clicked=lambda: self.audioRequested.emit())
         self.subs_button = QPushButton("Subtitles", objectName="TrackPill", clicked=lambda: self.subsRequested.emit())
@@ -912,21 +972,23 @@ class Transport(QWidget):
             b.setFocusPolicy(Qt.NoFocus)
             controls.addWidget(b)
         col.addLayout(controls)
+        self.chip_line = QHBoxLayout()  # the chips' own line, for a player too narrow to have them beside the rest
+        self.chip_line.setContentsMargins(0, 0, 0, 0)
+        col.addLayout(self.chip_line)
         self.full_button = FullscreenButton()
         self.full_button.setToolTip("Fullscreen  (F or double-click the video)")
         self.full_button.clicked.connect(lambda: self.fullscreenRequested.emit())
         outer.addWidget(self.full_button, 0, Qt.AlignVCenter)
-        self._badges = []
         self._record_text = GAP + "Record"
         self._track_texts = (self.audio_button.text(), self.subs_button.text())
         # With everything showing, the bar needs ~780 px, which kept the player column (and so the panel dividers)
         # from moving freely on narrower windows. It gives way instead: see _fit_width.
         self.setMinimumWidth(THEME.px(300))
 
-    # Narrow player column: first the badges go (the fullscreen banner has them), then the track buttons shorten,
-    # then they go (A / S and the fullscreen banner still switch tracks), then Record keeps only its icon.
-    # Everything comes back when there's room.
-    FIT_LEVELS = 5
+    # Narrow player column, step by step: the track buttons shorten, the stream's chips get smaller, the volume bar
+    # shorter, the track buttons go (A / S and the fullscreen banner still switch tracks), Record keeps only its
+    # icon, and last the chips move to a line of their own. The chips never go. Everything comes back with room.
+    FIT_LEVELS = 7
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -948,14 +1010,25 @@ class Transport(QWidget):
                 return
 
     def _apply_fit(self, level):
-        for b in self._badges:
-            b.setVisible(level < 1)
         audio, subs = self._track_texts
-        self.audio_button.setText(audio if level < 2 else "Audio  ▾")
-        self.subs_button.setText(subs if level < 2 else "Subs  ▾")
+        self.audio_button.setText(audio if level < 1 else "Audio  ▾")
+        self.subs_button.setText(subs if level < 1 else "Subs  ▾")
+        self.badge_box.set_compact(2 <= level < 6)  # on a line of their own they have room again
+        self.volume.set_compact(level >= 3)
         for b in (self.audio_button, self.subs_button):
-            b.setVisible(level < 3)
-        self.record_button.setText(self._record_text if level < 4 else "")
+            b.setVisible(level < 4)
+        self.record_button.setText(self._record_text if level < 5 else "")  # "Recording" stays as long as it can
+        own_line = level >= 6
+        if own_line != (self.chip_line.indexOf(self.badge_box) >= 0):
+            (self._controls if own_line else self.chip_line).removeWidget(self.badge_box)
+            if own_line:
+                self.chip_line.addWidget(self.badge_box)
+                self.chip_line.addStretch(1)
+            else:
+                while self.chip_line.count():
+                    self.chip_line.takeAt(0)
+                self._controls.insertWidget(self._controls.indexOf(self.record_button) + 1, self.badge_box, 0,
+                                            Qt.AlignVCenter)
 
     def apply_theme(self):
         for widget in (self.pause_button, self.next_button, self.full_button, self.volume):
@@ -992,16 +1065,9 @@ class Transport(QWidget):
                                     else "Next episode  (PgDn in fullscreen)")
 
     def set_badges(self, badges):
-        if badges == [b.text() for b in self._badges]:
-            return
-        for b in self._badges:
-            self.badge_row.removeWidget(b)
-            b.hide()
-            b.deleteLater()
-        self._badges = [QLabel(text, objectName="Badge") for text in badges]
-        for b in self._badges:
-            self.badge_row.addWidget(b)
-        self._fit_width()
+        if list(badges) != self.badge_box.texts:
+            self.badge_box.set_chips(badges)
+            self._fit_width()
 
     def set_tracks(self, audio, audio_count, subs, subs_count):
         """audio/subs: short names of the selected tracks ('' when none / subtitles off)."""

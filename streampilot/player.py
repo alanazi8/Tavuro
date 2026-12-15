@@ -20,7 +20,7 @@ from PySide6.QtNetwork import QLocalSocket
 from PySide6.QtWidgets import QWidget
 
 from . import diagnostics
-from .banner import VOLUME_MAX
+from .banner import BUFFER_ID, VOLUME_MAX, render_buffering
 from .system import MACOS, MPV_FONT, MPV_GPU_API, MPV_VO, WINDOWS
 
 # How the picture reaches the screen. Windows and Linux hand mpv a native window to draw into (wid). macOS mpv
@@ -123,6 +123,8 @@ CURSOR_HIDE_MS = 2000
 SPEED_SAMPLE_MS = 2000  # after the first picture, while the cache is still filling
 MAX_RETRY_DELAY_MS = 10_000
 STALL_TIMEOUT_MS = 12_000
+BUFFER_POLL_MS = 250           # how often the buffering card updates
+BUFFER_CARD_AFTER = 0.6        # seconds a stall lasts before the card shows (a live buffer filling shows at once)
 POSITION_POLL_MS = 500
 MAX_REOPENS = 4  # catch-up: tries before giving up on a stream that keeps failing
 
@@ -377,6 +379,10 @@ class VideoView(_Surface):
         self._chosen = {}                                  # aid/sid picked for the current URL
         self._retry_timer = QTimer(self, singleShot=True, timeout=self._reload)
         self._stall_timer = QTimer(self, singleShot=True, interval=STALL_TIMEOUT_MS, timeout=self._on_stall_timeout)
+        # While mpv waits for its cache: a "Buffering  3 of 5 s" card over the picture (after a moment, so a short
+        # hiccup doesn't flash it; at once while a live buffer fills).
+        self._buffer_timer = QTimer(self, interval=BUFFER_POLL_MS, timeout=self._show_buffering)
+        self._buffer_since = None
         self._pos_timer = QTimer(self, interval=POSITION_POLL_MS, timeout=self._poll_position)
         # container-fps is missing on some streams; the decoder's estimate needs a moment.
         self._fps_timer = QTimer(self, singleShot=True, interval=1500, timeout=self._read_stream_info)
@@ -452,6 +458,7 @@ class VideoView(_Surface):
         self._chosen = {}
         self._retry_timer.stop()
         self._stall_timer.stop()
+        self._hide_buffering()
         self._set_info({})
         self._timing = {}
         self._speed_timer.stop()
@@ -464,6 +471,7 @@ class VideoView(_Surface):
         self._url = None
         self._retry_timer.stop()
         self._stall_timer.stop()
+        self._hide_buffering()
         self._pos_timer.stop()
         self._mpv.command("stop")
         self._set_info({})
@@ -770,6 +778,7 @@ class VideoView(_Surface):
     def shutdown(self):
         self._retry_timer.stop()
         self._stall_timer.stop()
+        self._buffer_timer.stop()
         self._pos_timer.stop()
         self._fps_timer.stop()
         self._close_dolby_vision()
@@ -1005,8 +1014,34 @@ class VideoView(_Surface):
     def _on_stalled(self, stalled):
         if stalled and self._url:
             self._stall_timer.start()
+            self._buffer_since = time.monotonic()
+            self._buffer_timer.start()
+            self._show_buffering()
         else:
             self._stall_timer.stop()
+            self._hide_buffering()
+
+    def _show_buffering(self):
+        """The buffering card: how much is in hand of what mpv waits for (the live buffer, or its usual 1.5 s)."""
+        if not self._url or self._buffer_since is None:
+            self._hide_buffering()
+            return
+        try:
+            need = float(self._mpv.cache_pause_wait or 0)
+            have = float(self._mpv.demuxer_cache_duration or 0)
+        except (AttributeError, SystemError, TypeError, ValueError):
+            return
+        live_buffer = self._live and self.live_buffer > 0
+        if not live_buffer and time.monotonic() - self._buffer_since < BUFFER_CARD_AFTER:
+            return
+        w, h = self.osd_size()
+        card = render_buffering(w, h, have, need or 1.0, live_buffer)
+        self.set_overlay(BUFFER_ID, card, (w - card.width()) // 2, (h - card.height()) // 2)
+
+    def _hide_buffering(self):
+        self._buffer_timer.stop()
+        self._buffer_since = None
+        self.remove_overlay(BUFFER_ID)
 
     def _on_stall_timeout(self):
         if self._url:

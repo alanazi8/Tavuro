@@ -14,7 +14,7 @@ import tempfile  # noqa: E402
 from pathlib import Path  # noqa: E402
 from unittest import mock  # noqa: E402
 
-from PySide6.QtWidgets import QApplication, QLineEdit, QPushButton, QToolButton  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QPushButton, QToolButton  # noqa: E402
 
 from streampilot import db  # noqa: E402
 from streampilot.settings import DEFAULTS, SettingsDialog  # noqa: E402
@@ -107,17 +107,24 @@ class TransportFitsNarrowColumns(unittest.TestCase):
 
     def test_wide_shows_everything(self):
         bar = self.bar(1600)
-        self.assertTrue(all(b.isVisible() for b in bar._badges))
+        self.assertTrue(bar.badge_box.isVisible() and not bar.badge_box.compact)
         self.assertIn("English", bar.audio_button.text())
 
     def test_narrow_gives_way_and_still_fits(self):
         bar = self.bar(560)
-        self.assertFalse(any(b.isVisible() for b in bar._badges))
+        self.assertTrue(bar.badge_box.isVisible())  # the stream's chips stay, whatever the width
         self.assertLessEqual(bar.minimumWidth(), 560)
         self.assertLessEqual(bar.layout().minimumSize().width(), 560)
         bar.resize(1600, 80)
         app.processEvents()
-        self.assertTrue(all(b.isVisible() for b in bar._badges))  # everything comes back
+        self.assertTrue(bar.badge_box.isVisible() and not bar.badge_box.compact)  # all back
+        self.assertGreaterEqual(bar._controls.indexOf(bar.badge_box), 0)
+
+    def test_very_narrow_puts_the_chips_on_a_line_of_their_own(self):
+        bar = self.bar(360)
+        self.assertTrue(bar.badge_box.isVisible())
+        self.assertGreaterEqual(bar.chip_line.indexOf(bar.badge_box), 0)
+        self.assertLessEqual(bar.layout().minimumSize().width(), 380)
 
 
 class SearchSorting(unittest.TestCase):
@@ -218,6 +225,15 @@ class LiveBuffer(unittest.TestCase):
         self.assertEqual((options["cache_pause_initial"], options["cache_pause_wait"]), ("yes", "5"))
         view.live_buffer = 60
         self.assertGreaterEqual(int(player.VideoView._live_options(view)["demuxer_max_bytes"][:-3]), 300)
+
+    def test_the_buffering_card_says_how_far_along(self):
+        from streampilot import banner
+        card = banner.render_buffering(1920, 1080, 3.2, 5.0, live_buffer=True)
+        small = banner.render_buffering(640, 360, 3.2, 5.0)
+        self.assertFalse(card.isNull())
+        self.assertLess(card.width(), 1920 / 2)                 # a card in the middle, not a curtain
+        self.assertLessEqual(small.width(), card.width())       # smaller in the small player
+        self.assertFalse(banner.render_buffering(800, 450, 9.0, 5.0).isNull())  # more than needed: just full
 
     def test_settings_offer_off_to_a_minute(self):
         from streampilot.settings import LIVE_BUFFERS
@@ -390,11 +406,12 @@ class LogoStub:
 
 class Badges(unittest.TestCase):
     def test_old_badges_leave_at_once(self):
-        """Not only once Qt gets round to deleting them: a busy event loop must not pile them up."""
+        """The latest stream's chips replace the last ones at once; none pile up."""
         bar = Transport()
         for badges in (["4K", "50 FPS"], ["FHD", "25 FPS"], ["SD"]):
             bar.set_badges(badges)
-        self.assertEqual(bar.badge_row.count(), 1)
+        self.assertEqual(bar.badge_box.texts, ["SD"])
+        self.assertEqual(bar.findChildren(QLabel, "Badge"), [])
         QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
 
 

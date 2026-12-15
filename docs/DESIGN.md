@@ -91,7 +91,8 @@ makes (callers get a copy), and `icons.pixmap()` draws each icon once per size a
 - **Two kinds of tags, two looks.** What the provider wrote in a channel's name (VIP, UHD, 3840P) is part of the
   name: outlined badges in the lists, quiet text next to the name elsewhere. What the player measured in the stream
   (FHD, 30 FPS, STEREO) is a solid chip: warm grey under the video, light at the right end of the fullscreen
-  banner's top row, apart from the name.
+  banner's top row, apart from the name. A narrow player never drops them: the track buttons shorten and go,
+  the chips get smaller, and last they move to a line of their own (`Transport._apply_fit`).
 - Rows carry only what helps a choice: a channel shows what's on and how long it has left, as a number and a short
   bar; the ruled line under every row and the icon on every category are gone.
 
@@ -102,6 +103,10 @@ type, one progress line with the times, then one row of controls (a filled play 
 the track buttons). The clock in the corner is the time in the DIN face, with the date above and LIVE below.
 While ← → skip through a film, the knob on the seek bar becomes how far the skips have moved (+0:30), right at the
 playhead, on the bar's own row.
+
+While the stream waits for its cache (a live buffer filling, or a stall that lasts), a card in the middle of
+the picture says so: a ring filling in the accent, "Buffering", and 3 of 5 s. It's an mpv overlay, so it shows
+in the small player and fullscreen alike (`banner.render_buffering`).
 
 ## Checking a change
 
