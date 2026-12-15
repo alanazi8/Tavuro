@@ -184,6 +184,7 @@ class Theme:
                 setattr(self, key, QColor(value))
         self.light = self.name == "light"
         self.scale = self.text_size / 100
+        self._fonts = {}  # font(): made once per size (the scale is in the key; fonts on the system don't change)
         self.poster = POSTER_SIZES[self.poster_name][1]
         self._cell = None
 
@@ -198,19 +199,29 @@ class Theme:
         return self._cell
 
     def font(self, points, weight=QFont.Normal, kind="ui"):
-        """kind: "ui" for reading, "display" for big titles, "num" for times, numbers and labels."""
-        f = fonts.make(kind, weight)
-        f.setPointSizeF(points * self.scale)
-        if kind == "display" and points >= 13:
-            f.setLetterSpacing(QFont.PercentageSpacing, 98.5)  # big type sits a little tighter
-        return f
+        """kind: "ui" for reading, "display" for big titles, "num" for times, numbers and labels.
+        Made once per size and kept (painted lists ask for the same few fonts for every row); each caller gets
+        its own copy, so changing it changes nothing else."""
+        key = (points, int(weight), kind, self.scale)
+        f = self._fonts.get(key)
+        if f is None:
+            f = fonts.make(kind, weight)
+            f.setPointSizeF(points * self.scale)
+            if kind == "display" and points >= 13:
+                f.setLetterSpacing(QFont.PercentageSpacing, 98.5)  # big type sits a little tighter
+            self._fonts[key] = f
+        return QFont(f)
 
     def label_font(self, points=7.6):
         """Small capitals for section labels: ON NOW, CATEGORIES, UP NEXT."""
-        f = self.font(points, QFont.DemiBold, "num")
-        f.setCapitalization(QFont.AllUppercase)
-        f.setLetterSpacing(QFont.AbsoluteSpacing, 1.4 * self.scale)
-        return f
+        key = ("label", points, self.scale)
+        f = self._fonts.get(key)
+        if f is None:
+            f = self.font(points, QFont.DemiBold, "num")
+            f.setCapitalization(QFont.AllUppercase)
+            f.setLetterSpacing(QFont.AbsoluteSpacing, 1.4 * self.scale)
+            self._fonts[key] = f
+        return QFont(f)
 
     def px(self, value):
         return int(round(value * self.scale))
@@ -374,8 +385,8 @@ QWidget#TopBar QLabel {{ background: transparent; }}
 #Dim {{ color: {c['dim']}; }}
 #Faint {{ color: {c['faint']}; }}
 #Times {{ {font('num', 400)} font-size: {pt(10)}; color: {c['dim']}; }}
-#Badge {{ background: transparent; color: {c['dim']}; border: 1px solid {c['outline']};
-    border-radius: 5px; padding: 0px 5px; {font('num', 600)} font-size: {pt(8)}; }}
+#Badge {{ background: {c['dim']}; color: {c['spot_ink']}; border: none;
+    border-radius: 5px; padding: 1px 6px; {font('num', 700)} font-size: {pt(8)}; }}
 #LiveTag {{ background: #e5312f; color: #ffffff; border-radius: {px(5)}px; padding: 1px {px(7)}px; {font('num', 700)}
     font-size: {pt(8.5)}; }}
 """

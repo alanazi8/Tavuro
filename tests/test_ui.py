@@ -208,6 +208,37 @@ class SettingsTextWraps(unittest.TestCase):
         self.assertEqual(toggled, [True])  # the text toggles it too
 
 
+class FontRoles(unittest.TestCase):
+    def test_a_bold_only_face_is_kept_for_bold_and_skipped_for_lighter_text(self):
+        from streampilot import fonts
+        weights = {"Din Only Bold": {"Bold": 700}, "Text Face": {"Regular": 400, "Bold": 700}}
+        with mock.patch.object(fonts, "QFontDatabase") as db_:
+            db_.hasFamily.side_effect = lambda family: family in weights
+            db_.styles.side_effect = lambda family: list(weights[family])
+            db_.weight.side_effect = lambda family, style: weights[family][style]
+            fonts.resolve.cache_clear()
+            try:
+                self.assertEqual(fonts.resolve(("Din Only Bold", "Text Face"), 400)[0], ("Text Face",))
+                self.assertEqual(fonts.resolve(("Din Only Bold", "Text Face"), 700)[0][0], "Din Only Bold")
+            finally:
+                fonts.resolve.cache_clear()
+
+
+class SeriesCards(unittest.TestCase):
+    def test_play_sits_on_the_poster_corner_inside_the_card(self):
+        from PySide6.QtCore import QRect, QRectF
+        from streampilot.common import THEME
+        from streampilot.vod import PosterDelegate
+        cell = QRect(0, 0, THEME.cell.width(), THEME.cell.height())
+        poster = PosterDelegate.poster_rect(cell)
+        button = PosterDelegate.play_rect(cell)
+        self.assertTrue(QRectF(cell).contains(button))           # clear of the next card
+        self.assertTrue(button.intersects(QRectF(poster)))      # half on the poster ...
+        self.assertGreater(button.right(), poster.right())      # ... and half off it
+        self.assertTrue(PosterDelegate.has_play({"kind": db.SERIES}))
+        self.assertFalse(PosterDelegate.has_play({"kind": db.MOVIE}))
+
+
 class ScheduleDoubleClick(unittest.TestCase):
     def test_says_and_does_what_fits_the_programme(self):
         import time

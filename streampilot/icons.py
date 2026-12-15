@@ -12,6 +12,7 @@ from .common import THEME
 
 SCALE = 4  # drawn at 4x and scaled down
 _cache = {}
+_pixmaps = {}  # pixmap(): drawn icons by (name, size, colour, canvas, offset)
 
 
 def _star(cx, cy, outer, inner):
@@ -229,6 +230,10 @@ def pixmap(name, size, color=None, canvas=None, offset=(0, 0)):
     """name drawn size x size (logical px) in color; canvas (w, h) and offset place it on a larger transparent
     pixmap, for list icons that line up with wider ones."""
     color = QColor(color) if color is not None else THEME.text
+    key = (name, size, color.rgba(), tuple(canvas) if canvas else None, tuple(offset))
+    cached = _pixmaps.get(key)
+    if cached is not None:  # lists paint the same few marks on every row, every frame: draw each once
+        return cached
     w, h = canvas or (size, size)
     pm = QPixmap(int(w * SCALE), int(h * SCALE))
     pm.fill(Qt.transparent)
@@ -241,6 +246,9 @@ def pixmap(name, size, color=None, canvas=None, offset=(0, 0)):
     finally:
         p.end()  # an open painter on a pixmap that goes away crashes Qt
     pm.setDevicePixelRatio(SCALE)
+    if len(_pixmaps) > 600:
+        _pixmaps.clear()
+    _pixmaps[key] = pm
     return pm
 
 
@@ -283,6 +291,7 @@ def list_icon(name, color=None):
 def clear_cache():
     """The theme changed: draw again in its colors."""
     _cache.clear()
+    _pixmaps.clear()
 
 
 def icon_size(points=16):

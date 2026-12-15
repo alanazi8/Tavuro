@@ -3,7 +3,8 @@
 Windows' variable Segoe UI comes through Qt's DirectWrite font list as "Segoe UI Variable Text" with only Regular and
 Bold, while its semibold cut is a family of its own, "Segoe UI Variable Text Semibold". Asked for semibold, Qt would
 round up to Bold. These helpers pick the semibold family where the system splits it out like that, so a semibold
-label looks semibold on every PC (and falls back to the plain families elsewhere).
+label looks semibold on every PC (and falls back to the plain families elsewhere). A family that only comes in bold,
+like the Mac's DIN Alternate, is kept for bold text and skipped for lighter text.
 """
 from functools import lru_cache
 
@@ -19,13 +20,16 @@ SEMIBOLD = 600
 def resolve(families, weight):
     """(families, weight) to ask Qt for: `families` (a tuple) as given, or led by a separate semibold family."""
     weight = int(weight)
-    for family in families:
+    for i, family in enumerate(families):
         if not QFontDatabase.hasFamily(family):
             continue
-        if weight == SEMIBOLD and "Semibold" not in QFontDatabase.styles(family) \
-                and QFontDatabase.hasFamily(f"{family} Semibold"):
-            return (f"{family} Semibold", *families), int(QFont.Normal)
-        break  # the first family the system has decides
+        styles = QFontDatabase.styles(family)
+        weights = [w for w in (QFontDatabase.weight(family, style) for style in styles) if w >= 0]
+        if weights and min(weights) >= int(QFont.Bold) and weight < SEMIBOLD and i + 1 < len(families):
+            continue  # a face that only comes in bold (the Mac's DIN Alternate): lighter text takes the next one
+        if weight == SEMIBOLD and "Semibold" not in styles and QFontDatabase.hasFamily(f"{family} Semibold"):
+            return (f"{family} Semibold", *families[i:]), int(QFont.Normal)
+        return tuple(families[i:]), weight  # the first family the system has (in a weight it has) decides
     return tuple(families), weight
 
 

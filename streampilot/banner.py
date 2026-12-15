@@ -305,32 +305,43 @@ def render_banner(data, osd_w, osd_h, info, logo):
     from .common import name_and_tags  # (common imports this module)
     tags = ()
     if live:
-        name, tags = name_and_tags(data["name"])  # the provider's tiny tags (ᵁᴴᴰ) join the badges
+        name, tags = name_and_tags(data["name"])  # the provider's own tags (ᵁᴴᴰ): part of the channel's name
         line = f"{data['number']}     {name}" if data.get("number") else name
     else:
         line = data.get("subtitle") or ""
-    badges = list(tags) + [b for b in badges_for(info) if b not in tags]
-    badge_font = _font(16 * s, QFont.DemiBold, NUMBER_FONTS)
-    badge_fm = QFontMetrics(badge_font)
-    badges_w = sum(badge_fm.horizontalAdvance(b) + int(22 * s) for b in badges)
+    # What the player measured (FHD, 30 FPS, STEREO) is a different kind of fact from what the provider wrote in
+    # the name (VIP, UHD, 3840P), so it looks different and sits apart: solid chips at the right end of the row.
+    # The provider's tags stay with the name, as quiet text.
+    facts = badges_for(info)
+    chip_font = _font(17 * s, QFont.Bold, NUMBER_FONTS)
+    chip_fm = QFontMetrics(chip_font)
+    chip_pad, chip_gap, chip_h = 12 * s, 8 * s, 30 * s
+    chips_w = sum(chip_fm.horizontalAdvance(b) + 2 * chip_pad for b in facts) + chip_gap * max(0, len(facts) - 1)
+    cx = right - chips_w
+    p.setFont(chip_font)
+    for b in facts:
+        cw = chip_fm.horizontalAdvance(b) + 2 * chip_pad
+        r = QRectF(cx, label_rect.center().y() - chip_h / 2, cw, chip_h)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(255, 255, 255, 225))
+        p.drawRoundedRect(r, 6 * s, 6 * s)
+        p.setPen(QColor("#141414"))
+        p.drawText(r, Qt.AlignCenter, b)
+        cx += cw + chip_gap
+    room = max(0, right - lx - (chips_w + 40 * s if facts else 0))
+    tag_text = "  ·  ".join(t.upper() for t in tags)
+    tag_font = _label_font(15 * s)
+    tag_fm = QFontMetrics(tag_font)
+    tag_w = tag_fm.horizontalAdvance(tag_text) + int(20 * s) if tag_text else 0
     p.setFont(label)
     p.setPen(dim)
-    avail = max(0, right - lx - badges_w - int(24 * s))
-    line = label_fm.elidedText(line.upper(), Qt.ElideRight, avail)
-    p.drawText(QRect(lx, label_rect.top(), avail + 2, label_rect.height()), Qt.AlignLeft | Qt.AlignVCenter, line)
-    bx = lx + (label_fm.horizontalAdvance(line) + int(22 * s) if line else 0)
-    p.setFont(badge_font)
-    for b in badges:
-        bw = badge_fm.horizontalAdvance(b) + int(16 * s)
-        if bx + bw > right:
-            break
-        r = QRectF(bx, label_rect.center().y() - 13 * s, bw, 26 * s)
-        p.setPen(QPen(QColor(255, 255, 255, 110), max(1.0, 1.3 * s)))
-        p.setBrush(Qt.NoBrush)
-        p.drawRoundedRect(r.adjusted(0.5, 0.5, -0.5, -0.5), 5 * s, 5 * s)
-        p.setPen(dim)
-        p.drawText(r, Qt.AlignCenter, b)
-        bx += bw + int(6 * s)
+    line = label_fm.elidedText(line.upper(), Qt.ElideRight, max(0, room - tag_w))
+    p.drawText(QRect(lx, label_rect.top(), room, label_rect.height()), Qt.AlignLeft | Qt.AlignVCenter, line)
+    if tag_text and room - label_fm.horizontalAdvance(line) >= tag_w:
+        p.setFont(tag_font)
+        p.setPen(faint)
+        p.drawText(QRect(int(lx + label_fm.horizontalAdvance(line) + 20 * s), label_rect.top(), tag_w,
+                         label_rect.height()), Qt.AlignLeft | Qt.AlignVCenter, tag_text)
 
     title_font = _font(46 * s, QFont.DemiBold, DISPLAY_FONTS)
     p.setFont(title_font)

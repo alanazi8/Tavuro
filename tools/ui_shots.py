@@ -514,6 +514,7 @@ def main():
         win.set_tab(db.SERIES)
         settle(300)
         win.grid.setCurrentIndex(win.vod_model.index(0, 0))
+        win.grid.setFocus()
         shoot(win, out, name("series"))
         win._open_series(win.vod_model.rows[0])
         settle(300)

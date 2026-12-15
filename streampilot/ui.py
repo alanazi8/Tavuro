@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
     QAbstractItemView, QButtonGroup, QComboBox, QCompleter, QDialog, QDialogButtonBox, QFileDialog, QFormLayout,
     QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListView, QListWidget, QListWidgetItem, QMainWindow, QMenu,
     QApplication, QMessageBox, QProgressBar, QProxyStyle, QPushButton, QSpinBox, QToolButton, QSplitter, QSplitterHandle, QStackedWidget, QStyle,
-    QStyledItemDelegate, QStyleFactory, QSystemTrayIcon, QVBoxLayout, QWidget,
+    QStyledItemDelegate, QStyleFactory, QSystemTrayIcon, QToolTip, QVBoxLayout, QWidget,
 )
 
 from . import APP_NAME, APP_VERSION, backup, banner, db, diagnostics, externals, fonts, icons, sources, system, vault
@@ -633,7 +633,76 @@ class HintListView(QListView):
 
 
 class PosterGrid(HintListView):
-    """The poster grid: the columns share the width evenly, so there's no ragged gap at the right."""
+    """The poster grid: the columns share the width evenly, so there's no ragged gap at the right.
+    A series card has a play button on its poster's corner (under the mouse, and on the picked card): a click on
+    it carries on watching; a double-click on the card opens its episodes."""
+
+    playRequested = Signal(object)  # the index whose play button was clicked
+
+    def __init__(self, parent=None, **kwargs):
+        super().__init__(parent, **kwargs)
+        self.setMouseTracking(True)
+        self._play_pressed = None
+
+    def _play_at(self, pos):
+        """The index whose play button is at pos, or None."""
+        delegate = self.itemDelegate()
+        index = self.indexAt(pos)
+        if not index.isValid() or not hasattr(delegate, "play_rect"):
+            return None
+        row = index.data(ROW_ROLE)
+        if delegate.has_play(row) and delegate.play_rect(self.visualRect(index)).contains(QPointF(pos)):
+            return index
+        return None
+
+    def mouseMoveEvent(self, event):
+        super().mouseMoveEvent(event)
+        index = self._play_at(event.position().toPoint())
+        xid = index.data(ROW_ROLE)["xid"] if index is not None else None
+        delegate = self.itemDelegate()
+        if getattr(delegate, "play_hover", None) != xid:
+            delegate.play_hover = xid
+            self.viewport().setCursor(Qt.PointingHandCursor if index is not None else Qt.ArrowCursor)
+            self.viewport().update()
+
+    def leaveEvent(self, event):
+        delegate = self.itemDelegate()
+        if getattr(delegate, "play_hover", None) is not None:
+            delegate.play_hover = None
+            self.viewport().setCursor(Qt.ArrowCursor)
+            self.viewport().update()
+        super().leaveEvent(event)
+
+    def viewportEvent(self, event):
+        if event.type() == QEvent.ToolTip:
+            index = self._play_at(event.pos())
+            if index is not None:
+                note = field(index.data(ROW_ROLE), "note")
+                QToolTip.showText(event.globalPos(), f"Play  ·  {note}" if note else "Play the first episode", self)
+                return True
+        return super().viewportEvent(event)
+
+    def mousePressEvent(self, event):
+        index = self._play_at(event.position().toPoint()) if event.button() == Qt.LeftButton else None
+        self._play_pressed = index
+        if index is not None:
+            self.setCurrentIndex(index)  # the card it plays is picked too, without the drag a press would start
+            self.setFocus()
+            return
+        super().mousePressEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        pressed, self._play_pressed = self._play_pressed, None
+        if pressed is not None:
+            if self._play_at(event.position().toPoint()) == pressed:
+                self.playRequested.emit(pressed)  # a push button: it acts on release over the same button
+            return
+        super().mouseReleaseEvent(event)
+
+    def mouseDoubleClickEvent(self, event):
+        if self._play_at(event.position().toPoint()) is not None:
+            return  # the first click already played: a quick second one neither plays again nor opens the series
+        super().mouseDoubleClickEvent(event)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -1977,6 +2046,7 @@ class MainWindow(QMainWindow):
         self.grid.setContextMenuPolicy(Qt.CustomContextMenu)
         self.grid.customContextMenuRequested.connect(self._vod_menu)
         self.grid.activated.connect(self._on_vod_activated)
+        self.grid.playRequested.connect(lambda index: self._play_from_card(index.data(ROW_ROLE)))
         self.grid.selectionModel().currentChanged.connect(self._on_vod_selected)
         self.posters.changed.connect(self.grid.viewport().update)
         self.middle.addWidget(self.grid)
@@ -2141,6 +2211,7 @@ class MainWindow(QMainWindow):
         root.addWidget(self.splitter, 1)
         self.setCentralWidget(central)
         self.statusBar().setSizeGripEnabled(False)
+        self._after_fullscreen = QTimer(self, singleShot=True, interval=60, timeout=self._catch_up_after_fullscreen)
         for widget in (self.search, self.categories, self.channels_view, self.guide_view, self.grid,
                        self.episodes_view, *self.search_page.views()):
             widget.installEventFilter(self)
@@ -4339,10 +4410,22 @@ class MainWindow(QMainWindow):
             return
         if row["kind"] == db.MOVIE:
             self._play_movie(row)
-        elif self.groups[self.tab] == db.CONTINUE:
-            self._continue_series(row)
         else:
-            self._open_series(row)
+            self._open_series(row)  # a series opens on its episodes; the play button on its card plays
+
+    def _play_from_card(self, row):
+        """The play button on a series card: carry on where you stopped, or with the next episode; a series not
+        started yet starts at its first episode. One watched to the end opens on its episodes."""
+        if row is None or row["kind"] != db.SERIES:
+            return
+        episodes = self.lib.episodes(self.source_id, row["xid"])
+        if not episodes or db.up_next(episodes) is not None or any(e["watched_at"] for e in episodes):
+            self._continue_series(row)
+            return
+        self._open_series(row)
+        i = self.episode_model.row_of(lambda r: r["xid"] == episodes[0]["xid"])
+        if i >= 0:
+            self._play_episode(i)
 
     def _continue_series(self, row):
         """Play a series' next-up episode (the unfinished one, or the one after the last watched)."""
@@ -4889,11 +4972,22 @@ class MainWindow(QMainWindow):
             self.showMaximized() if self._was_maximized else self.showNormal()
             self.categories_panel.setVisible(not self.searching)
             self.splitter.restoreState(self._splitter_state)
-            self._follow_playing()
-            self._refresh_now()
-            if self.tab != LIVE or self.searching:
-                self._load_current()
-                self._update_vod_counts()
+            self._focus_middle()
+            # Windows puts the window back at its normal size and then maximizes it, and shows that in-between
+            # frame (with a plain frame) until the window paints again. So the window paints first, at its real
+            # size, and the lists catch up with what playing changed a moment later.
+            self._after_fullscreen.start()
+
+    def _catch_up_after_fullscreen(self):
+        if self.fullscreen:
+            return
+        self._follow_playing()
+        self._refresh_now()
+        if self.tab != LIVE or self.searching:
+            self._load_current()
+            self._update_vod_counts()
+        focus = QApplication.focusWidget()
+        if focus in (None, self) or self.middle.isAncestorOf(focus):  # the lists were rebuilt: back on the pick
             self._focus_middle()
 
     # Input

@@ -16,6 +16,9 @@
 - **Two more themes:** Cinema (warm, a theatre with the lights down) and Graphite (a softer dark for a bright room). Midnight's greys are warmer.
 - **Settings** text wraps to the window: no more scrolling sideways on the Video page.
 - **Skipping in fullscreen** shows how far you've moved (+0:30) on the seek bar at the playhead, where it used to sit over the title.
+- **Series cards** get a play button on the poster's corner: it carries on where you stopped, or with the next episode (a series you haven't started begins at episode 1). A double-click on the card, or Enter, opens its episodes and seasons.
+- **Tags you can tell apart.** In fullscreen, the provider's tags (VIP, UHD, 3840P) stay with the channel's name as quiet text, and what the player measured (FHD, 30 FPS, STEREO) shows as solid chips at the other end of the row. Under the video those chips are solid too.
+- **Leaving fullscreen is clean again.** The window shows at its real size straight away, and the lists catch up a moment later; on a big playlist it used to flash a small window for up to a second. Lists also paint faster: icons and fonts are made once, not on every row.
 - **Welcome page** with two clear choices, each saying what it needs. **Search** results are compact cards. A new app icon to match.
 
 ## 1.17.0: recording, downloads, a Mac version, and a better picture

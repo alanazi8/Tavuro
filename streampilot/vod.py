@@ -11,7 +11,9 @@ import re
 import time
 
 from PySide6.QtCore import QCoreApplication, QPointF, QRect, QRectF, QSize, Qt, QThread, QUrl, Signal
-from PySide6.QtGui import QColor, QDesktopServices, QFont, QFontMetrics, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtGui import (
+    QColor, QDesktopServices, QFont, QFontMetrics, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QPolygonF,
+)
 from PySide6.QtWidgets import (
     QAbstractButton, QHBoxLayout, QLabel, QLayout, QPushButton, QSlider, QStyle, QStyledItemDelegate, QVBoxLayout,
     QWidget,
@@ -105,9 +107,45 @@ class PosterDelegate(QStyledItemDelegate):
         super().__init__(view)
         self.view, self.model, self.posters = view, model, posters
         self.show_imdb = False
+        self.play_hover = None  # the series whose play button is under the mouse (its xid)
 
     def sizeHint(self, option, index):
         return THEME.cell
+
+    @staticmethod
+    def poster_rect(cell):
+        size = THEME.poster
+        return QRect(cell.x() + (cell.width() - size.width()) // 2, cell.y() + THEME.px(14), size.width(),
+                     size.height())
+
+    @staticmethod
+    def has_play(row):
+        return row is not None and row["kind"] == db.SERIES
+
+    @staticmethod
+    def play_rect(cell):
+        """A series card's play button: on the poster's bottom-right corner, half on it and half off, still
+        inside the card's own cell (clear of the next poster and of the title)."""
+        poster = PosterDelegate.poster_rect(cell)
+        r = THEME.px(20)
+        return QRectF(poster.right() - THEME.px(6) - r, poster.bottom() - THEME.px(8) - r, 2 * r, 2 * r)
+
+    def _paint_play(self, p, cell, hot):
+        t = THEME
+        button = self.play_rect(cell)
+        if hot:
+            button = button.adjusted(-t.px(2), -t.px(2), t.px(2), t.px(2))
+        p.save()
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(0, 0, 0, 110))
+        p.drawEllipse(button.translated(0, t.px(3)))  # it sits on the poster's corner, lifted off it
+        p.setBrush(t.accent_fill if hot else t.spot)
+        p.drawEllipse(button)
+        p.setBrush(t.on_accent if hot else t.spot_ink)
+        c, u = button.center(), button.width() / 40
+        p.drawPolygon(QPolygonF([QPointF(c.x() - 5 * u, c.y() - 8 * u), QPointF(c.x() + 9 * u, c.y()),
+                                 QPointF(c.x() - 5 * u, c.y() + 8 * u)]))
+        p.restore()
 
     def paint(self, p, option, index):
         row = index.data(Qt.UserRole + 1)
@@ -118,11 +156,10 @@ class PosterDelegate(QStyledItemDelegate):
         p.setRenderHint(QPainter.Antialiasing)
         p.setRenderHint(QPainter.SmoothPixmapTransform)
         r = option.rect
-        size = t.poster
         selected = bool(option.state & QStyle.State_Selected)
         hover = bool(option.state & QStyle.State_MouseOver)
         focused = selected and self.view.hasFocus()
-        poster = QRect(r.x() + (r.width() - size.width()) // 2, r.y() + t.px(14), size.width(), size.height())
+        poster = self.poster_rect(r)
         radius = t.px(10)
         if focused or hover:  # a soft shadow lifts the poster you're on
             for i, alpha in enumerate((70, 40, 20)):
@@ -191,6 +228,9 @@ class PosterDelegate(QStyledItemDelegate):
             u = mark / 24
             p.drawPolyline([QPointF(c.x() - 5 * u, c.y()), QPointF(c.x() - 1.5 * u, c.y() + 3.5 * u),
                             QPointF(c.x() + 5.5 * u, c.y() - 4 * u)])
+
+        if self.has_play(row) and (selected or hover):
+            self._paint_play(p, r, self.play_hover == row["xid"])
 
         x, width = poster.x(), poster.width()
         title_font = t.font(9.5, QFont.DemiBold)

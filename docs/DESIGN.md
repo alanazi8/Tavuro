@@ -57,7 +57,11 @@ Three voices, from `system.py`, resolved by weight in `fonts.py`:
   NEXT) that name each part of a screen.
 
 Windows lists the variable Segoe UI's semibold as a family of its own, so asking Qt for semibold would round up to
-bold; `fonts.resolve()` picks the semibold family where the system splits it out.
+bold; `fonts.resolve()` picks the semibold family where the system splits it out. On a Mac the numbers are DIN
+Alternate, which only comes in bold: `fonts.resolve()` keeps it for bold text and uses Avenir Next for lighter text.
+
+Painted lists ask for the same few fonts and icons on every row, every frame: `Theme.font()` keeps each font it
+makes (callers get a copy), and `icons.pixmap()` draws each icon once per size and colour.
 
 ## Hierarchy
 
@@ -80,6 +84,14 @@ bold; `fonts.resolve()` picks the semibold family where the system splits it out
   of the present is off screen, a red **Back to now** pill on the ruler points to it (Home does the same).
 - Movies and series: with nothing playing there's no empty player; the details take the column, over a soft wash of
   the poster's own colours.
+- A series card has a light round play button on its poster's bottom-right corner, half on the poster and half
+  off, on the card under the mouse and the picked one. It carries on watching (or starts at the first episode);
+  a double-click or Enter on the card opens its episodes. The button stays inside the card's own cell, clear of the
+  next poster and of the title.
+- **Two kinds of tags, two looks.** What the provider wrote in a channel's name (VIP, UHD, 3840P) is part of the
+  name: outlined badges in the lists, quiet text next to the name elsewhere. What the player measured in the stream
+  (FHD, 30 FPS, STEREO) is a solid chip: warm grey under the video, light at the right end of the fullscreen
+  banner's top row, apart from the name.
 - Rows carry only what helps a choice: a channel shows what's on and how long it has left, as a number and a short
   bar; the ruled line under every row and the icon on every category are gone.
 
