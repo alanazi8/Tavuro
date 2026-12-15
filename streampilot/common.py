@@ -351,6 +351,7 @@ QWidget#TopBar {{ background: {c['bg']}; border-bottom: 1px solid {c['border']};
 QWidget#TopBar QLabel {{ background: transparent; }}
 #Detail QLabel {{ background: transparent; }}
 #DetailTitle {{ {font('display', 700)} font-size: {pt(21)}; }}
+#DetailTitleTall {{ {font('display', 700)} font-size: {pt(27)}; }}
 #InfoChannel {{ {font('display', 600)} font-size: {pt(14)}; }}
 #NowHeadline {{ {font('display', 600)} font-size: {pt(18)}; }}
 #DayLabel {{ {font('num', 600)} font-size: {pt(10.5)}; }}

@@ -4518,11 +4518,13 @@ class MainWindow(QMainWindow):
         there's no empty player at all: the details get the whole column."""
         self.player_stack.setCurrentWidget(self.video if self.playing else self.idle_panel)
         self.player_stack.setVisible(bool(self.playing) or self.tab == LIVE or self.fullscreen)
+        self.detail.set_tall(not self.player_stack.isVisibleTo(self.player_panel))
 
     def _show_video(self):
         """The video in place of the idle card, and the player in view: before mpv starts drawing into it."""
         self.player_stack.show()
         self.player_stack.setCurrentWidget(self.video)
+        self.detail.set_tall(False)
 
     def _player_margins(self):
         return THEME.px(12), THEME.px(14), THEME.px(18), THEME.px(12)

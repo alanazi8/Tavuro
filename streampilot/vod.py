@@ -346,9 +346,14 @@ class VodDetail(QWidget):
         self.posters = posters
         self._poster_url = ""
         self._ambient = None
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(THEME.px(16), THEME.px(18), THEME.px(16), THEME.px(8))
+        self._tall = False  # the details have the whole column (nothing playing above them)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(THEME.px(16), THEME.px(18), THEME.px(16), THEME.px(8))
+        outer.addStretch(0)
+        layout = QHBoxLayout()
         layout.setSpacing(THEME.px(22))
+        outer.addLayout(layout)
+        outer.addStretch(1)
         self.poster = QLabel(alignment=Qt.AlignTop | Qt.AlignHCenter)
         layout.addWidget(self.poster)
         col = QVBoxLayout()
@@ -390,8 +395,27 @@ class VodDetail(QWidget):
         self.apply_theme()
         self.clear()
 
+    POSTER_TALL = 1.4  # how much bigger the poster is when the details have the whole column
+
+    def poster_size(self):
+        size = THEME.poster
+        return size * self.POSTER_TALL if self._tall else size
+
+    def set_tall(self, tall):
+        """The details alone in the column: a bigger poster and title, the whole block a little above the middle."""
+        if tall == self._tall:
+            return
+        self._tall = tall
+        outer = self.layout()
+        outer.setStretch(0, 2 if tall else 0)
+        outer.setStretch(2, 3 if tall else 1)
+        self.title.setObjectName("DetailTitleTall" if tall else "DetailTitle")
+        self.title.style().unpolish(self.title)
+        self.title.style().polish(self.title)
+        self.apply_theme()
+
     def apply_theme(self):
-        self.poster.setFixedWidth(THEME.poster.width())
+        self.poster.setFixedWidth(self.poster_size().width())
         self.poster.clear()
         self._refresh_poster()
         self.play_button.setIcon(icons.icon("play", THEME.spot_ink, selected_color=None))
@@ -422,12 +446,17 @@ class VodDetail(QWidget):
             return
         pixmap = self.posters.get(self._poster_url) if self._poster_url else None
         if pixmap is not None:
-            self.poster.setPixmap(rounded_pixmap(pixmap, THEME.px(10)))
+            shown = pixmap
+            if self._tall:
+                ratio = pixmap.devicePixelRatio() or 1
+                shown = pixmap.scaled(pixmap.size() * self.POSTER_TALL, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+                shown.setDevicePixelRatio(ratio)
+            self.poster.setPixmap(rounded_pixmap(shown, THEME.px(12)))
             self._ambient = ambient_of(pixmap)
             self._placeholder = False
             self.update()
         elif self.poster.pixmap().isNull():
-            self.poster.setPixmap(placeholder_pixmap(THEME.poster, self.title.text(), self._kind))
+            self.poster.setPixmap(placeholder_pixmap(self.poster_size(), self.title.text(), self._kind))
             self._ambient = None
             self._placeholder = True
             self.update()
