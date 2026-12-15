@@ -191,6 +191,32 @@ class WrapCheckBox(QCheckBox):
             p.drawPrimitive(QStyle.PE_FrameFocusRect, focus)
 
 
+def hint(form, text):
+    """One short line right under the setting just added, saying what it does: instead of a block of notes at
+    the bottom of the page. It shares the setting's row, so it sits close to it."""
+    label = QLabel(text, objectName="Hint", wordWrap=True)
+    row = form.rowCount() - 1
+    item = form.itemAt(row, QFormLayout.FieldRole) if row >= 0 else None
+    widget = item.widget() if item is not None else None
+    if widget is None:
+        form.addRow("", label)
+        return label
+    form.removeWidget(widget)
+    box = QWidget()
+    column = QVBoxLayout(box)
+    column.setContentsMargins(0, 0, 0, 0)
+    column.setSpacing(THEME.px(5))
+    if isinstance(widget, WrapCheckBox):  # no more height than its lines take, so the hint sits right under it
+        policy = widget.sizePolicy()
+        policy.setVerticalPolicy(QSizePolicy.Maximum)
+        widget.setSizePolicy(policy)
+    column.addWidget(widget)
+    column.addWidget(label)
+    column.addStretch(1)
+    form.setWidget(row, QFormLayout.FieldRole, box)
+    return label
+
+
 def page():
     w = QWidget()
     form = QFormLayout(w)
@@ -367,14 +393,22 @@ class SettingsDialog(PrefsDialog):
         video, form = page()
         combo(form, "HDR on HDR screens", "hdr_output",
               [("Automatic  (default)", "auto"), ("Always send HDR", "on"), ("Off: convert to normal", "off")])
-        self.smooth = WrapCheckBox("Smooth motion: no judder on films (24 fps) and slow pans")
+        hint(form, "With Windows\u2019 \u201cUse HDR\u201d on, HDR films play as HDR. Off shows them at normal "
+                   "brightness.")
+        self.smooth = WrapCheckBox("Smooth motion")
         self.smooth.toggled.connect(lambda on: self._set("smooth_motion", on))
         form.addRow("", self.smooth)
+        hint(form, "Blends frames to fit your screen\u2019s refresh rate, so 24 fps films and slow pans don\u2019t "
+                   "judder. A little more work for the graphics card.")
         combo(form, "Picture quality", "picture_quality",
-              [("Standard  (default)", "standard"), ("High: sharper, less banding", "high")])
-        self.vsr = WrapCheckBox("NVIDIA RTX Video Super Resolution: the graphics card upscales lower-resolution video")
+              [("Standard  (default)", "standard"), ("High: crisper scaling, less banding", "high")])
+        hint(form, "How the picture is resized to the window. High keeps detail crisper when a video is enlarged or "
+                   "shrunk, and smooths the steps in skies and shadows. More work for the graphics card.")
+        self.vsr = WrapCheckBox("NVIDIA RTX Video Super Resolution")
         self.vsr.toggled.connect(lambda on: self._set("super_resolution", on))
         form.addRow("", self.vsr)
+        hint(form, "Sharpens video smaller than your screen (1080p on a 4K screen). Needs an RTX card with RTX Video "
+                   "Enhancement on in the NVIDIA app, and hardware decoding.")
         self.external = QComboBox()
         self.external.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.external.setMinimumContentsLength(14)
@@ -396,19 +430,10 @@ class SettingsDialog(PrefsDialog):
         self.external_live = WrapCheckBox("Live TV and catch-up too")
         self.external_live.toggled.connect(lambda on: self._set("external_live", on))
         form.addRow("", self.external_live)
-        form.addRow(QLabel(
-            "⚠  Windows only, for now: HDR output, Super Resolution, MPC-HC and MPC-BE. On a Mac these settings "
-            "are kept but do nothing.\n\n"
-            "HDR: with Windows' \u201cUse HDR\u201d on, Automatic and Always send HDR video to the screen as HDR; "
-            "otherwise it's converted to normal brightness.\n\n"
-            "Smooth motion fits the video to your screen's refresh rate and blends frames, so a 24 fps film "
-            "doesn't judder on a 60 or 240 Hz screen. Picture quality High uses sharper scaling and removes "
-            "banding (steps in skies and water), at the cost of more graphics-card work.\n\n"
-            "Super Resolution needs an NVIDIA RTX graphics card with \u201cRTX Video Enhancement › Super "
-            "resolution\u201d switched on in the NVIDIA app or Control Panel, and hardware decoding. It upscales "
-            "video smaller than your screen (1080p on a 1440p or 4K screen); Playback info shows when it's on.\n\n"
-            "Another player: StreamPilot opens the movie in it, from where you stopped. Your position isn't saved "
-            "back, so Continue watching doesn't follow what you watch there.", objectName="Dim", wordWrap=True))
+        hint(form, "Another player starts where you stopped, but doesn\u2019t report back: Continue watching won\u2019t "
+                   "follow what you watch there.")
+        form.addRow(QLabel("\u26a0  Windows only for now: HDR output, Super Resolution, MPC-HC and MPC-BE.",
+                           objectName="Dim", wordWrap=True))
         tabs.addTab(video, "Video")
 
         updates, form = page()

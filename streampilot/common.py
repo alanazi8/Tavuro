@@ -384,6 +384,7 @@ QWidget#TopBar QLabel {{ background: transparent; }}
 #NowTitle {{ font-size: {pt(10.5)}; color: {c['text']}; }}
 #Dim {{ color: {c['dim']}; }}
 #Faint {{ color: {c['faint']}; }}
+#Hint {{ color: {c['dim']}; font-size: {pt(8.5)}; padding-bottom: {px(4)}px; }}
 #Times {{ {font('num', 400)} font-size: {pt(10)}; color: {c['dim']}; }}
 #Badge {{ background: {c['dim']}; color: {c['spot_ink']}; border: none;
     border-radius: 5px; padding: 1px 6px; {font('num', 700)} font-size: {pt(8)}; }}

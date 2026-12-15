@@ -14,7 +14,8 @@
 - **TV guide.** The day it shows is in large type in the corner, amber when it isn't today. Scroll away from the present and a red **Back to now** pill appears on the time ruler, pointing the way.
 - **Panel dividers** are a hairline with a round knob, like a before / after slider; the one by the categories hides and shows them.
 - **Two more themes:** Cinema (warm, a theatre with the lights down) and Graphite (a softer dark for a bright room). Midnight's greys are warmer.
-- **Settings** text wraps to the window: no more scrolling sideways on the Video page.
+- **Settings** text wraps to the window: no more scrolling sideways on the Video page. Each video setting now has one short line under it saying what it does, instead of a block of notes; Picture quality says what "High" changes (finer resizing and less banding, for more graphics-card work).
+- **Fixed:** going back from Picture quality High to Standard didn't fully restore mpv's own colour scaling, and the log showed "Invalid value for option cscale" at every start.
 - **Skipping in fullscreen** shows how far you've moved (+0:30) on the seek bar at the playhead, where it used to sit over the title.
 - **Series cards** get a play button on the poster's corner: it carries on where you stopped, or with the next episode (a series you haven't started begins at episode 1). A double-click on the card, or Enter, opens its episodes and seasons.
 - **Tags you can tell apart.** In fullscreen, the provider's tags (VIP, UHD, 3840P) stay with the channel's name as quiet text, and what the player measured (FHD, 30 FPS, STEREO) shows as solid chips at the other end of the row. Under the video those chips are solid too, and they stay when the player gets narrow: the other buttons shorten first, then the chips get smaller, and in a very narrow player they move to a line of their own.

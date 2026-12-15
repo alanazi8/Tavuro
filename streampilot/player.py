@@ -602,8 +602,8 @@ class VideoView(_Surface):
                              hdr_output, smooth_motion, picture_quality, super_resolution)
         for key in ("target-colorspace-hint", *SMOOTH_MOTION, *HIGH_QUALITY):  # mpv's own, to put back
             if key not in self._mpv_defaults:
-                try:
-                    self._mpv_defaults[key] = self._mpv[key]
+                try:  # as text: python-mpv reads cscale's default ("", the same scaler as scale) as 0, which mpv refuses
+                    self._mpv_defaults[key] = self._mpv.command("expand-text", "${" + key + "}")
                 except Exception:  # noqa: BLE001 - an option this mpv doesn't have
                     pass
         wanted = {"target-colorspace-hint": HDR_HINT.get(hdr_output, "auto")}
@@ -613,8 +613,9 @@ class VideoView(_Surface):
         for key, value in wanted.items():
             if value is None:
                 continue
+            text = ("yes" if value else "no") if isinstance(value, bool) else str(value)
             try:
-                self._mpv[key] = value
+                self._mpv.command("set", key, text)
             except Exception:  # noqa: BLE001 - not every mpv build or platform takes every option
                 pass
         self._apply_super_resolution()
