@@ -244,9 +244,15 @@ def pixmap(name, size, color=None, canvas=None, offset=(0, 0)):
     return pm
 
 
-def icon(name, color=None, selected_color="#ffffff", size=24):
-    """A QIcon in the theme's text color (or color), turning white where a row is selected."""
+TEXT = object()  # icon(): "in the theme's text colour"
+
+
+def icon(name, color=None, selected_color=TEXT, size=24):
+    """A QIcon in the theme's text color (or color), in selected_color where a menu entry is highlighted (the text
+    color by default: menus highlight with a soft fill). selected_color=None keeps one look for every state."""
     color = QColor(color) if color is not None else THEME.text
+    if selected_color is TEXT:
+        selected_color = THEME.text.name()
     key = (name, color.name(QColor.HexArgb), selected_color, size)
     if key not in _cache:
         ic = QIcon(pixmap(name, size, color))
@@ -262,14 +268,14 @@ LIST_ICON_W, LIST_ICON_H = 20, 16  # the category list's icon column: every row 
 
 def list_icon(name, color=None):
     """For the category list: the symbol in the middle of the list's 20 x 16 icon column, so every row's icon and
-    name start at the same place. Selected rows (a soft fill) show it in the text color."""
+    name start at the same place. The spotlit row (a light fill) shows it in the spotlight's ink."""
     color = QColor(color) if color is not None else THEME.dim
     key = ("list", name, color.name(QColor.HexArgb), THEME.light)
     if key not in _cache:
         canvas, offset = (LIST_ICON_W, LIST_ICON_H), ((LIST_ICON_W - 16) / 2, 0)
         ic = QIcon(pixmap(name, 16, color, canvas=canvas, offset=offset))
         if color.alpha():
-            ic.addPixmap(pixmap(name, 16, THEME.text, canvas=canvas, offset=offset), QIcon.Selected)
+            ic.addPixmap(pixmap(name, 16, THEME.spot_ink, canvas=canvas, offset=offset), QIcon.Selected)
         _cache[key] = ic
     return _cache[key]
 

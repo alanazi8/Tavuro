@@ -265,7 +265,8 @@ class CategoryDelegate(QStyledItemDelegate):
         icon = index.data(Qt.DecorationRole)
         icon_w, icon_h = t.px(icons.LIST_ICON_W), t.px(icons.LIST_ICON_H)
         if isinstance(icon, QIcon) and not icon.isNull():
-            mode = QIcon.Selected if spot else QIcon.Normal
+            # The list icons have a spotlight version; folders and branches keep their own colours.
+            mode = QIcon.Selected if spot and kind not in ("folder", "folder_open", "child") else QIcon.Normal
             icon.paint(p, QRect(x, r.center().y() - icon_h // 2, icon_w, icon_h), Qt.AlignCenter, mode)
         x += icon_w + t.px(10)
         count_font = t.font(9, QFont.Normal, "num")
@@ -637,7 +638,8 @@ class PosterGrid(HintListView):
 
     def fit_columns(self):
         cell = THEME.cell
-        width = self.viewport().width() - THEME.px(8)
+        # Room for the scroll bar is kept either way, so the columns don't change when it comes and goes.
+        width = self.width() - 2 * self.frameWidth() - self.verticalScrollBar().sizeHint().width() - THEME.px(8)
         columns = max(1, width // cell.width())
         size = QSize(max(cell.width(), width // columns), cell.height())
         if size != self.gridSize():
