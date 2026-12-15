@@ -15,6 +15,7 @@
 - **Panel dividers** are a hairline with a round knob, like a before / after slider; the one by the categories hides and shows them.
 - **Two more themes:** Cinema (warm, a theatre with the lights down) and Graphite (a softer dark for a bright room). Midnight's greys are warmer.
 - **Settings** text wraps to the window: no more scrolling sideways on the Video page. Each video setting now has one short line under it saying what it does, instead of a block of notes; Picture quality says what "High" changes (finer resizing and less banding, for more graphics-card work).
+- **Less memory, faster big lists.** A long movie or series list is read from the library a page at a time as you scroll, instead of all at once: All movies on a 187,000-film playlist takes about 20 MB instead of 170 MB, and opens in a third of the time. Posters kept in memory: 200 instead of 500 (the rest stay on disk), about 40 MB less.
 - **Fixed:** going back from Picture quality High to Standard didn't fully restore mpv's own colour scaling, and the log showed "Invalid value for option cscale" at every start.
 - **Skipping in fullscreen** shows how far you've moved (+0:30) on the seek bar at the playhead, where it used to sit over the title.
 - **Series cards** get a play button on the poster's corner: it carries on where you stopped, or with the next episode (a series you haven't started begins at episode 1). A double-click on the card, or Enter, opens its episodes and seasons.

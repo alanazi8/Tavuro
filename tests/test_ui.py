@@ -215,6 +215,32 @@ class SettingsTextWraps(unittest.TestCase):
         self.assertEqual(toggled, [True])  # the text toggles it too
 
 
+class LongLists(unittest.TestCase):
+    def test_a_long_list_reads_pages_as_shown_and_keeps_only_a_few(self):
+        from streampilot.common import LazyRows, RowModel
+        reads = []
+
+        def fetch(ids):
+            reads.append(len(ids))
+            return {i: {"id": i, "xid": f"x{i}", "name": f"Film {i}"} for i in ids}
+
+        ids = list(range(10_000))
+        rows = LazyRows(ids, [f"x{i}" for i in ids], fetch)
+        self.assertEqual((len(rows), reads), (10_000, []))           # nothing read until shown
+        self.assertEqual(rows[4321]["name"], "Film 4321")
+        self.assertEqual(reads, [LazyRows.PAGE])                       # one page for it
+        for i in range(0, 10_000, LazyRows.PAGE):
+            rows[i]
+        self.assertLessEqual(len(rows._pages), LazyRows.PAGES_KEPT)   # old pages go
+        model = RowModel(key="xid")
+        model.set_rows(rows)
+        before = len(reads)
+        self.assertEqual(model.index_of_key("x9999"), 9999)
+        self.assertEqual(model.index_of_key("nope"), -1)
+        model.set_rows(LazyRows(ids, [f"x{i}" for i in ids], fetch))  # same list again: no reset, no reading
+        self.assertEqual(len(reads), before)
+
+
 class LiveBuffer(unittest.TestCase):
     def test_live_tv_waits_for_the_buffer_and_has_room_for_it(self):
         from streampilot import player

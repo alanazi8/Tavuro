@@ -1,6 +1,7 @@
 """Theme (colors, text size, layout sizes), roles and the list model shared by the live and VOD views."""
 import re
 import time
+from collections import OrderedDict
 import unicodedata
 from datetime import date, datetime, timedelta
 from functools import lru_cache
@@ -655,6 +656,48 @@ def votes_text(votes):
     return f"{votes / 1000:.0f}K" if votes >= 10_000 else f"{votes:,}"
 
 
+class LazyRows:
+    """The rows of a long list (all 187,000 films of a big playlist), read from the library a page at a time as
+    they're shown: only each row's id and key stay in memory, and the last few pages."""
+
+    PAGE = 400
+    PAGES_KEPT = 12
+
+    def __init__(self, ids, keys, fetch):
+        self.ids, self.keys, self.fetch = ids, keys, fetch  # fetch(ids) -> {id: row}
+        self._pages = OrderedDict()
+
+    def __len__(self):
+        return len(self.ids)
+
+    def __bool__(self):
+        return bool(self.ids)
+
+    def __getitem__(self, i):
+        if isinstance(i, slice):
+            return [self[j] for j in range(*i.indices(len(self)))]
+        if i < 0:
+            i += len(self.ids)
+        page = i // self.PAGE
+        rows = self._pages.get(page)
+        if rows is None:
+            chunk = self.ids[page * self.PAGE:(page + 1) * self.PAGE]
+            found = self.fetch(chunk)
+            rows = self._pages[page] = [found.get(x) for x in chunk]
+            while len(self._pages) > self.PAGES_KEPT:
+                self._pages.popitem(last=False)
+        else:
+            self._pages.move_to_end(page)
+        return rows[i - page * self.PAGE]
+
+    def __iter__(self):
+        return (self[i] for i in range(len(self.ids)))
+
+    def forget(self):
+        """Read the rows again when next shown (resume points, ratings changed)."""
+        self._pages.clear()
+
+
 class RowModel(QAbstractListModel):
     """A flat list of sqlite rows. `key` names the column that identifies a row."""
 
@@ -680,7 +723,9 @@ class RowModel(QAbstractListModel):
 
     def set_rows(self, rows):
         key = self.key
-        if [r[key] for r in rows] == [r[key] for r in self.rows]:
+        old_keys = self.rows.keys if isinstance(self.rows, LazyRows) else [r[key] for r in self.rows]
+        new_keys = rows.keys if isinstance(rows, LazyRows) else [r[key] for r in rows]
+        if new_keys == old_keys:
             # Same list (e.g. the minute tick): update in place, keep scroll/selection.
             self.rows = rows
             if rows:
@@ -689,6 +734,15 @@ class RowModel(QAbstractListModel):
         self.beginResetModel()
         self.rows = rows
         self.endResetModel()
+
+    def index_of_key(self, value):
+        """The row whose key column is value, or -1: without reading every row of a long list."""
+        if isinstance(self.rows, LazyRows):
+            try:
+                return self.rows.keys.index(value)
+            except ValueError:
+                return -1
+        return self.row_of(lambda r: r[self.key] == value)
 
     def row_of(self, predicate):
         return next((i for i, r in enumerate(self.rows) if predicate(r)), -1)

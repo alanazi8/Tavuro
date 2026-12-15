@@ -24,7 +24,7 @@ from PySide6.QtWidgets import (
 
 from . import APP_NAME, APP_VERSION, backup, banner, db, diagnostics, externals, fonts, icons, sources, system, vault
 from .banner import AUDIO, EXIT, MUTE, NEXT, PAUSE, SUBS, VOLUME, Banner, badges_for, duration_text
-from .common import (ROW_ROLE, THEME, RowModel, SectionLabel, css_family, date_text, draw_tags, name_and_tags, tags_width, day_bounds, day_name, day_offset, field, hhmm, local_dt,
+from .common import (ROW_ROLE, THEME, LazyRows, RowModel, SectionLabel, css_family, date_text, draw_tags, name_and_tags, tags_width, day_bounds, day_name, day_offset, field, hhmm, local_dt,
                      minutes_left, paint_logo, paint_playing, paint_progress, row_look, when_text)
 from .guide import GuideView
 from .help import HelpDialog
@@ -56,6 +56,7 @@ SEEK_RUN_MS = 2000     # how long "[+1:20]" (moved so far) stays after the last 
 TABS =[(LIVE, "Live TV"), (db.MOVIE, "Movies"), (db.SERIES, "Series")]
 SEARCH_HINT = "Search channels, guide, movies, series"
 RECORD_RED = QColor("#ef4444")
+LAZY_LIST_FROM = 2000  # movie and series lists longer than this are read a page at a time (common.LazyRows)
 GAP = "  "  # between a button's icon and its text: Qt's own gap is very tight
 ITEM_SORTS = {LIVE: db.CHANNEL_SORTS, db.MOVIE: db.VOD_SORTS, db.SERIES: db.VOD_SORTS}
 ITEM_NOUNS = {LIVE: "channels", db.MOVIE: "movies", db.SERIES: "series"}
@@ -1813,7 +1814,7 @@ class MainWindow(QMainWindow):
         THEME.apply(self.prefs["theme"], self.prefs["accent"], self.prefs["text_size"],
                     self.prefs["poster"], self.prefs["density"])
         self.logos = LogoCache(self)
-        self.posters = LogoCache(self, THEME.poster, "poster-cache", max_pixmaps=500)
+        self.posters = LogoCache(self, THEME.poster, "poster-cache", max_pixmaps=200)  # ~27 MB; the disk keeps all
         self.source_id = None
         self.tab = LIVE
         self.groups = {LIVE: db.ALL, db.MOVIE: db.ALL, db.SERIES: db.ALL}
@@ -4406,14 +4407,25 @@ class MainWindow(QMainWindow):
         if self.source_id is None:
             rows = []
         else:
-            rows = self.lib.vod_items(self.source_id, tab, self._group_filter(tab), None, self.sorts[tab]["items"])
+            group, sort = self._group_filter(tab), self.sorts[tab]["items"]
+            keys = [] if group == db.CONTINUE else self.lib.vod_items(self.source_id, tab, group, None, sort,
+                                                                       keys_only=True)
+            ids = [k[0] for k in keys]
+            if group == db.CONTINUE:  # short, and its rows carry what's next ("Next: S1 E69")
+                rows = self.lib.vod_items(self.source_id, tab, group, None, sort)
+            elif len(ids) > LAZY_LIST_FROM:  # a long list is read a page at a time, as it's shown
+                sid = self.source_id
+                rows = LazyRows(ids, [k[1] for k in keys], lambda chunk: self.lib.vod_rows(sid, chunk))
+            else:
+                found = self.lib.vod_rows(self.source_id, ids)
+                rows = [found[i] for i in ids if i in found]
             self.vod_model.favorites = self.lib.vod_favorites(self.source_id, tab)
         self.vod_model.playing_id = self.playing.get("xid") if self._playing_kind() == db.MOVIE else None
         self.grid.set_hint(*VOD_HINTS.get(self.groups[tab], (
             TAB_ICONS[tab], "Nothing here yet", "This category is empty, or the playlist is still loading.")))
         self.vod_model.set_rows(rows)
         if rows:
-            i = max(0, self.vod_model.row_of(lambda r: r["xid"] == keep) if keep else -1)
+            i = max(0, self.vod_model.index_of_key(keep) if keep else -1)
             same = self.grid.currentIndex().row() == i
             self.grid.setCurrentIndex(self.vod_model.index(i))
             self.grid.scrollTo(self.vod_model.index(i), QAbstractItemView.PositionAtCenter)

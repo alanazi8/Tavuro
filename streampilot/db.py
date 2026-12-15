@@ -271,6 +271,11 @@ CHANNEL_SORTS = {
 # 40 votes doesn't outrank an 8.6 from a million.
 IMDB_MIN_VOTES, IMDB_MEAN = 3000, 6.5
 IMDB_SCORE = f"(i.votes * i.rating + {IMDB_MIN_VOTES} * {IMDB_MEAN}) / (i.votes + {IMDB_MIN_VOTES})"
+# What a movie or series list shows (vod_items, vod_rows): no plot or details, which only the picked one needs.
+VOD_LIST_COLUMNS = ("v.id, v.kind, v.xid, v.num, v.name, v.cat, v.poster, v.year, v.rating, v.url, v.added,"
+                    " r.position, r.duration, i.rating AS imdb_rating, i.votes AS imdb_votes")
+VOD_LIST_FROM = (" FROM vod v LEFT JOIN resume r ON r.source_id=v.source_id AND r.key=v.kind || ':' || v.xid"
+                 " LEFT JOIN imdb i ON i.source_id=v.source_id AND i.kind=v.kind AND i.xid=v.xid")
 VOD_SORTS = {
     "default": ("Provider order", "v.num"),
     "name": ("Name A–Z", "v.num"),
@@ -970,17 +975,16 @@ class Library:
             (source_id, kind),
         ).fetchall()
 
-    def vod_items(self, source_id, kind, group=ALL, search=None, sort="default"):
-        """Movies (with resume progress) or series for one category, favorites or a search."""
+    def vod_items(self, source_id, kind, group=ALL, search=None, sort="default", keys_only=False):
+        """Movies (with resume progress) or series for one category, favorites or a search.
+        keys_only: just (id, xid) of each, in the same order, for a long list read a page at a time (vod_rows)."""
         if group == CONTINUE and not search:
-            return self.continue_watching(source_id, kind)
-        sql = [
-            "SELECT v.id, v.kind, v.xid, v.num, v.name, v.cat, v.poster, v.year, v.rating, v.url, v.added,"
-            " r.position, r.duration, i.rating AS imdb_rating, i.votes AS imdb_votes"
-            " FROM vod v LEFT JOIN resume r ON r.source_id=v.source_id AND r.key=v.kind || ':' || v.xid"
-            " LEFT JOIN imdb i ON i.source_id=v.source_id AND i.kind=v.kind AND i.xid=v.xid"
-            " WHERE v.source_id=:sid AND v.kind=:tab"
-        ]
+            rows = self.continue_watching(source_id, kind)
+            return [(r["id"], r["xid"]) for r in rows] if keys_only else rows
+        columns = VOD_LIST_COLUMNS
+        if keys_only:
+            columns = "v.id, v.xid" + (", v.name" if sort in NAME_SORTS else "")
+        sql = [f"SELECT {columns}{VOD_LIST_FROM} WHERE v.source_id=:sid AND v.kind=:tab"]
         args = {"sid": source_id, "tab": kind}
         if search:
             sql.append(" AND v.skey LIKE :q" + self._visible("v.cat"))
@@ -996,7 +1000,19 @@ class Library:
             sql.append(" AND v.cat=:grp")
             args["grp"] = group
         sql.append(" ORDER BY " + VOD_SORTS.get(sort, VOD_SORTS["default"])[1])
-        return sort_by_name(self.conn.execute("".join(sql), args).fetchall(), sort)
+        rows = sort_by_name(self.conn.execute("".join(sql), args).fetchall(), sort)
+        return [(r[0], r[1]) for r in rows] if keys_only else rows
+
+    def vod_rows(self, source_id, ids):
+        """{id: row} for these movies or series, with the columns vod_items gives."""
+        found = {}
+        ids = list(ids)
+        for start in range(0, len(ids), 900):  # SQLite's limit on ? in one statement, with room to spare
+            chunk = ids[start:start + 900]
+            for row in self.conn.execute(f"SELECT {VOD_LIST_COLUMNS}{VOD_LIST_FROM} WHERE v.source_id=? AND v.id IN"
+                                         f" ({','.join('?' * len(chunk))})", (source_id, *chunk)):
+                found[row["id"]] = row
+        return found
 
     def vod_item(self, source_id, kind, xid):
         return self.conn.execute(
