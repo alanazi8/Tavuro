@@ -13,7 +13,7 @@ from PySide6.QtCore import (
 )
 from PySide6.QtGui import (
     QColor, QCursor, QFont, QFontMetrics, QGuiApplication, QIcon, QImage, QKeySequence, QPainter, QPainterPath, QPen, QPixmap, QShortcut,
-    QStandardItem, QStandardItemModel,
+    QStandardItem, QStandardItemModel, QTextLayout,
 )
 from PySide6.QtWidgets import (
     QAbstractItemView, QButtonGroup, QComboBox, QCompleter, QDialog, QDialogButtonBox, QFileDialog, QFormLayout,
@@ -455,14 +455,15 @@ def history_icon():
 
 
 class EdgeHandle(QSplitterHandle):
-    """A splitter handle with a small tab in the middle of the edge of the category list: click it to hide or
-    show the list (it can also be dragged shut, and then the tab is the way back)."""
+    """A splitter handle: a hairline with a round knob on it, the way a before / after slider looks.
+    ‹ › on the knob: drag to resize. Right of the category list the knob holds one chevron instead: click it to
+    hide or show the list (the list can also be dragged shut, and then the lit knob is the way back)."""
 
     def __init__(self, orientation, parent):
         super().__init__(orientation, parent)
         self.setMouseTracking(True)
         self._press = None
-        self._hover = False   # over the show / hide tab
+        self._hover = False   # over the knob
         self._over = False    # anywhere over the handle
         self._dragging = False
         self.setCursor(Qt.SplitHCursor)
@@ -472,8 +473,13 @@ class EdgeHandle(QSplitterHandle):
         i = s.indexOf(self)
         return i > 0 and s.widget(i - 1) is s.edge_widget
 
+    def knob_rect(self):
+        d = min(self.width() - 2, THEME.px(26))
+        return QRectF((self.width() - d) / 2, (self.height() - d) / 2, d, d)
+
     def tab_rect(self):
-        h = THEME.px(128)
+        """Where a click toggles the category list: the knob and a little around it."""
+        h = THEME.px(48)
         return QRect(0, (self.height() - h) // 2, self.width(), h)
 
     def _on_tab(self, pos):
@@ -510,38 +516,35 @@ class EdgeHandle(QSplitterHandle):
         super().leaveEvent(event)
 
     def paintEvent(self, event):
+        t = THEME
         p = QPainter(self)
-        p.fillRect(self.rect(), THEME.bg)
+        p.fillRect(self.rect(), t.bg)
         p.setRenderHint(QPainter.Antialiasing)
+        tab = self.has_tab()
+        collapsed = tab and self.splitter().edge_collapsed()
         active = self._over or self._dragging
-        # A divider down the middle, so it's clear the panels can be resized; it lights up under the mouse.
-        line = QColor(THEME.accent if active else THEME.border)
+        lit = (self._hover if tab else active) or collapsed or self._dragging
+        # The line: a hairline at rest, brighter while the handle is under the mouse.
         cx = self.width() / 2
-        p.setPen(QPen(line, 2 if active else 1))
+        p.setPen(QPen(t.dim if active else t.border, 2 if active else 1))
         p.drawLine(QPointF(cx, 0), QPointF(cx, self.height()))
-        if not self.has_tab():
-            # A grip in the middle: a pill with three dots.
-            h, w = THEME.px(84), max(8.0, self.width() - THEME.px(8))
-            grip = QRectF(cx - w / 2, (self.height() - h) / 2, w, h)
-            p.setPen(Qt.NoPen)
-            p.setBrush(THEME.accent if active else THEME.hover2)
-            p.drawRoundedRect(grip, w / 2, w / 2)
-            p.setBrush(QColor(THEME.on_accent) if active else THEME.dim)
-            r = max(1.5, w * 0.14)
-            for dy in (-h * 0.22, 0, h * 0.22):
-                p.drawEllipse(QPointF(cx, grip.center().y() + dy), r, r)
-            return
-        r = QRectF(self.tab_rect()).adjusted(2, 0, -2, 0)
-        collapsed = self.splitter().edge_collapsed()
-        p.setPen(Qt.NoPen)
-        p.setBrush(THEME.accent if self._hover or collapsed else THEME.hover2)
-        p.drawRoundedRect(r, r.width() / 2, r.width() / 2)
-        # A chevron pointing the way the list will go: › to bring it back, ‹ to tuck it away.
-        p.setPen(QPen(QColor(THEME.on_accent) if self._hover or collapsed else THEME.dim, THEME.px(2.6), Qt.SolidLine,
-                      Qt.RoundCap, Qt.RoundJoin))
-        cx, cy, d = r.center().x(), r.center().y(), r.width() * 0.16
-        sx = d if collapsed else -d
-        p.drawPolyline([QPointF(cx - sx, cy - 2 * d), QPointF(cx + sx, cy), QPointF(cx - sx, cy + 2 * d)])
+        knob = self.knob_rect()
+        p.setPen(Qt.NoPen if lit else QPen(t.border, 1))
+        p.setBrush(t.spot if lit else t.raise_)
+        p.drawEllipse(knob)
+        ink = QColor(t.spot_ink if lit else t.dim)
+        p.setPen(QPen(ink, max(1.6, knob.width() * 0.085), Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        p.setBrush(Qt.NoBrush)
+        c, u = knob.center(), knob.width() / 24  # drawn on a 24-unit grid, like an icon
+        if tab:
+            # One chevron, pointing where the list will go: › brings it back, ‹ tucks it away.
+            sx = 2.5 * u if collapsed else -2.5 * u
+            p.drawPolyline([QPointF(c.x() - sx, c.y() - 5 * u), QPointF(c.x() + sx, c.y()),
+                            QPointF(c.x() - sx, c.y() + 5 * u)])
+        else:
+            for side in (-1, 1):  # ‹ ›
+                tip, back = c.x() + side * 7.5 * u, c.x() + side * 3 * u
+                p.drawPolyline([QPointF(back, c.y() - 4.5 * u), QPointF(tip, c.y()), QPointF(back, c.y() + 4.5 * u)])
 
 
 class EdgeSplitter(QSplitter):
@@ -557,7 +560,7 @@ class EdgeSplitter(QSplitter):
         return EdgeHandle(self.orientation(), self)
 
     def edge_handle_width(self):
-        return THEME.px(22)
+        return THEME.px(28)
 
     def restoreState(self, state):
         # A saved state carries the handle width it was saved with (a thin one, from older versions): keep ours.
@@ -882,7 +885,7 @@ class DayBar(QWidget):
         for button, name in ((self.earlier, "chevron_left"), (self.later, "chevron_right")):
             button.setIcon(icons.icon(name, selected_color=None))
             button.setIconSize(icons.icon_size(16))
-            button.setFixedSize(THEME.px(34), THEME.px(34))
+            button.setFixedSize(THEME.px(36), THEME.px(36))  # as tall as Watch and Record: the bar never grows
         self.watch.setIcon(icons.icon("catchup", selected_color=None))
         self.record.setIcon(icons.icon("record", RECORD_RED, selected_color=None))
         for button in (self.watch, self.record):
@@ -990,15 +993,101 @@ class WhenBar(QWidget):
             p.drawText(self.rect(), Qt.AlignLeft | Qt.AlignVCenter, text)
 
 
+MARK_ROLE = Qt.UserRole + 1  # a schedule row's mark: "catchup" (in the archive), "bell" (a reminder) or ""
+
+
 class ScheduleDelegate(QStyledItemDelegate):
-    """A programme in the day's schedule:   18:30   NOW   Tennis Masters Final          ⟲"""
+    """A programme in the day's schedule:   18:30   NOW   Tennis Masters Final
+    The mark column after the time says what a programme offers: ⟲ in the archive, 🔔 a reminder is set. The row
+    picked (the open one) grows downwards to show its times, its description and what a double-click does; it
+    grows down, never up, so the row stays under the mouse for the second click."""
+
+    DESC_LINES = 4
 
     def __init__(self, view):
         super().__init__(view)
         self.view = view
+        self.open_start = None  # the start of the open programme
+        self.closing = set()     # rows open before it, which close once a double-click can no longer land
+
+    def set_open(self, start):
+        if start == self.open_start:
+            return
+        if self.open_start is not None:
+            self.closing.add(self.open_start)
+        self.closing.discard(start)
+        self.open_start = start
+        self.view.doItemsLayout()
+
+    def close_rest(self):
+        if self.closing:
+            self.closing.clear()
+            self.view.doItemsLayout()
+
+    def reset(self):
+        self.open_start = None
+        self.closing.clear()
+
+    def _layout(self):
+        t = THEME
+        lfm = QFontMetrics(t.label_font(7))
+        chip_w = lfm.horizontalAdvance("NOW") + t.px(12)
+        x = t.px(16)
+        time_w = t.px(62)
+        mark_x = x + time_w + t.px(6)
+        title_x = mark_x + max(chip_w, t.px(16)) + t.px(12)
+        return x, time_w, mark_x, title_x, chip_w
+
+    @staticmethod
+    def hint(prog, mark, now=None):
+        """What a double-click on this programme does."""
+        now = time.time() if now is None else now
+        if prog["stop"] <= now:
+            return "Double-click to watch from the start" if mark == "catchup" else "Not in the provider's archive"
+        if prog["start"] > now:
+            return "Reminder set  ·  double-click to cancel it" if mark == "bell" else "Double-click for a reminder"
+        return "Double-click to watch"
+
+    def _is_open(self, prog):
+        return (prog["start"] == self.open_start or prog["start"] in self.closing) and not (
+            prog["start"] <= time.time() < prog["stop"])  # what's on now is described above the schedule
+
+    @staticmethod
+    def wrap(text, font, width, max_lines):
+        """text broken into at most max_lines lines of width, the last one cut short with … when it runs on."""
+        layout = QTextLayout(text, font)
+        layout.beginLayout()
+        lines = []
+        while True:
+            line = layout.createLine()
+            if not line.isValid():
+                break
+            line.setLineWidth(width)
+            lines.append(text[line.textStart():line.textStart() + line.textLength()])
+        layout.endLayout()
+        if len(lines) > max_lines:
+            rest = " ".join(lines[max_lines - 1:]).strip()
+            lines = lines[:max_lines - 1] + [QFontMetrics(font).elidedText(rest + " …", Qt.ElideRight, width)]
+        return [l.strip() for l in lines]
+
+    def _extra(self, prog, width):
+        """The open row's lines under the title: (meta, description lines, their height, the extra height)."""
+        t = THEME
+        meta = f"{hhmm(prog['start'])} – {hhmm(prog['stop'])}   ·   {minutes_left(prog['stop'], prog['start'])}"
+        desc = " ".join((prog["descr"] or "").split())
+        lines = self.wrap(desc, t.font(9.5), max(40, width), self.DESC_LINES) if desc else []
+        desc_h = len(lines) * QFontMetrics(t.font(9.5)).lineSpacing() + (t.px(6) if lines else 0)
+        meta_h = QFontMetrics(t.font(9, QFont.Normal, "num")).height() + t.px(4)
+        hint_h = QFontMetrics(t.font(9, QFont.DemiBold)).height() + t.px(4)
+        return meta, lines, desc_h, meta_h + desc_h + hint_h + t.px(12)
 
     def sizeHint(self, option, index):
-        return QSize(0, THEME.px(40))
+        prog = index.data(Qt.UserRole)
+        height = THEME.px(40)
+        if prog and self._is_open(prog):
+            width = self.view.viewport().width() - self._layout()[3] - THEME.px(20)
+            height += self._extra(prog, width)[3]
+        return QSize(0, height)
 
     def paint(self, p, option, index):
         prog = index.data(Qt.UserRole)
@@ -1012,36 +1101,62 @@ class ScheduleDelegate(QStyledItemDelegate):
         now = time.time()
         airing = prog["start"] <= now < prog["stop"]
         past = prog["stop"] <= now
-        x = r.left() + t.px(16)
-        time_font = t.font(10, QFont.DemiBold if airing else QFont.Normal, "num")
-        p.setFont(time_font)
-        p.setPen(t.accent_text if airing else t.faint if past else dim)
-        tw = t.px(62)
-        p.drawText(QRect(x, r.top(), tw, r.height()), Qt.AlignLeft | Qt.AlignVCenter, hhmm(prog["start"]))
-        x += tw + t.px(6)
+        mark = index.data(MARK_ROLE) or ""
+        selected = bool(option.state & QStyle.State_Selected)
+        x, time_w, mark_x, title_x, chip_w = self._layout()
+        x += r.left()
+        line = QRect(r.left(), r.top(), r.width(), t.px(40) - 2)
+        p.setFont(t.font(10, QFont.DemiBold if airing else QFont.Normal, "num"))
+        p.setPen(t.accent_text if airing else t.faint if past and mark != "catchup" and not selected else dim)
+        p.drawText(QRect(x, line.top(), time_w, line.height()), Qt.AlignLeft | Qt.AlignVCenter, hhmm(prog["start"]))
+        cy = line.center().y()
         if airing:
             label = t.label_font(7)
             lfm = QFontMetrics(label)
-            chip = QRectF(x, r.center().y() - (lfm.height() + t.px(2)) / 2, lfm.horizontalAdvance("NOW") + t.px(12),
-                          lfm.height() + t.px(2))
+            chip = QRectF(r.left() + mark_x, cy - (lfm.height() + t.px(2)) / 2, chip_w, lfm.height() + t.px(2))
             p.setPen(Qt.NoPen)
             p.setBrush(t.accent)
             p.drawRoundedRect(chip, t.px(4), t.px(4))
             p.setPen(t.on_accent)
             p.setFont(label)
             p.drawText(chip, Qt.AlignCenter, "NOW")
-            x = int(chip.right()) + t.px(10)
-        icon = index.data(Qt.DecorationRole)
-        icon_size = t.px(16)
+        elif mark:
+            size = t.px(16)
+            color = t.accent if mark == "bell" else ink if selected else t.text
+            p.drawPixmap(r.left() + mark_x, cy - size // 2, icons.pixmap(mark, size, color))
+        tx = r.left() + title_x
         right = r.right() - t.px(12)
-        if isinstance(icon, QIcon) and not icon.isNull():
-            icon.paint(p, QRect(right - icon_size, r.center().y() - icon_size // 2, icon_size, icon_size))
-            right -= icon_size + t.px(10)
-        font = t.font(10, QFont.DemiBold if airing else QFont.Normal)
+        font = t.font(10, QFont.DemiBold if airing or self._is_open(prog) else QFont.Normal)
         p.setFont(font)
-        p.setPen(t.faint if past and not option.state & QStyle.State_Selected else ink)
-        p.drawText(QRect(x, r.top(), right - x, r.height()), Qt.AlignLeft | Qt.AlignVCenter,
-                   QFontMetrics(font).elidedText(prog["title"] or "No title", Qt.ElideRight, right - x))
+        # A programme that has gone stays readable while the archive holds it, and fades when it doesn't.
+        p.setPen(ink if selected or not past else dim if mark == "catchup" else t.faint)
+        p.drawText(QRect(tx, line.top(), right - tx, line.height()), Qt.AlignLeft | Qt.AlignVCenter,
+                   QFontMetrics(font).elidedText(prog["title"] or "No title", Qt.ElideRight, right - tx))
+        if self._is_open(prog):
+            width = right - tx - t.px(8)
+            meta, lines, desc_h, _ = self._extra(prog, width)
+            y = line.bottom() - t.px(6)
+            meta_font = t.font(9, QFont.Normal, "num")
+            p.setFont(meta_font)
+            p.setPen(dim)
+            mh = QFontMetrics(meta_font).height()
+            p.drawText(QRect(tx, y, width, mh), Qt.AlignLeft | Qt.AlignVCenter, meta)
+            y += mh + t.px(4)
+            if lines:
+                desc_font = t.font(9.5)
+                step = QFontMetrics(desc_font).lineSpacing()
+                p.setFont(desc_font)
+                p.setPen(dim)
+                y += t.px(2)
+                for text in lines:
+                    p.drawText(QRect(tx, y, width, step), Qt.AlignLeft | Qt.AlignVCenter, text)
+                    y += step
+                y += t.px(4)
+            hint_font = t.font(9, QFont.DemiBold)
+            p.setFont(hint_font)
+            p.setPen(t.accent_text if mark == "catchup" or prog["start"] > now else dim)
+            p.drawText(QRect(tx, y, width, QFontMetrics(hint_font).height()), Qt.AlignLeft | Qt.AlignVCenter,
+                       self.hint(prog, mark, now))
         p.restore()
 
 
@@ -1921,7 +2036,7 @@ class MainWindow(QMainWindow):
 
         right = self.player_panel = QWidget()
         self.right_layout = QVBoxLayout(right)
-        self.right_layout.setContentsMargins(THEME.px(12), THEME.px(14), THEME.px(18), THEME.px(12))
+        self.right_layout.setContentsMargins(*self._player_margins())
         self.right_layout.setSpacing(THEME.px(10))
         self.video = VideoView()
         self.video.keyPressed.connect(self._on_video_key)
@@ -1975,7 +2090,11 @@ class MainWindow(QMainWindow):
         names.addStretch()
         head.addLayout(names, 1)
         info.addLayout(head)
-        info.addSpacing(THEME.px(12))
+        # What's on now: it folds away when there is nothing to say, so the schedule moves up under the name.
+        self.now_box = QWidget()
+        now_layout = QVBoxLayout(self.now_box)
+        now_layout.setContentsMargins(0, THEME.px(14), 0, 0)
+        now_layout.setSpacing(THEME.px(4))
         self.info_kicker = SectionLabel("On now", color_key="accent_text")
         self.info_now = QLabel(objectName="NowHeadline", wordWrap=True, textFormat=Qt.PlainText)
         self.info_when = WhenBar()
@@ -1987,18 +2106,22 @@ class MainWindow(QMainWindow):
         self.day_bar.watchRequested.connect(self._watch_picked)
         self.day_bar.recordRequested.connect(self._record_picked)
         self.schedule = QListWidget(objectName="Content")
-        self.schedule.setItemDelegate(ScheduleDelegate(self.schedule))
+        self.schedule_delegate = ScheduleDelegate(self.schedule)
+        self.schedule.setItemDelegate(self.schedule_delegate)
+        self.schedule.setResizeMode(QListView.Adjust)  # the open row's description wraps to the width
         self.schedule.setMouseTracking(True)
         self.schedule.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
         self.schedule.setFocusPolicy(Qt.NoFocus)
         self.schedule.itemClicked.connect(lambda item: self._show_programme(item.data(Qt.UserRole)))
-        self.schedule.itemDoubleClicked.connect(self._watch_item)
+        self.schedule.itemDoubleClicked.connect(self._activate_schedule_item)
         self.schedule.setContextMenuPolicy(Qt.CustomContextMenu)
         self.schedule.setIconSize(icons.icon_size(15))
         self.schedule.customContextMenuRequested.connect(self._schedule_menu)
+        self._close_rows_timer = QTimer(self, singleShot=True, timeout=self._close_other_rows)
         for w in (self.info_kicker, self.info_now, self.info_when, self.info_desc):
-            info.addWidget(w)
-        info.addSpacing(THEME.px(10))
+            now_layout.addWidget(w)
+        info.addWidget(self.now_box)
+        info.addSpacing(THEME.px(14))
         info.addWidget(self.day_bar)
         info.addWidget(self.schedule, 1)
         self.lower.addWidget(self.info_panel)
@@ -2326,6 +2449,10 @@ class MainWindow(QMainWindow):
             self.model.refresh_all()  # just advance the progress bars
         if self.day_bar.day == 0 and not self.picked:
             self._show_info(self._current_row())
+        elif self.info_row is not None:
+            # A programme is open in the schedule, or another day shows: only what's on now moves on.
+            self._show_now(self.info_row, not self.day_bar.isHidden())
+            self.schedule.viewport().update()
 
     # Sorting
     def _update_sort_button(self):
@@ -3384,22 +3511,39 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(f"Couldn't read {name}: it isn't a subtitle file mpv understands", 8000)
 
     def _show_programme(self, p):
-        """A programme picked from the schedule or a search: its time and description under the channel name."""
+        """A programme picked in the schedule, the guide or a search opens in the schedule under the player (its
+        times, its description, what a double-click does), and Watch and Record act on it. The block above keeps
+        what's on now, so nothing moves under the mouse between the two clicks of a double-click."""
         self.picked = True
-        now = time.time()
-        airing = p["start"] <= now < p["stop"]
-        self.info_kicker.setText("On now" if airing else "Earlier" if p["stop"] <= now else "Coming up")
-        self.info_kicker.color_key = "accent_text" if airing else "dim"
-        self.info_kicker.show()
-        self.info_kicker.update()
-        self.info_now.setText(p["title"] or "No title")
-        self.info_when.set_times(p["start"], p["stop"], "" if airing else day_name(p["start"]))
-        self.info_desc.setText(p["descr"])
+        item = self._schedule_item(p["start"])
+        if item is not None:
+            self.schedule.setCurrentItem(item)
+            self.schedule_delegate.set_open(p["start"])
+            self.schedule.scrollToItem(item)
+            if self.schedule_delegate.closing:
+                self._close_rows_timer.start(QApplication.doubleClickInterval() + 80)
         watchable = self.info_row is not None and db.catchup_ok(self.info_row, p)
         self.picked_programme = p if watchable else None
         self.day_bar.watch.setVisible(watchable)
         self._recordable = p if self.info_row is not None else None
         self._update_record_picked()
+
+    def _close_other_rows(self):
+        """The row open before the picked one closes, the list scrolled so the picked row stays where it is."""
+        item = self.schedule.currentItem()
+        top = self.schedule.visualItemRect(item).top() if item is not None else None
+        self.schedule_delegate.close_rest()
+        if item is not None:
+            bar = self.schedule.verticalScrollBar()
+            bar.setValue(bar.value() + self.schedule.visualItemRect(item).top() - top)
+
+    def _schedule_item(self, start):
+        for i in range(self.schedule.count()):
+            item = self.schedule.item(i)
+            p = item.data(Qt.UserRole)
+            if p and p["start"] == start:
+                return item
+        return None
 
     def _update_record_picked(self):
         """The info panel's Record button for the picked programme: Record, Cancel / Stop, or Download."""
@@ -3443,12 +3587,16 @@ class MainWindow(QMainWindow):
         if self.picked_programme is not None:
             self._play_catchup(self.info_row, self.picked_programme)
 
-    def _watch_item(self, item):
-        self._show_programme(item.data(Qt.UserRole))
-        self._watch_picked()
+    def _activate_schedule_item(self, item):
+        """A double-click in the schedule does what Enter does in the TV guide."""
+        p = item.data(Qt.UserRole) if item is not None else None
+        if p is not None and self.info_row is not None:
+            self._activate_programme(self.info_row, p)
 
     def _show_info(self, row):
         self.schedule.clear()
+        self.schedule_delegate.reset()
+        self._close_rows_timer.stop()
         self.info_row, self.picked, self.picked_programme = row, False, None
         self.day_bar.watch.hide()
         self._recordable = None
@@ -3457,7 +3605,7 @@ class MainWindow(QMainWindow):
             for label in (self.info_title, self.info_now, self.info_desc, self.info_meta):
                 label.clear()
             self.info_when.clear()
-            self.info_kicker.hide()
+            self.now_box.hide()
             self.info_logo.set_channel("", "")
             self.day_bar.hide()
             return
@@ -3479,47 +3627,63 @@ class MainWindow(QMainWindow):
         if self.day_bar.day == 0:
             stop = now + 24 * 3600
         items = self.lib.schedule(self.source_id, row["epg_key"], start, stop)
-        # What's on now stays at the top whichever day the list shows.
+        current = self._show_now(row, first is not None)
+        current_item = None
+        for p in items:
+            item = QListWidgetItem(f"{hhmm(p['start'])}    {p['title']}")
+            item.setData(Qt.UserRole, dict(p))
+            if current and p["start"] == current["start"]:
+                current_item = item
+            self.schedule.addItem(item)
+        self._refresh_schedule_marks()
+        if current_item:
+            self.schedule.scrollToItem(current_item, QAbstractItemView.PositionAtTop)
+
+    def _show_now(self, row, has_guide=True):
+        """The block above the schedule: what's on now on this channel, folded away when nothing is."""
+        now = int(time.time())
         current = next((p for p in self.lib.schedule(self.source_id, row["epg_key"], now, now + 1)
-                        if p["start"] <= now < p["stop"]), None)
+                        if p["start"] <= now < p["stop"]), None) if row["epg_key"] else None
         if current:
             self.info_kicker.setText("On now")
             self.info_kicker.color_key = "accent_text"
-            self.info_kicker.show()
             self.info_kicker.update()
             self.info_now.setText(current["title"] or "No title")
             self.info_when.set_times(current["start"], current["stop"])
-            self.info_desc.setText(current["descr"])
+            descr = (current["descr"] or "").strip()
+            self.info_desc.setText(descr)
+            for w in (self.info_kicker, self.info_now, self.info_when):
+                w.show()
+            self.info_desc.setVisible(bool(descr))
+            self.now_box.show()
+        elif not has_guide:
+            for w in (self.info_kicker, self.info_now, self.info_when):
+                w.hide()
+            self.info_desc.setText("No guide information for this channel")
+            self.info_desc.show()
+            self.now_box.show()
         else:
-            self.info_kicker.hide()
-            self.info_now.setText("No guide information" if first is None else "")
-            self.info_when.clear()
-            self.info_desc.clear()
-        current_item = None
-        reminded = self.lib.reminder_keys(self.source_id)
-        blank = icons.icon("catchup", QColor(0, 0, 0, 0), selected_color=None)  # keeps the times lined up
-        for p in items:
-            item = QListWidgetItem(f"{hhmm(p['start'])}    {p['title']}")
+            self.now_box.hide()
+        return current
+
+    def _refresh_schedule_marks(self):
+        """The marks after the times: a reminder, or in the archive (double-click watches from the start)."""
+        row = self.info_row
+        if row is None:
+            return
+        now = time.time()
+        reminded = self.lib.reminder_keys(self.source_id) if self.source_id is not None else set()
+        for i in range(self.schedule.count()):
+            item = self.schedule.item(i)
+            p = item.data(Qt.UserRole)
             if (row["epg_key"], p["start"]) in reminded:
-                item.setIcon(icons.icon("bell", THEME.accent))
-                item.setToolTip("Reminder set")
+                mark, tip = "bell", "Reminder set: double-click to cancel it"
             elif db.catchup_ok(row, p, now):
-                item.setIcon(icons.icon("catchup", THEME.dim))
-                item.setToolTip("In the provider's archive: double-click to watch from the start")
+                mark, tip = "catchup", "In the provider's archive: double-click to watch from the start"
             else:
-                item.setIcon(blank)
-            item.setData(Qt.UserRole, dict(p))
-            if current and p["start"] == current["start"]:
-                font = item.font()
-                font.setBold(True)
-                item.setFont(font)
-                item.setForeground(THEME.accent_text)
-                current_item = item
-            elif p["stop"] <= now:
-                item.setForeground(THEME.dim)
-            self.schedule.addItem(item)
-        if current_item:
-            self.schedule.scrollToItem(current_item, QAbstractItemView.PositionAtTop)
+                mark, tip = "", ""
+            item.setData(MARK_ROLE, mark)
+            item.setToolTip(tip)
 
     def _toggle_favorite(self, row=None):
         row = row or self._current_row()
@@ -3579,8 +3743,11 @@ class MainWindow(QMainWindow):
             self._show_programme(programme)
 
     def _on_guide_activated(self, row, programme):
-        """Enter in the guide: what's on now plays, a past programme plays from the archive, a later one gets a
-        reminder."""
+        self._activate_programme(row, programme)
+
+    def _activate_programme(self, row, programme):
+        """Enter in the guide, or a double-click in the schedule: what's on now plays (fullscreen when it already
+        does), a past programme plays from the archive, a later one gets a reminder."""
         now = time.time()
         if programme is not None and programme["stop"] <= now:
             if db.catchup_ok(row, programme):
@@ -4004,8 +4171,9 @@ class MainWindow(QMainWindow):
             else f"Reminder cancelled: “{prog['title']}”", 8000)
         self.guide_view.reminders = self.lib.reminder_keys(self.source_id)
         self.guide_view.viewport().update()
-        if self.info_row is not None and self.info_row["epg_key"] == prog["epg_key"] and not self.picked:
-            self._show_info(self.info_row)
+        if self.info_row is not None and self.info_row["epg_key"] == prog["epg_key"]:
+            self._refresh_schedule_marks()
+            self.schedule.viewport().update()
 
     def _check_reminders(self):
         due = self.lib.due_reminders()
@@ -4527,7 +4695,7 @@ class MainWindow(QMainWindow):
         self.detail.set_tall(False)
 
     def _player_margins(self):
-        return THEME.px(12), THEME.px(14), THEME.px(18), THEME.px(12)
+        return THEME.px(6), THEME.px(14), THEME.px(18), THEME.px(12)  # the handle's knob is the gap on the left
 
     def _on_handed_back(self):
         """macOS: the Dolby Vision window was closed; the position is saved so the title can be resumed."""

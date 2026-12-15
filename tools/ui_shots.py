@@ -452,6 +452,21 @@ def main():
         win.channels_view.setCurrentIndex(win.model.index(pick, 0))
         win.channels_view.setFocus()
         shoot(win, out, name("live"))
+    if want("live-picked"):
+        # A click on an earlier programme in the schedule: it opens in place, the block above stays put.
+        from PySide6.QtTest import QTest
+        if not win.playing:
+            win.play_row(rows[pick], list(rows), pick)
+            win.player_stack.setCurrentWidget(win.video)
+            win.transport.show()
+        now = time.time()
+        item = next(win.schedule.item(i) for i in range(win.schedule.count())
+                    if win.schedule.item(i).data(Qt.UserRole)["stop"] < now - 3600)
+        win.schedule.scrollToItem(item)
+        settle(100)
+        QTest.mouseClick(win.schedule.viewport(), Qt.LeftButton, pos=win.schedule.visualItemRect(item).center())
+        settle(200)
+        shoot(win, out, name("live-picked"))
     if want("fullscreen"):
         from streampilot import banner
         frame = frame_image(w, h)
@@ -459,7 +474,11 @@ def main():
                 "live": False, "logo": "http://posters.example/m2.png", "name": "North of Nowhere",
                 "title": "North of Nowhere", "subtitle": "2025", "position": 2410.0, "duration": 6300.0,
                 "paused": False, "ends_at": time.time() + 3890, "has_next": None, "volume": 100, "muted": False,
-                "seek_run": None, "audio": "English", "subs": "Off"})):
+                "seek_run": None, "audio": "English", "subs": "Off"}), ("fullscreen-seek", {
+                "live": False, "logo": "http://posters.example/m2.png", "name": "North of Nowhere",
+                "title": "North of Nowhere", "subtitle": "2025", "position": 2440.0, "duration": 6300.0,
+                "paused": False, "ends_at": time.time() + 3860, "has_next": None, "volume": 100, "muted": False,
+                "seek_run": 30.0, "audio": "English", "subs": "Off"})):
             if data is None:
                 continue
             logo = win.posters.get(data["logo"]) if not data["live"] else win.logos.get(data["logo"])
@@ -474,10 +493,16 @@ def main():
             path = out / f"{name(label)}.png"
             shot.save(str(path))
             print("saved", path)
-    if want("guide"):
+    if want("guide") or want("guide-later"):
         win.set_live_view(ui.GUIDE)
         settle(300)
         shoot(win, out, name("guide"))
+        if want("guide-later") or not only:
+            # Off to tomorrow morning: the day turns amber and "Back to now" appears on the ruler.
+            win.guide_view.scroll_to_time(ui.day_bounds(1)[0] + 9 * 3600)
+            settle(200)
+            shoot(win, out, name("guide-later"))
+            win.guide_view.go_now()
         win.set_live_view("list")
     if want("movies"):
         win.set_tab(db.MOVIE)
@@ -504,6 +529,13 @@ def main():
     if want("settings"):
         QTimer.singleShot(400, lambda: (shoot(app.activeModalWidget() or win, out, name("settings")),
                                         (app.activeModalWidget() or win).close()))
+        win.open_settings()
+    if want("settings-video"):
+        def video_page():
+            dialog = app.activeModalWidget() or win
+            dialog.tabs.show_page("Video")
+            QTimer.singleShot(200, lambda: (shoot(dialog, out, name("settings-video")), dialog.close()))
+        QTimer.singleShot(400, video_page)
         win.open_settings()
     if want("playlists"):
         QTimer.singleShot(400, lambda: (shoot(app.activeModalWidget() or win, out, name("playlists")),

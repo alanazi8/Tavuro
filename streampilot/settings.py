@@ -1,12 +1,12 @@
 """Preferences: stored under "prefs/" in the app settings and applied live from the Settings dialog."""
 import os
 
-from PySide6.QtCore import QStandardPaths, Signal
-from PySide6.QtGui import QColor, QIcon, QPixmap
-from PySide6.QtCore import QSize
+from PySide6.QtCore import QRect, QSize, QStandardPaths, Qt, Signal
+from PySide6.QtGui import QColor, QIcon, QPalette, QPixmap
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QPushButton,
-    QScrollArea, QStackedWidget, QVBoxLayout, QWidget,
+    QScrollArea, QSizePolicy, QStackedWidget, QStyle, QStyleOptionButton, QStyleOptionFocusRect, QStylePainter,
+    QVBoxLayout, QWidget,
 )
 
 from . import externals, icons
@@ -128,6 +128,64 @@ class SideTabs(QWidget):
                 self.nav.setCurrentRow(i)
 
 
+class WrapCheckBox(QCheckBox):
+    """A checkbox whose text wraps to the width it gets, like the notes around it. Qt's own never wraps, so one
+    long line pushed the whole page sideways."""
+
+    def __init__(self, text="", parent=None):
+        super().__init__(text, parent)
+        policy = QSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
+        policy.setHeightForWidth(True)
+        self.setSizePolicy(policy)
+
+    def _metrics(self):
+        opt = QStyleOptionButton()
+        self.initStyleOption(opt)
+        style = self.style()
+        return (style.pixelMetric(QStyle.PM_IndicatorWidth, opt, self),
+                style.pixelMetric(QStyle.PM_IndicatorHeight, opt, self),
+                style.pixelMetric(QStyle.PM_CheckBoxLabelSpacing, opt, self))
+
+    def hasHeightForWidth(self):
+        return True
+
+    def heightForWidth(self, width):
+        iw, ih, spacing = self._metrics()
+        text = self.fontMetrics().boundingRect(QRect(0, 0, max(1, width - iw - spacing), 100000),
+                                               Qt.TextWordWrap, self.text())
+        return max(ih, text.height()) + 2
+
+    def sizeHint(self):
+        iw, _ih, spacing = self._metrics()
+        width = iw + spacing + min(self.fontMetrics().horizontalAdvance(self.text()) + 2, THEME.px(460))
+        return QSize(width, self.heightForWidth(width))
+
+    def minimumSizeHint(self):
+        iw, ih, spacing = self._metrics()
+        return QSize(iw + spacing + THEME.px(140), ih + 2)
+
+    def hitButton(self, pos):
+        return self.rect().contains(pos)  # the text toggles it too, every line of it
+
+    def paintEvent(self, _event):
+        p = QStylePainter(self)
+        opt = QStyleOptionButton()
+        self.initStyleOption(opt)
+        iw, ih, spacing = self._metrics()
+        line = self.fontMetrics().height()
+        box = QStyleOptionButton(opt)
+        box.rect = QRect(0, max(0, (line - ih) // 2) + 1, iw, ih)  # beside the first line
+        p.drawPrimitive(QStyle.PE_IndicatorCheckBox, box)
+        text = QRect(iw + spacing, max(0, (ih - line) // 2) + 1, self.width() - iw - spacing, self.height())
+        p.drawItemText(text, Qt.AlignLeft | Qt.AlignTop | Qt.TextWordWrap, opt.palette, self.isEnabled(), self.text(),
+                       QPalette.WindowText)
+        if opt.state & QStyle.State_HasFocus:
+            focus = QStyleOptionFocusRect()
+            focus.initFrom(self)
+            focus.rect = self.fontMetrics().boundingRect(text, Qt.TextWordWrap, self.text()).adjusted(-3, -1, 3, 1)
+            p.drawPrimitive(QStyle.PE_FrameFocusRect, focus)
+
+
 def page():
     w = QWidget()
     form = QFormLayout(w)
@@ -150,6 +208,8 @@ class PrefsDialog(QDialog):
 
     def combo(self, form, label, key, items):
         box = QComboBox()
+        box.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)  # shrinks with the window
+        box.setMinimumContentsLength(14)
         for item in items:
             text, value = item[0], item[1]
             if len(item) > 2:
@@ -257,16 +317,16 @@ class SettingsDialog(PrefsDialog):
               [(f"{n} seconds" + ("  (default)" if n == DEFAULTS["seek_step"] else ""), n) for n in SEEK_STEPS])
         self.combos["seek_step"].setToolTip("How far one press of the left or right arrow jumps in a movie, episode "
                                             "or catch-up programme. Shift + arrow jumps a minute.")
-        self.clock = QCheckBox("Show date and time in fullscreen")
+        self.clock = WrapCheckBox("Show date and time in fullscreen")
         self.clock.toggled.connect(lambda on: self._set("show_clock", on))
         form.addRow("", self.clock)
-        self.autoplay = QCheckBox("Play the next episode automatically")
+        self.autoplay = WrapCheckBox("Play the next episode automatically")
         self.autoplay.toggled.connect(lambda on: self._set("autoplay_next", on))
         form.addRow("", self.autoplay)
-        self.autoplay_catchup = QCheckBox("Play the next catch-up programme automatically")
+        self.autoplay_catchup = WrapCheckBox("Play the next catch-up programme automatically")
         self.autoplay_catchup.toggled.connect(lambda on: self._set("autoplay_catchup", on))
         form.addRow("", self.autoplay_catchup)
-        self.play_last = QCheckBox("Play the last channel when StreamPilot starts")
+        self.play_last = WrapCheckBox("Play the last channel when StreamPilot starts")
         self.play_last.toggled.connect(lambda on: self._set("play_last_channel", on))
         form.addRow("", self.play_last)
         combo(form, "Preferred audio", "audio_lang", [("Stream default", "")] + LANGUAGES)
@@ -290,15 +350,17 @@ class SettingsDialog(PrefsDialog):
         video, form = page()
         combo(form, "HDR on HDR screens", "hdr_output",
               [("Automatic  (default)", "auto"), ("Always send HDR", "on"), ("Off: convert to normal", "off")])
-        self.smooth = QCheckBox("Smooth motion: no judder on films (24 fps) and slow pans")
+        self.smooth = WrapCheckBox("Smooth motion: no judder on films (24 fps) and slow pans")
         self.smooth.toggled.connect(lambda on: self._set("smooth_motion", on))
         form.addRow("", self.smooth)
         combo(form, "Picture quality", "picture_quality",
               [("Standard  (default)", "standard"), ("High: sharper, less banding", "high")])
-        self.vsr = QCheckBox("NVIDIA RTX Video Super Resolution: the graphics card upscales lower-resolution video")
+        self.vsr = WrapCheckBox("NVIDIA RTX Video Super Resolution: the graphics card upscales lower-resolution video")
         self.vsr.toggled.connect(lambda on: self._set("super_resolution", on))
         form.addRow("", self.vsr)
         self.external = QComboBox()
+        self.external.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.external.setMinimumContentsLength(14)
         self.external.addItem("StreamPilot  (built in, default)", "")
         for key, path in externals.installed().items():
             self.external.addItem(externals.PLAYERS[key][0], key)
@@ -314,7 +376,7 @@ class SettingsDialog(PrefsDialog):
         row.addWidget(self.external_path, 1)
         row.addWidget(choose)
         form.addRow("", self.external_row)
-        self.external_live = QCheckBox("Live TV and catch-up too")
+        self.external_live = WrapCheckBox("Live TV and catch-up too")
         self.external_live.toggled.connect(lambda on: self._set("external_live", on))
         form.addRow("", self.external_live)
         form.addRow(QLabel(
@@ -375,7 +437,7 @@ class SettingsDialog(PrefsDialog):
         tabs.addTab(guide, "TV guide")
 
         ratings, form = page()
-        self.imdb = QCheckBox("Show IMDb ratings on movies and series")
+        self.imdb = WrapCheckBox("Show IMDb ratings on movies and series")
         self.imdb.toggled.connect(lambda on: self._set("imdb", on))
         form.addRow(self.imdb)
         note = QLabel("Ratings come from IMDb's free datasets (information courtesy of IMDb, www.imdb.com, "
@@ -419,10 +481,10 @@ class SettingsDialog(PrefsDialog):
         folder_row.addStretch()
         form.addRow("Save recordings in", self.folder_label)
         form.addRow("", folder_row)
-        self.keep_awake = QCheckBox("Keep the computer awake while recordings are waiting or recording")
+        self.keep_awake = WrapCheckBox("Keep the computer awake while recordings are waiting or recording")
         self.keep_awake.toggled.connect(lambda on: self._set("record_keep_awake", on))
         form.addRow("", self.keep_awake)
-        self.to_tray = QCheckBox("Closing the window keeps StreamPilot running in the system tray")
+        self.to_tray = WrapCheckBox("Closing the window keeps StreamPilot running in the system tray")
         self.to_tray.toggled.connect(lambda on: self._set("close_to_tray", on))
         form.addRow("", self.to_tray)
         form.addRow(QLabel(

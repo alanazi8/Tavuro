@@ -24,10 +24,22 @@ THEMES = {
                  hover="#19191b", hover2="#232326", selected="#2c2c30", text="#f2f0eb", dim="#a29e96",
                  faint="#77736c", status="#0e0e0f", ph1="#29282c", ph2="#151517", outline="#5a5751",
                  hover_outline="#3c3b3f", spot="#f2f0eb", spot_ink="#141414", tile="#1f1f22", raise_="#262629"),
-    "midnight": dict(label="Midnight (black)", bg="#000000", panel="#070707", input="#121212", border="#1f1f1f",
-                     hover="#101010", hover2="#1a1a1a", selected="#252525", text="#f5f5f5", dim="#9c9c9c",
-                     faint="#6c6c6c", status="#000000", ph1="#1d1d1d", ph2="#0b0b0b", outline="#585858",
-                     hover_outline="#363636", spot="#f5f5f5", spot_ink="#000000", tile="#161616", raise_="#1c1c1c"),
+    # A theatre with the house lights down: brown-black, warm paper text; the amber cue light sits at home in it.
+    "cinema": dict(label="Cinema (warm)", bg="#110d0a", panel="#16110d", input="#201914", border="#2e251e",
+                   hover="#1b1510", hover2="#261e18", selected="#31271f", text="#f4ece1", dim="#b0a291",
+                   faint="#85786a", status="#110d0a", ph1="#2d241d", ph2="#18130f", outline="#6b5d4f",
+                   hover_outline="#47392d", spot="#f4ece1", spot_ink="#17120e", tile="#221b16", raise_="#2a221b"),
+    # A softer dark for a bright room: the same warm greys a few steps up, so the screen isn't a black hole.
+    "graphite": dict(label="Graphite (softer)", bg="#1e1d1b", panel="#242321", input="#2c2b29", border="#393735",
+                     hover="#292826", hover2="#33312e", selected="#3d3b38", text="#f2f0eb", dim="#b3aea5",
+                     faint="#8e8981", status="#1e1d1b", ph1="#3a3835", ph2="#262523", outline="#77726a",
+                     hover_outline="#514e4a", spot="#f2f0eb", spot_ink="#1c1b19", tile="#2a2927", raise_="#34322f"),
+    # True black for OLED screens and a dark room; the greys on it lean warm like the rest.
+    "midnight": dict(label="Midnight (black)", bg="#000000", panel="#070706", input="#121211", border="#1f1e1d",
+                     hover="#10100f", hover2="#1a1918", selected="#252423", text="#f3f1ec", dim="#9d9a94",
+                     faint="#6d6a65", status="#000000", ph1="#1d1c1b", ph2="#0b0b0a", outline="#585651",
+                     hover_outline="#363533", spot="#f3f1ec", spot_ink="#000000", tile="#161615", raise_="#1c1b1a"),
+    # Cool blue-grey, kept for those who chose it.
     "slate": dict(label="Slate", bg="#15181d", panel="#1a1e24", input="#222730", border="#2d333c",
                   hover="#1f242b", hover2="#282e37", selected="#323945", text="#eef1f5", dim="#9ca5b2",
                   faint="#727b88", status="#15181d", ph1="#323946", ph2="#1f242c", outline="#69727f",
@@ -102,6 +114,7 @@ def reach_contrast(color, against, ratio, lighter):
     keeping its hue. Returns a hex string."""
     c = QColor(color)
     for _ in range(100):
+        c = QColor(c.name())  # judged as it is stored, rounded to whole RGB steps
         if all(contrast(c, a) >= ratio for a in against):
             break
         h, s, light, _a = c.getHslF()

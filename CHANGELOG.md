@@ -10,6 +10,12 @@
 - **TV guide.** The time now is a red tag on the ruler. The part of each programme that has already aired is tinted, and the programme you're on is lit.
 - **Movies and series.** Posters lift and get a light ring when selected, with year and ratings on one line under them. The details sit over a soft wash of the poster's own colours. With nothing playing, the empty player makes way for the details.
 - **Fullscreen.** The banner reads top to bottom: the channel, the programme in large type, one progress line, then one row of controls. The clock shows the date above the time.
+- **The schedule under the player.** Click a programme and it opens in place, with its times, its description and what a double-click does. Double-click plays what's on now, plays an earlier programme from the archive, or sets a reminder for a later one; it used to do nothing on a programme that's on now, and the list could jump between the two clicks. The archive and reminder marks sit next to the time. With nothing on now, the empty space above the schedule closes up.
+- **TV guide.** The day it shows is in large type in the corner, amber when it isn't today. Scroll away from the present and a red **Back to now** pill appears on the time ruler, pointing the way.
+- **Panel dividers** are a hairline with a round knob, like a before / after slider; the one by the categories hides and shows them.
+- **Two more themes:** Cinema (warm, a theatre with the lights down) and Graphite (a softer dark for a bright room). Midnight's greys are warmer.
+- **Settings** text wraps to the window: no more scrolling sideways on the Video page.
+- **Skipping in fullscreen** shows how far you've moved (+0:30) on the seek bar at the playhead, where it used to sit over the title.
 - **Welcome page** with two clear choices, each saying what it needs. **Search** results are compact cards. A new app icon to match.
 
 ## 1.17.0: recording, downloads, a Mac version, and a better picture

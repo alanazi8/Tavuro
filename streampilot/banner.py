@@ -375,18 +375,6 @@ def render_banner(data, osd_w, osd_h, info, logo):
         p.setFont(num)
         p.setPen(faint)
         p.drawText(QRect(right - ew, row.y(), ew, row.height()), Qt.AlignRight | Qt.AlignVCenter, total)
-        run = data.get("seek_run")
-        if run is not None and abs(run) >= 0.5:
-            # How far the skips so far have moved: [+1:20], or [−0:30] going back. Drawn above the elapsed time,
-            # so the bar doesn't move while the keys are held.
-            text = f"{'+' if run > 0 else '−'}{duration_text(abs(run))}"
-            tw = num_fm.horizontalAdvance(text) + int(18 * s)
-            tag = QRectF(x, row.y() - 34 * s, tw, 30 * s)
-            p.setPen(Qt.NoPen)
-            p.setBrush(QColor(255, 255, 255, 40))
-            p.drawRoundedRect(tag, 6 * s, 6 * s)
-            p.setPen(white)
-            p.drawText(tag, Qt.AlignCenter, text)
         bar = QRectF(x + ew, progress_cy - 3 * s, max(10, width - 2 * ew), 6 * s)
         frac = min(1.0, max(0.0, pos / dur)) if dur else 0.0
         p.setPen(Qt.NoPen)
@@ -394,9 +382,26 @@ def render_banner(data, osd_w, osd_h, info, logo):
         p.drawRoundedRect(bar, 3 * s, 3 * s)
         p.setBrush(ACCENT)
         p.drawRoundedRect(QRectF(bar.x(), bar.y(), bar.width() * frac, bar.height()), 3 * s, 3 * s)
-        p.setBrush(white)
-        knob = (12 if hover == SEEK else 9) * s
-        p.drawEllipse(QRectF(bar.x() + bar.width() * frac - knob, bar.center().y() - knob, 2 * knob, 2 * knob))
+        head = bar.x() + bar.width() * frac
+        run = data.get("seek_run")
+        if run is not None and abs(run) >= 0.5:
+            # While ← → skip, the knob becomes how far the skips have moved, at the playhead where the eye is:
+            # [+1:20], or [−0:30] going back. It stays on the bar's own row, clear of the title.
+            text = f"{'+' if run > 0 else '−'}{duration_text(abs(run))}"
+            p.setFont(num_bold)
+            tw, th = QFontMetrics(num_bold).horizontalAdvance(text) + 26 * s, 34 * s
+            left = min(max(head - tw / 2, bar.left() - 6 * s), bar.right() - tw + 6 * s)
+            pill = QRectF(left, bar.center().y() - th / 2, tw, th)
+            p.setBrush(QColor(0, 0, 0, 110))
+            p.drawRoundedRect(pill.translated(0, 2 * s), th / 2, th / 2)
+            p.setBrush(ACCENT)
+            p.drawRoundedRect(pill, th / 2, th / 2)
+            p.setPen(QColor("#121212") if QColor(ACCENT).lightnessF() > 0.5 else white)
+            p.drawText(pill, Qt.AlignCenter, text)
+        else:
+            p.setBrush(white)
+            knob = (12 if hover == SEEK else 9) * s
+            p.drawEllipse(QRectF(head - knob, bar.center().y() - knob, 2 * knob, 2 * knob))
         # Generous hit area so the thin bar is easy to click.
         hits[SEEK] = QRect(int(bar.x()), int(bar.y() - 16 * s), int(bar.width()), int(bar.height() + 32 * s))
 

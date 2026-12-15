@@ -10,8 +10,8 @@ from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, Q
 from PySide6.QtWidgets import QAbstractScrollArea
 
 from . import db, icons
-from .common import (THEME, day_bounds, day_name, draw_tags, hhmm, name_and_tags, paint_logo, paint_playing,
-                     tag_font, tags_width)
+from .common import (THEME, date_text, day_bounds, day_name, day_offset, draw_tags, hhmm, name_and_tags, paint_logo,
+                     paint_playing, tag_font, tags_width)
 
 SLOT = 1800             # the time ruler marks every half hour
 PX_PER_MIN = 6          # at 100% text size: half an hour is 180 px
@@ -46,6 +46,8 @@ class GuideView(QAbstractScrollArea):
         self.cur_time = time.time()
         self.origin = self.end = 0
         self._placed = False        # scrolled to the present once there was something to show
+        self._now_pill = None       # "Back to now" on the ruler, while the red line is off screen
+        self._pill_hover = False
         self.setFocusPolicy(Qt.StrongFocus)
         self.setFrameShape(QAbstractScrollArea.NoFrame)
         self.viewport().setMouseTracking(True)
@@ -279,7 +281,23 @@ class GuideView(QAbstractScrollArea):
             return None
         return i, self.t_of(pos.x()), pos.x() < self.channel_w
 
+    def _on_pill(self, pos):
+        return self._now_pill is not None and self._now_pill.contains(QPointF(pos))
+
+    def mouseMoveEvent(self, event):
+        hover = self._on_pill(event.position().toPoint())
+        if hover != self._pill_hover:
+            self._pill_hover = hover
+            self.viewport().setCursor(Qt.PointingHandCursor if hover else Qt.ArrowCursor)
+            self.viewport().setToolTip("Back to the time now  (Home)" if hover else "")
+            self.viewport().update()
+        super().mouseMoveEvent(event)
+
     def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton and self._on_pill(event.position().toPoint()):
+            self.go_now()
+            self.setFocus()
+            return
         found = self.hit(event.position().toPoint())
         if found is None:
             return
@@ -339,6 +357,7 @@ class GuideView(QAbstractScrollArea):
         cw, hh, rh = self.channel_w, self.header_h, self.row_h
         p.fillRect(0, 0, w, h, t.bg)
         if not self.rows:
+            self._now_pill = None
             p.setPen(t.dim)
             p.setFont(t.font(11))
             p.drawText(QRect(0, 0, w, h), Qt.AlignCenter, "No channels in this category")
@@ -495,15 +514,34 @@ class GuideView(QAbstractScrollArea):
         p.setPen(QPen(t.border, 1))
         p.drawLine(cw, hh, cw, h)
 
-        # Time ruler.
+        # Time ruler, and over the channels the day it shows: big enough to notice, amber when it isn't today.
         p.fillRect(0, 0, w, hh, t.bg)
-        p.setFont(t.label_font(8))
+        day_t = max(t0, self.origin)
+        offset = day_offset(day_t)
+        named = {-1: "Yesterday", 0: "Today", 1: "Tomorrow"}.get(offset)
+        day_font, date_font = t.font(12.5, QFont.DemiBold, "display"), t.font(8.5, QFont.Normal, "num")
+        dh, sh = QFontMetrics(day_font).height(), QFontMetrics(date_font).height()
+        top = (hh - dh - sh) // 2
+        p.setFont(day_font)
+        p.setPen(t.text if offset == 0 else t.accent_text)
+        p.drawText(QRect(t.px(20), top, cw - t.px(28), dh), Qt.AlignVCenter | Qt.AlignLeft,
+                   named or date_text(day_t, "%A"))
+        p.setFont(date_font)
         p.setPen(t.dim)
-        p.drawText(QRect(t.px(20), 0, cw - t.px(20), hh), Qt.AlignVCenter | Qt.AlignLeft,
-                   day_name(max(t0, self.origin)))
+        p.drawText(QRect(t.px(20), top + dh, cw - t.px(28), sh), Qt.AlignVCenter | Qt.AlignLeft,
+                   date_text(day_t, "%a %d %b" if named else "%d %B"))
         p.setClipRect(QRect(cw, 0, w - cw, hh))
+        tag = None
+        if cw <= x_now <= w:  # the time now, in a red tag on the ruler: worked out first, so labels make way
+            font = t.font(8.5, QFont.Bold, "num")
+            fm = QFontMetrics(font)
+            text = hhmm(now)
+            tw, th = fm.horizontalAdvance(text) + t.px(14), fm.height() + t.px(4)
+            tag = QRectF(x_now - tw / 2, hh - th - t.px(5), tw, th)
+        label_font = t.font(9.5, QFont.DemiBold, "num")
+        label_fm = QFontMetrics(label_font)
+        p.setFont(label_font)
         tick = int(t0 // SLOT * SLOT)
-        p.setFont(t.font(9.5, QFont.DemiBold, "num"))
         while tick <= t1:
             x = int(self.x_of(tick))
             p.setPen(QPen(t.outline, 1))
@@ -512,16 +550,15 @@ class GuideView(QAbstractScrollArea):
             local = time.localtime(tick)
             if local.tm_hour == 0 and local.tm_min == 0:  # midnight: say which day starts
                 label = f"{day_name(tick)}  {label}"
-            p.setPen(t.text if local.tm_min == 0 else t.dim)
-            p.drawText(QRect(x + t.px(8), 0, int(SLOT / 60 * self.ppm) - t.px(10), hh), Qt.AlignVCenter | Qt.AlignLeft,
-                       label)
+            box = QRect(x + t.px(8), 0, int(SLOT / 60 * self.ppm) - t.px(10), hh)
+            ink = label_fm.boundingRect(box, Qt.AlignVCenter | Qt.AlignLeft, label)
+            # A label half under the channel column, or under the red tag, is left out rather than cut.
+            if box.left() >= cw and not (tag is not None and tag.adjusted(-t.px(6), -hh, t.px(6), 0).intersects(
+                    QRectF(ink))):
+                p.setPen(t.text if local.tm_min == 0 else t.dim)
+                p.drawText(box, Qt.AlignVCenter | Qt.AlignLeft, label)
             tick += SLOT
-        if cw <= x_now <= w:  # the time now, in a red tag on the ruler
-            font = t.font(8.5, QFont.Bold, "num")
-            fm = QFontMetrics(font)
-            text = hhmm(now)
-            tw, th = fm.horizontalAdvance(text) + t.px(14), fm.height() + t.px(4)
-            tag = QRectF(x_now - tw / 2, hh - th - t.px(5), tw, th)
+        if tag is not None:
             p.setPen(Qt.NoPen)
             p.setBrush(NOW_RED)
             p.drawRoundedRect(tag, th / 2, th / 2)
@@ -529,6 +566,53 @@ class GuideView(QAbstractScrollArea):
             p.setPen(QColor("#ffffff"))
             p.setFont(font)
             p.drawText(tag, Qt.AlignCenter, text)
+            self._now_pill = None
+        else:
+            self._paint_now_pill(p, now, x_now < cw, cw, w, hh)
         p.setClipping(False)
         p.setPen(QPen(t.border, 1))
         p.drawLine(0, hh, w, hh)
+
+    def _paint_now_pill(self, p, now, left, cw, w, hh):
+        """The red line is off screen: a red pill at that end of the ruler, pointing to it.
+        ‹ Back to now  8:42 PM   or   Back to now  8:42 PM ›"""
+        t = THEME
+        font, time_font = t.font(9, QFont.DemiBold), t.font(9, QFont.Bold, "num")
+        fm, tfm = QFontMetrics(font), QFontMetrics(time_font)
+        words, clock = "Back to now", hhmm(now)
+        arrow = t.px(12)
+        pad, gap = t.px(14), t.px(8)
+        width = pad + arrow + gap + fm.horizontalAdvance(words) + t.px(10) + tfm.horizontalAdvance(clock) + pad
+        height = max(fm.height(), tfm.height()) + t.px(12)
+        x = cw + t.px(10) if left else w - width - t.px(14)
+        pill = QRectF(x, (hh - height) / 2, width, height)
+        self._now_pill = pill
+        p.save()
+        p.setClipping(False)
+        color = QColor(NOW_RED).lighter(112) if self._pill_hover else QColor(NOW_RED)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(0, 0, 0, 90))
+        p.drawRoundedRect(pill.translated(0, 2), height / 2, height / 2)  # a soft shadow lifts it off the ruler
+        p.setBrush(color)
+        p.drawRoundedRect(pill, height / 2, height / 2)
+        white = QColor("#ffffff")
+        cy = pill.center().y()
+        # The chevron sits on the side the red line is: first when it's to the left, last when to the right.
+        ax = pill.left() + pad if left else pill.right() - pad - arrow
+        tx = pill.left() + pad + (arrow + gap if left else 0)
+        p.setPen(QPen(white, max(1.8, t.px(2)), Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        d = arrow * 0.32
+        if left:
+            p.drawPolyline([QPointF(ax + arrow * 0.62, cy - 2 * d), QPointF(ax + arrow * 0.2, cy),
+                            QPointF(ax + arrow * 0.62, cy + 2 * d)])
+        else:
+            p.drawPolyline([QPointF(ax + arrow * 0.38, cy - 2 * d), QPointF(ax + arrow * 0.8, cy),
+                            QPointF(ax + arrow * 0.38, cy + 2 * d)])
+        p.setPen(white)
+        p.setFont(font)
+        ww = fm.horizontalAdvance(words)
+        p.drawText(QRectF(tx, pill.top(), ww, pill.height()), Qt.AlignVCenter | Qt.AlignLeft, words)
+        p.setFont(time_font)
+        p.drawText(QRectF(tx + ww + t.px(10), pill.top(), tfm.horizontalAdvance(clock) + 2, pill.height()),
+                   Qt.AlignVCenter | Qt.AlignLeft, clock)
+        p.restore()

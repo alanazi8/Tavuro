@@ -320,6 +320,20 @@ class Grid(unittest.TestCase):
         self.assertTrue(self.loads)
         self.assertTrue(all(len(keys) <= len(self.rows) for keys in self.loads))
 
+    def test_back_to_now_shows_when_the_red_line_is_off_screen(self):
+        self.view.grab()
+        self.assertIsNone(self.view._now_pill)  # the red line is on screen: no button
+        self.view.scroll_to_time(self.now + 6 * HOUR)
+        self.view.grab()
+        pill = self.view._now_pill
+        self.assertIsNotNone(pill)
+        self.assertLess(pill.center().x(), self.view.viewport().width() / 2)  # on the side where now is
+        QTest.mouseClick(self.view.viewport(), Qt.LeftButton, pos=pill.center().toPoint())
+        self.view.grab()
+        self.assertIsNone(self.view._now_pill)
+        v0, v1 = self.view.visible_span()
+        self.assertTrue(v0 <= time.time() <= v1)
+
 
 if __name__ == "__main__":
     unittest.main()

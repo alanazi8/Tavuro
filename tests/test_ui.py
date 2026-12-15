@@ -194,6 +194,44 @@ class SeekStep(unittest.TestCase):
         self.assertEqual(key_name(QKeyEvent(QEvent.KeyPress, Qt.Key_Up, Qt.NoModifier)), "UP")
 
 
+class SettingsTextWraps(unittest.TestCase):
+    def test_a_long_checkbox_wraps_instead_of_widening_the_page(self):
+        from streampilot.settings import WrapCheckBox
+        box = WrapCheckBox("NVIDIA RTX Video Super Resolution: the graphics card upscales lower-resolution video")
+        one_line = box.heightForWidth(4000)
+        self.assertGreater(box.heightForWidth(220), one_line)  # narrow: more lines, not more width
+        self.assertLess(box.minimumSizeHint().width(), 300)
+        toggled = []
+        box.toggled.connect(toggled.append)
+        box.resize(220, box.heightForWidth(220))
+        QTest.mouseClick(box, Qt.LeftButton, pos=box.rect().center())
+        self.assertEqual(toggled, [True])  # the text toggles it too
+
+
+class ScheduleDoubleClick(unittest.TestCase):
+    def test_says_and_does_what_fits_the_programme(self):
+        import time
+        from streampilot.ui import MainWindow, ScheduleDelegate
+        now = time.time()
+        past = {"start": now - 7200, "stop": now - 3600}
+        later = {"start": now + 3600, "stop": now + 7200}
+        airing = {"start": now - 600, "stop": now + 600}
+        self.assertIn("from the start", ScheduleDelegate.hint(past, "catchup", now))
+        self.assertIn("archive", ScheduleDelegate.hint(past, "", now))
+        self.assertIn("reminder", ScheduleDelegate.hint(later, "", now))
+        self.assertIn("cancel", ScheduleDelegate.hint(later, "bell", now))
+        calls = []
+        win = mock.Mock(playing=None)
+        win._playing_kind.return_value = None
+        win._play_catchup.side_effect = lambda row, p: calls.append("catchup")
+        win._play_channel_of.side_effect = lambda row: calls.append("live")
+        win._toggle_reminder.side_effect = lambda row, p: calls.append("reminder")
+        row = {"id": 1, "archive_days": 7}
+        for p in (dict(past, title="a"), dict(later, title="b"), dict(airing, title="c")):
+            MainWindow._activate_programme(win, row, p)
+        self.assertEqual(calls, ["catchup", "reminder", "live"])
+
+
 class RecordForCustomTime(unittest.TestCase):
     def test_limits(self):
         from streampilot.ui import RecordTimeDialog

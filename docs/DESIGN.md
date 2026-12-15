@@ -22,8 +22,17 @@ pictures. **Amber** is the default accent because it's the studio's cue light an
 displays; the others (blue, teal, green, orange, red, pink, purple) are still in Settings › Appearance. **Red is
 only LIVE and recording**, the tally light. Text on the accent is black or white, whichever reads better on it.
 
-Every theme (Dark, Midnight, Slate, Light) has the same tokens, and `Theme.apply` derives the rest so contrast
-holds with any accent: `tests/test_ui.py` checks every theme with every accent.
+Every theme has the same tokens, and `Theme.apply` derives the rest so contrast holds with any accent (judged on
+the colour as stored, rounded to whole RGB steps): `tests/test_ui.py` checks every theme with every accent.
+
+- **Dark**: the studio, the default.
+- **Cinema**: a theatre with the house lights down, brown-black with warm paper text.
+- **Graphite**: the same warm greys a few steps up, for a bright room.
+- **Midnight**: true black for OLED screens, its greys leaning warm like the rest.
+- **Light**: warm paper.
+- **Slate**: cool blue-grey, kept for those who chose it; it's the look the redesign moved away from.
+
+Purple stays in the accent list for the same reason; no theme or default uses it.
 
 ## Focus is a spotlight
 
@@ -57,7 +66,18 @@ bold; `fonts.resolve()` picks the semibold family where the system splits it out
 - One primary button per place, in the spotlight colours: Play, Add. The rest are tonal.
 - Each list has a header: what it lists and how many (CHANNELS 41) on the left, how it's sorted on the right.
 - Under the player: the channel, then what's on now as a headline with its progress line and the time left, then
-  the day's schedule with NOW marked.
+  the day's schedule with NOW marked. With nothing on now, that block folds away and the schedule moves up.
+- **Nothing moves under the mouse.** A programme clicked in the schedule opens in place, growing downwards: its
+  times, its description and what a double-click does there (watch it, watch it from the start, set a reminder).
+  The block above stays on what's on now, so a double-click lands on the row it started on. A row open before it
+  closes once a double-click can no longer land, with the list scrolled to keep the picked row where it is.
+- Marks sit next to what they describe: in the schedule, ⟲ (in the archive) and the bell come straight after the
+  time, not at the far edge of the row.
+- Panel dividers are a hairline with a round knob, like the divider of a before / after slider: ‹ › to drag, one
+  chevron to hide or show the categories. The knob lights up under the mouse and stays lit while the categories
+  are hidden, so the way back is easy to find.
+- The TV guide says which day it shows in the corner, in large type, amber when it isn't today. When the red line
+  of the present is off screen, a red **Back to now** pill on the ruler points to it (Home does the same).
 - Movies and series: with nothing playing there's no empty player; the details take the column, over a soft wash of
   the poster's own colours.
 - Rows carry only what helps a choice: a channel shows what's on and how long it has left, as a number and a short
@@ -68,6 +88,8 @@ bold; `fonts.resolve()` picks the semibold family where the system splits it out
 The banner reads top to bottom in one glance: the channel in small capitals with its badges, the programme in large
 type, one progress line with the times, then one row of controls (a filled play / pause, what's next, the volume,
 the track buttons). The clock in the corner is the time in the DIN face, with the date above and LIVE below.
+While ← → skip through a film, the knob on the seek bar becomes how far the skips have moved (+0:30), right at the
+playhead, on the bar's own row.
 
 ## Checking a change
 
