@@ -1,4 +1,5 @@
 """Theme (colors, text size, layout sizes), roles and the list model shared by the live and VOD views."""
+import html
 import re
 import time
 from collections import OrderedDict
@@ -15,6 +16,15 @@ from .banner import clock_text
 from .db import data_dir
 
 ROW_ROLE = Qt.UserRole + 1
+
+
+def rich_safe(text):
+    """Text for a Qt widget that guesses its format from the text itself: message boxes, input dialog labels,
+    tooltips. Those render whatever looks like HTML, so a channel or category a provider names '<img src=…>' would
+    draw (and on Windows fetch from a network share) an image. The text is escaped and marked as rich text, so it
+    shows exactly as written, line breaks and spaces included. Empty text stays empty (no tooltip)."""
+    text = str(text or "")
+    return f'<p style="white-space:pre-wrap">{html.escape(text, quote=False)}</p>' if text else ""
 
 # The looks. Warm neutrals rather than blue-gray: the pictures (logos, posters, the video) bring the color.
 # spot / spot_ink: the focus spotlight, the row the keyboard is on, drawn like a TV box's highlight (light on the dark

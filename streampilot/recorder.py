@@ -65,7 +65,19 @@ class _WebOnlyRedirects(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-_opener = urllib.request.build_opener(_WebOnlyRedirects)
+def _web_opener():
+    """An opener with the http and https handlers only: urllib's default one also opens file:, ftp: and data:
+    addresses (on Windows a file: address can name a network share), and a provider writes the addresses here."""
+    opener = urllib.request.OpenerDirector()
+    for handler in (urllib.request.ProxyHandler(), urllib.request.UnknownHandler(), urllib.request.HTTPHandler(),
+                    urllib.request.HTTPSHandler(), urllib.request.HTTPDefaultErrorHandler(), _WebOnlyRedirects(),
+                    urllib.request.HTTPErrorProcessor()):
+        opener.add_handler(handler)
+    return opener
+
+
+_opener = _web_opener()
+WEB_SCHEMES = ("http://", "https://")
 
 
 class RecordingError(Exception):
@@ -107,6 +119,10 @@ class Recorder(threading.Thread):
         return (self.until is not None and now >= self.until) or (self.deadline is not None and now >= self.deadline)
 
     def _open(self, url, start=0):
+        # Every address goes through here: the stream's own, a quality playlist named by a master playlist, each
+        # segment. All of them come from the provider, so each one has to be a web address.
+        if not url.lower().startswith(WEB_SCHEMES):
+            raise RecordingError("The stream's playlist points somewhere that isn't a web address")
         headers = {"User-Agent": self.user_agent}
         if start:
             headers["Range"] = f"bytes={start}-"
@@ -236,9 +252,7 @@ class Recorder(threading.Thread):
             for segment in segments:
                 if segment in done or self._over():
                     continue
-                if not segment.lower().startswith(("http://", "https://")):
-                    raise RecordingError("The stream's playlist points somewhere that isn't a web address")
-                with self._open(segment) as resp:
+                with self._open(segment) as resp:  # _open refuses anything but http and https
                     self._copy(resp, out)
                 done.add(segment)
             if ended:

@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (
 from . import APP_NAME, APP_VERSION, backup, banner, db, diagnostics, externals, fonts, icons, sources, system, vault
 from .banner import AUDIO, EXIT, MUTE, NEXT, PAUSE, SUBS, VOLUME, Banner, badges_for, duration_text
 from .common import (ROW_ROLE, THEME, LazyRows, RowModel, SectionLabel, css_family, date_text, draw_tags, name_and_tags, tags_width, day_bounds, day_name, day_offset, field, hhmm, local_dt,
-                     minutes_left, paint_logo, paint_playing, paint_progress, row_look, when_text)
+                     minutes_left, paint_logo, paint_playing, paint_progress, rich_safe, row_look, when_text)
 from .guide import GuideView
 from .help import HelpDialog
 from .imdb import ImdbWorker
@@ -1400,7 +1400,10 @@ class RecordTimeDialog(QDialog):
         self.setWindowTitle("Record for")
         layout = QVBoxLayout(self)
         layout.setSpacing(12)
-        layout.addWidget(QLabel(f"How long should StreamPilot record {channel_name}? It starts now.", wordWrap=True))
+        # The channel's name comes from the provider: plain text, so markup in it shows as written.
+        self.question = QLabel(f"How long should StreamPilot record {channel_name}? It starts now.", wordWrap=True,
+                               textFormat=Qt.PlainText)
+        layout.addWidget(self.question)
         row = QHBoxLayout()
         row.setSpacing(6)
         self.hours = QSpinBox(minimum=0, maximum=self.MAX_HOURS, value=1, suffix="  h")
@@ -1737,7 +1740,7 @@ class SourcesDialog(QDialog):
             item.setData(CARD_ROLE, {
                 "name": s["name"], "kind": s["kind"], "counts": f"{', '.join(counts)}   ·   updated {updated}",
                 "account": account, "account_color": QColor("#f59e0b") if warning else THEME.dim})
-            item.setToolTip(warning or account)
+            item.setToolTip(rich_safe(warning or account))  # the playlist's name can come from a backup file
             self.list.addItem(item)
         if self.list.count():
             self.list.setCurrentRow(0)
@@ -1777,8 +1780,8 @@ class SourcesDialog(QDialog):
     def _remove(self):
         item = self.list.currentItem()
         if item and QMessageBox.question(
-                self, APP_NAME, f"Remove “{item.text()}”?\n\nIts channels, guide, favorites, folders and watch "
-                "history on this PC go with it.") == QMessageBox.Yes:
+                self, APP_NAME, rich_safe(f"Remove “{item.text()}”?\n\nIts channels, guide, favorites, folders and "
+                                          "watch history on this PC go with it.")) == QMessageBox.Yes:
             sid = item.data(Qt.UserRole)
             self.lib.remove_source(sid)
             self._reload()
@@ -2733,7 +2736,8 @@ class MainWindow(QMainWindow):
         return str(self.settings.value("parental/pin", "") or "")
 
     def _ask_pin(self, title, text):
-        pin, ok = QInputDialog.getText(self, title, text, QLineEdit.Password)
+        # text can hold a category or channel name from the provider: escaped, so it can't restyle the prompt
+        pin, ok = QInputDialog.getText(self, title, rich_safe(text), QLineEdit.Password)
         return pin.strip() if ok else None
 
     def _unlock(self, why="This is locked."):
@@ -2881,7 +2885,7 @@ class MainWindow(QMainWindow):
         if new is None or new == name:
             return
         if new in [f["name"] for f in self.lib.folders(self.source_id, self.tab)]:
-            QMessageBox.warning(self, APP_NAME, f"There is already a folder called “{new}”.")
+            QMessageBox.warning(self, APP_NAME, rich_safe(f"There is already a folder called “{new}”."))
             return
         self.lib.rename_folder(self.source_id, self.tab, name, new)
         if self.groups[self.tab] == db.FOLDER + name:
@@ -2889,8 +2893,9 @@ class MainWindow(QMainWindow):
         self._reload_categories(load=False)
 
     def _delete_folder(self, name):
-        if QMessageBox.question(self, APP_NAME, f"Delete the folder “{name}”?\n\n"
-                                "Its categories go back to the category list.") != QMessageBox.Yes:
+        if QMessageBox.question(self, APP_NAME, rich_safe(f"Delete the folder “{name}”?\n\n"  # can be from a backup
+                                                          "Its categories go back to the category list.")) \
+                != QMessageBox.Yes:
             return
         self.lib.delete_folder(self.source_id, self.tab, name)
         selected = self.groups[self.tab] == db.FOLDER + name
@@ -3553,11 +3558,15 @@ class MainWindow(QMainWindow):
             return None
         return key, self.prefs["external_player_path"] or externals.find(key)
 
-    def _play_external(self, chosen, url, title, user_agent="", start=0.0):
-        """True once the other player has it; False (StreamPilot plays it) when it can't be started."""
+    def _play_external(self, chosen, url, title, user_agent="", start=0.0, local=False):
+        """True once the other player has it (or the address was refused: nothing plays); False (StreamPilot plays
+        it) when it can't be started. local=True: a recording's file."""
         key, program = chosen
         try:
-            externals.play(key, program, url, title, user_agent, start)
+            externals.play(key, program, url, title, user_agent, start, local=local)
+        except externals.BlockedAddress as e:
+            self.statusBar().showMessage(str(e), 8000)
+            return True
         except OSError as e:
             QMessageBox.warning(self, APP_NAME, f"The other player couldn't be opened, so StreamPilot plays it.\n\n{e}")
             return False
@@ -4201,7 +4210,7 @@ class MainWindow(QMainWindow):
         self._save_resume()
         self.seek_timer.stop()
         chosen = self._external(live=r["kind"] not in DOWNLOAD_KINDS)
-        if chosen and self._play_external(chosen, r["path"], r["title"] or "Recording"):
+        if chosen and self._play_external(chosen, r["path"], r["title"] or "Recording", local=True):
             return
         key = f"recording:{r['id']}"
         start = self.lib.resume_position(r["source_id"], key)
@@ -4287,7 +4296,7 @@ class MainWindow(QMainWindow):
         box.setIcon(QMessageBox.Warning)
         box.setWindowTitle(APP_NAME)
         box.setText("Quit StreamPilot? Recordings won't happen while it's closed.")
-        box.setInformativeText("\n\n".join(lines))
+        box.setInformativeText(rich_safe("\n\n".join(lines)))  # program and channel names from the provider
         tray = None
         if offer_tray and QSystemTrayIcon.isSystemTrayAvailable():
             tray = box.addButton("Keep running in the tray", QMessageBox.AcceptRole)
@@ -5566,10 +5575,10 @@ class MainWindow(QMainWindow):
         if len(info["playlists"]) > 12:
             names += f"\n  …and {len(info['playlists']) - 12} more"
         if QMessageBox.question(
-                parent, APP_NAME,
-                f"Restore this backup from {made}?\n\nPlaylists:\n{names}\n\nThey're added to the playlists here, "
-                "with their favorites, folders, resume points and the like. Your settings are replaced by the "
-                "backup's. StreamPilot then restarts.") != QMessageBox.Yes:
+                parent, APP_NAME, rich_safe(  # the names come from the file: shown as written
+                    f"Restore this backup from {made}?\n\nPlaylists:\n{names}\n\nThey're added to the playlists "
+                    "here, with their favorites, folders, resume points and the like. Your settings are replaced by "
+                    "the backup's. StreamPilot then restarts.")) != QMessageBox.Yes:
             return
         error = ""
         while True:
@@ -5577,7 +5586,7 @@ class MainWindow(QMainWindow):
             if ask.exec() != QDialog.Accepted:
                 return
             try:
-                settings, added, merged = backup.restore(self.lib, data, ask.password.text())
+                settings, added, merged, left_out = backup.restore(self.lib, data, ask.password.text())
                 break
             except backup.WrongPassword as e:
                 error = str(e)
@@ -5589,10 +5598,14 @@ class MainWindow(QMainWindow):
         self.settings.sync()
         self._restored = True
         self.prefs = load_prefs(self.settings)
+        skipped = ("\n\nNot restored, because the address points to a shared folder on another computer (add it "
+                   "again in Playlists if you trust it):\n" + "\n".join(f"  •  {n}" for n in left_out[:12])
+                   if left_out else "")
         QMessageBox.information(
-            parent, APP_NAME, f"Restored: {added} playlist{'s' * (added != 1)} added"
-            + (f", {merged} already here filled in" if merged else "") + ".\n\nStreamPilot restarts now. New "
-            "playlists load their channels, movies and guide from the provider after the restart.")
+            parent, APP_NAME, rich_safe(
+                f"Restored: {added} playlist{'s' * (added != 1)} added"
+                + (f", {merged} already here filled in" if merged else "") + ".\n\nStreamPilot restarts now. New "
+                "playlists load their channels, movies and guide from the provider after the restart." + skipped))
         parent.reject()
         QTimer.singleShot(0, self._restart)
 

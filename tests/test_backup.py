@@ -10,9 +10,10 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from streampilot import backup, db  # noqa: E402
+from streampilot import backup, db, vault  # noqa: E402
 
 FAST = mock.patch.multiple(backup, SCRYPT_N=2 ** 10)  # the real cost is slow on purpose; tests don't need it
+PIN = vault.hash_pin("2468")
 
 
 class Library:
@@ -31,7 +32,7 @@ class Library:
 
 @FAST
 class BackupAndRestore(unittest.TestCase):
-    SETTINGS = {"prefs/theme": "light", "prefs/seek_step": 25, "sort/movie/items": "year", "parental/pin": "pbkdf2$x",
+    SETTINGS = {"prefs/theme": "light", "prefs/seek_step": 25, "sort/movie/items": "year", "parental/pin": PIN,
                 "search_history/all": ["ufc", "news"], "geometry": b"\x01\x02", "volume": 140, "source": 3,
                 "splitter_vod": "abc", "subtitles/folder": "C:/Users/me/Downloads"}
 
@@ -55,7 +56,7 @@ class BackupAndRestore(unittest.TestCase):
 
     def test_the_file_holds_no_readable_login(self):
         text = self.saved().read_text(encoding="utf-8")
-        for secret in ("s3cret", "http://host:8080", '"me"'):
+        for secret in ("s3cret", "http://host:8080", '"me"', PIN.split("$")[3]):  # the PIN hash is sealed too
             self.assertNotIn(secret, text)
         self.assertIn("beIN Sports 1", text)  # your own things are plain
 
@@ -68,8 +69,8 @@ class BackupAndRestore(unittest.TestCase):
 
     def test_restore_on_another_computer(self):
         other = Library(self).lib
-        settings, added, merged = backup.restore(other, backup.read(self.saved()), "correct horse")
-        self.assertEqual((added, merged), (1, 0))
+        settings, added, merged, left_out = backup.restore(other, backup.read(self.saved()), "correct horse")
+        self.assertEqual((added, merged, left_out), (1, 0, []))
         src = other.sources()[0]
         self.assertEqual((src["name"], src["url"], src["username"], src["password"], src["user_agent"]),
                          ("My TV", "http://host:8080", "me", "s3cret", "Agent/1"))
@@ -80,7 +81,7 @@ class BackupAndRestore(unittest.TestCase):
                                  (sid,)).fetchone()
         self.assertEqual(tuple(row), (1, 3))
         self.assertEqual(settings["prefs/theme"], "light")
-        self.assertEqual(settings["parental/pin"], "pbkdf2$x")
+        self.assertEqual(settings["parental/pin"], PIN)
 
     def test_wrong_password_changes_nothing(self):
         other = Library(self).lib
@@ -92,7 +93,7 @@ class BackupAndRestore(unittest.TestCase):
         data = backup.read(self.saved())
         self.home.lib.conn.execute("DELETE FROM favorites")
         self.home.lib.conn.commit()
-        _settings, added, merged = backup.restore(self.home.lib, data, "correct horse")
+        _settings, added, merged, _left_out = backup.restore(self.home.lib, data, "correct horse")
         self.assertEqual((added, merged), (0, 1))
         self.assertEqual(len(self.home.lib.sources()), 1)
         self.assertEqual(self.home.lib.favorite_names(self.sid), {"beIN Sports 1"})

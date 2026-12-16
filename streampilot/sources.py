@@ -21,7 +21,7 @@ from zoneinfo import ZoneInfo
 
 from . import APP_NAME, APP_VERSION
 from .db import (DEFAULT_PAST_DAYS, GUIDE, MOVIE, PARTS, SERIES, get_state, load_source, mark_updated, purge_guide,
-                 search_key, set_state)
+                 save_server, search_key, set_state)
 
 DEFAULT_UA = f"{APP_NAME}/{APP_VERSION}"
 EPG_KEEP_FUTURE = 4 * 86400
@@ -392,6 +392,28 @@ class Xtream:
     def stream_url(self, kind, stream_id, ext):
         """The stored address: the login stays out of it (see stream_address)."""
         return f"{self.base}/{kind}/{USER_TOKEN}/{PASS_TOKEN}/{stream_id}.{ext or 'mp4'}"
+
+
+PLAIN_HTTP_NOTE = "the server only answers over http, so its login is sent unencrypted"
+
+
+def prefer_https(conn, src, stopped=lambda: False):
+    """An Xtream server saved without http:// or https:// (as providers often write it) is tried over https first,
+    so the login doesn't cross the network in the clear when the server can do better. What answers is saved with
+    its scheme, so this happens once per account: https (stored stream addresses move along), else http with a note
+    for the status line. Returns (source, note); when neither answers, the source as it was, to try again next time."""
+    address = (src.get("url") or "").strip()
+    if src.get("kind") != "xtream" or not address or re.match(r"^https?://", address):
+        return src, ""
+    for scheme in ("https://", "http://"):
+        candidate = dict(src, url=scheme + address)
+        try:
+            Xtream(candidate, stopped).login()
+        except (SourceError, ValueError):  # ValueError: an address urllib can't use (http.client.InvalidURL)
+            continue
+        save_server(conn, src["id"], candidate["url"], xtream_base(address), xtream_base(candidate["url"]))
+        return load_source(conn, src["id"]), "" if scheme == "https://" else PLAIN_HTTP_NOTE
+    return src, ""
 
 
 def stream_address(src, url):
@@ -768,14 +790,21 @@ def import_xmltv(conn, source_id, path, progress, label, keep_days=DEFAULT_PAST_
             for event, el in events:
                 if event == "start":
                     depth += 1
+                    # Counted as it opens, not as it ends: elements opened inside one entry and never closed
+                    # (<a><a><a>…) stay in the tree until the entry ends, so the cap has to apply before that.
+                    if depth > 2:
+                        inner += 1
+                        if inner > MAX_GUIDE_ITEM:
+                            raise SourceError(f"{label}: guide entry is too large")
                     continue
                 depth -= 1
-                if depth > 1:  # inside one entry: bound what it can hold
-                    inner += 1
+                if depth > 1:  # inside one entry: bound the text it can hold
                     text += len(el.text or "") + len(el.tail or "")
-                    if inner > MAX_GUIDE_ITEM or text > MAX_GUIDE_TEXT:
+                    if text > MAX_GUIDE_TEXT:
                         raise SourceError(f"{label}: guide entry is too large")
                     continue
+                if text + len(el.text or "") > MAX_GUIDE_TEXT:  # the entry's own text, outside its children
+                    raise SourceError(f"{label}: guide entry is too large")
                 inner = text = 0
                 seen += 1
                 if seen % 10000 == 0 and stopped():
@@ -903,6 +932,9 @@ def refresh_source(conn, source_id, progress, changed=lambda: None, keep_days=DE
     lines, failures = [], []
     missed_days = not src["history_at"] or src["history_from"] or time.time() - src["epg_updated_at"] > GAP_AGE
     if src["kind"] == "xtream":
+        src, note = prefer_https(conn, src, stopped)
+        if note:
+            failures.append(note)
         auto_epg = xtream_epg_url(src)
         if "live" in parts:
             progress(f"{name}: loading channels")

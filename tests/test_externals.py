@@ -21,9 +21,9 @@ class OtherPlayer(unittest.TestCase):
         self.program = os.path.join(folder.name, "mpc-hc64.exe")
         Path(self.program).write_bytes(b"")
 
-    def launch(self, key, url=URL, start=0.0):
+    def launch(self, key, url=URL, start=0.0, local=False):
         with mock.patch.object(externals.subprocess, "Popen") as popen:
-            externals.play(key, self.program, url, "Dune: Part Two", "Agent/1", start)
+            externals.play(key, self.program, url, "Dune: Part Two", "Agent/1", start, local=local)
         return popen.call_args[0][0]
 
     def test_mpc_gets_a_playlist_and_the_start(self):
@@ -39,9 +39,16 @@ class OtherPlayer(unittest.TestCase):
         args = self.launch("vlc", start=90)
         self.assertEqual(args[1], "--start-time=90")
 
-    def test_a_local_file_goes_as_it_is(self):
-        args = self.launch("mpc-hc", url=self.program)
+    def test_a_recording_goes_as_it_is(self):
+        args = self.launch("mpc-hc", url=self.program, local=True)
         self.assertEqual(args[1], self.program)
+
+    def test_a_playlist_cant_name_a_file_or_another_scheme(self):
+        for url in (self.program, r"\\attacker\share\x.mkv", "file:///C:/Windows/win.ini", "screen://"):
+            with mock.patch.object(externals.subprocess, "Popen") as popen:
+                with self.assertRaises(externals.BlockedAddress, msg=url):
+                    externals.play("vlc", self.program, url, "x")
+            popen.assert_not_called()
 
     def test_a_missing_program_says_so(self):
         with self.assertRaises(OSError):

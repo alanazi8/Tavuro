@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (
 )
 
 from . import APP_NAME, icons
-from .common import THEME, day_name, hhmm
+from .common import THEME, day_name, hhmm, rich_safe
 
 STATUS = {
     "scheduled": "Waiting", "recording": "● Recording", "done": "Done", "stopped": "Stopped early",
@@ -105,7 +105,8 @@ class RecordingsDialog(QDialog):
             cells = [(r["title"] or "Recording") + kind, r["channel"], when, status, size_cell]
             for col, text in enumerate(cells):
                 item = QTableWidgetItem(text)
-                item.setToolTip(r["path"] if col == 0 and r["path"] else text)
+                # Titles and channel names come from the provider: escaped, as tooltips render HTML
+                item.setToolTip(rich_safe(r["path"] if col == 0 and r["path"] else text))
                 if col == 3 and r["status"] == "recording":
                     item.setForeground(RED)
                 if col == 0 and r["status"] in ("done", "stopped", "recording"):
@@ -152,7 +153,7 @@ class RecordingsDialog(QDialog):
         has_file = bool(r["path"] and os.path.exists(r["path"]))
         text = (f"Delete “{r['title'] or 'this recording'}”?\n\nThe file goes to the Recycle Bin / Trash."
                 if has_file else f"Take “{r['title'] or 'this recording'}” off the list?")
-        if QMessageBox.question(self, APP_NAME, text) != QMessageBox.Yes:
+        if QMessageBox.question(self, APP_NAME, rich_safe(text)) != QMessageBox.Yes:
             return
         if has_file and not QFile.moveToTrash(r["path"]):
             QMessageBox.warning(self, APP_NAME, "The file couldn't be moved to the Recycle Bin / Trash. It may be "

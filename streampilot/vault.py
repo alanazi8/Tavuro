@@ -17,6 +17,9 @@ PREFIXES = (PREFIX, KEYRING_PREFIX)
 KEYRING_SERVICE, KEYRING_KEY = "StreamPilot", "library-key"
 ENTROPY = b"StreamPilot library secrets v1"
 PIN_ITERATIONS = 200_000
+# A stored PIN hash names its own iteration count, and a restored backup can bring any stored value: past this
+# many a check would freeze the window, so such a value opens nothing.
+MAX_PIN_ITERATIONS = 1_000_000
 
 
 class _Dpapi:
@@ -154,12 +157,28 @@ def hash_pin(pin):
     return f"pbkdf2${PIN_ITERATIONS}${salt.hex()}${digest.hex()}"
 
 
-def check_pin(pin, stored):
+def _pin_parts(stored):
+    """(iterations, salt, digest) of a stored PIN hash in the form hash_pin writes, or None."""
     try:
-        scheme, iterations, salt, digest = (stored or "").split("$")
-        if scheme != "pbkdf2":
-            return False
-        mine = hashlib.pbkdf2_hmac("sha256", pin.encode("utf-8"), bytes.fromhex(salt), int(iterations))
-    except (ValueError, TypeError):
+        scheme, iterations, salt, digest = (stored if isinstance(stored, str) else "").split("$")
+        iterations, salt = int(iterations), bytes.fromhex(salt)
+        bytes.fromhex(digest)
+    except ValueError:
+        return None
+    if scheme != "pbkdf2" or not 1 <= iterations <= MAX_PIN_ITERATIONS or len(salt) != 16 or len(digest) != 64:
+        return None
+    return iterations, salt, digest
+
+
+def is_pin_hash(stored):
+    """Whether a value (from a backup, say) is a PIN hash this app can check without hanging."""
+    return _pin_parts(stored) is not None
+
+
+def check_pin(pin, stored):
+    parts = _pin_parts(stored)
+    if parts is None:
         return False
-    return hmac.compare_digest(mine.hex(), digest)
+    iterations, salt, digest = parts
+    mine = hashlib.pbkdf2_hmac("sha256", pin.encode("utf-8"), salt, iterations)
+    return hmac.compare_digest(mine.hex(), digest.lower())

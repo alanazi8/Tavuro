@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.0.1: security fixes
+
+From a second security audit. Playlists, channels and accounts on plain http work as before: only addresses that aren't web addresses at all (files, network shares, ftp and the like) are refused.
+
+- **Another player gets web addresses only.** With MPC-HC, MPC-BE, VLC or another program chosen in Settings › Video, a playlist entry that names a file, a network share or a player's own address type (such as VLC's `screen://`) is refused, as StreamPilot's own player already did. On Windows, even looking at a network-share address could send your Windows sign-in to someone else's computer.
+- **Recording follows web addresses only.** A stream's list of qualities can no longer send the recorder to a file, a network share or an ftp server.
+- **Names show as written.** Channel, category, program and playlist names in questions, the PIN prompt and tooltips can no longer carry formatting or pictures (a picture from a network share could reach out in the same way).
+- **Xtream accounts try https first.** An account whose address was saved without `http://` or `https://` is tried over https once, and keeps it when it works. A server that only answers over http is saved as `http://`, and the status line says that the login is sent unencrypted.
+- **Backups.** The parental-control PIN is now sealed with the logins under the backup's password; older backups kept its hash readable, so make a new backup and delete the old ones if that matters to you. A backup can no longer freeze StreamPilot with extreme encryption settings or a PIN that takes forever to check, and a playlist whose address points to a shared folder on another computer isn't restored (add it again yourself if you trust it). Backups made by this version need this version or later to restore.
+- **TV guide.** A guide built to use up memory (tags that open and never close) is stopped like any other oversized guide.
+- **cryptography** 44.0.0 → 51.0.1, with fixes for the OpenSSL it ships, among others.
+
 ## 2.0.0: a new look
 
 - **Made for watching TV.** Warm dark themes instead of slate blue, with amber, the studio's cue light, as the default accent (Settings › Appearance has the others). Red means LIVE or recording and nothing else.

@@ -33,6 +33,11 @@ PLAYERS = {  # key -> (name, program names, where installers put it)
 }
 CUSTOM = "custom"
 _PLAYLIST_PREFIX = "streampilot-play-"
+STREAM_SCHEMES = ("http://", "https://")  # as for StreamPilot's own player: nothing else from a playlist goes out
+
+
+class BlockedAddress(OSError):
+    """A stream address that isn't http or https: it isn't handed to another player."""
 
 
 def _from_registry(program):
@@ -77,12 +82,18 @@ def _cleanup():
         shutil.rmtree(folder, ignore_errors=True)
 
 
-def play(key, program, url, title, user_agent="", start=0.0):
-    """Open url (a stream address or a file) in the player. Raises OSError when it can't be started."""
+def play(key, program, url, title, user_agent="", start=0.0, local=False):
+    """Open url in the player. local=True: a recording or download on this computer (the file itself); anything
+    else must be an http(s) stream, so a playlist can't point the player at a local or network path or at a
+    player's own address types. Raises OSError (BlockedAddress for a refused address) when it can't be started."""
     if not program or not os.path.isfile(program):
         raise OSError("The player program isn't there any more. Choose it again in Settings › Video.")
-    if os.path.isfile(url):  # a recording or download: the file itself
+    if local:
+        if not os.path.isfile(url):
+            raise OSError("That recording's file isn't there any more.")
         target = url
+    elif not url.lower().startswith(STREAM_SCHEMES):
+        raise BlockedAddress("Blocked: this stream's address isn't http or https")
     else:
         _cleanup()  # the previous one's playlist: the player has read it long since
         folder = tempfile.mkdtemp(prefix=_PLAYLIST_PREFIX)  # in this account's own temp folder

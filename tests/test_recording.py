@@ -88,6 +88,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.connection.close()
                 return
             self.wfile.write(body)
+        elif p == "/master-to-file.m3u8":  # the best quality named as a file (a network share on Windows)
+            self.send(b"#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=500000\nlow.m3u8\n"
+                      b"#EXT-X-STREAM-INF:BANDWIDTH=9000000\nfile:///C:/Windows/win.ini\n",
+                      "application/vnd.apple.mpegurl")
         elif p == "/to-file":
             self.send_response(302)
             self.send_header("Location", "file:///C:/Windows/win.ini")
@@ -164,6 +168,22 @@ class Recording(unittest.TestCase):
             rec, data = self.run_recorder("/to-file", deadline=time.time() + 30)
         self.assertEqual(rec.state, "failed")
         self.assertEqual(data, b"")
+
+    def test_a_quality_playlist_off_the_web_is_not_opened(self):
+        import urllib.request
+        with mock.patch.object(recorder, "RETRY_PAUSE", 0.01), \
+                mock.patch.object(urllib.request.FileHandler, "file_open", side_effect=OSError("opened")) as f:
+            rec, data = self.run_recorder("/master-to-file.m3u8", deadline=time.time() + 30)
+        f.assert_not_called()  # on Windows a file: address can name a network share
+        self.assertEqual(rec.state, "failed")
+        self.assertIn("isn't a web address", rec.error)
+        self.assertEqual(data, b"")
+
+    def test_the_opener_opens_web_addresses_only(self):
+        import urllib.error
+        for url in (Path(__file__).as_uri(), "ftp://127.0.0.1/x", "data:,hello"):
+            with self.assertRaises(urllib.error.URLError, msg=url):
+                recorder._opener.open(url, timeout=5)
 
     def test_stop_keeps_what_was_saved(self):
         out = os.path.join(self.folder, "out.ts")

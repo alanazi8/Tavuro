@@ -519,6 +519,18 @@ def set_state(conn, source_id, key, value):
                      (source_id, key, str(value)))
 
 
+def save_server(conn, source_id, url, old_base, new_base):
+    """An Xtream account's address saved with its scheme spelled out (sources.prefer_https). Stream addresses stored
+    under the old server address move to the new one, so they keep getting the login (sources.stream_address only
+    adds it on the account's own server)."""
+    with conn:
+        conn.execute("UPDATE sources SET url=? WHERE id=?", (vault.protect(url), source_id))
+        if new_base != old_base:
+            for table in ("channels", "vod", "episodes"):
+                conn.execute(f"UPDATE {table} SET url=? || substr(url, ?) WHERE source_id=? AND substr(url, 1, ?)=?",
+                             (new_base, len(old_base) + 1, source_id, len(old_base) + 1, old_base + "/"))
+
+
 def mark_updated(conn, source_id, part, when=None):
     set_state(conn, source_id, f"updated:{part}", int(time.time() if when is None else when))
 
