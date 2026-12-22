@@ -27,7 +27,7 @@
 
 **شاهده في 35 ثانية** (مع الصوت):
 
-https://github.com/user-attachments/assets/be8c9633-77f2-4e42-88ec-3de08f06049f
+https://github.com/user-attachments/assets/c7a2dda4-f6be-435f-b0ba-442654302bff
 
 </div>
 
