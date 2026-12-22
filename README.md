@@ -25,7 +25,7 @@
 
 **See it in 35 seconds** (with sound):
 
-https://github.com/user-attachments/assets/94564620-062e-4e1b-82fa-2017f2407b5e
+https://github.com/user-attachments/assets/8dcfca5f-5380-4388-ab49-aecd00bfa31c
 
 ## Start here
 
