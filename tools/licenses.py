@@ -73,8 +73,8 @@ You may have, change and share all of it: see LICENSE, THIRD-PARTY-NOTICES.md an
 to the exact versions used here. If one stops working, ask on the project's page for a copy.
 
 Tavuro (GPL 3 or later)
-  Tavuro-{app_version}-source.zip, published beside each download of this version
-  https://github.com/alanazi8/Tavuro, commit {git("rev-parse", "HEAD")}
+  https://github.com/alanazi8/Tavuro/tree/{git("rev-parse", "HEAD")}
+  (also the "Source code" download on the page of release {app_version})
 Qt {qt} (LGPL 3)
   https://download.qt.io/official_releases/qt/{'.'.join(qt.split('.')[:2])}/{qt}/single/
 Qt for Python {qt}: PySide6 and Shiboken (LGPL 3)

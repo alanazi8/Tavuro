@@ -17,7 +17,7 @@ from unittest import mock
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QLabel, QPushButton, QVBoxLayout, QWidget
 
-from tavuro import ui, updates
+from tavuro import i18n, ui, updates
 
 INFO = {"version": "9.9.9", "size": 69_000_000, "sha256": ""}
 
@@ -51,7 +51,7 @@ def main():
         ("Downloading", downloading), ("Ready to restart", lambda: card.show_ready(None, INFO)),
         ("Something went wrong", lambda: card.show_failed("no internet connection")),
         ("Reminder, to compare", lambda: window.toast.show_reminder(
-            "Tennis Masters Final", "Atlas Sports 1  ·  starts at 20:00", window.screen().availableGeometry())),
+            "Tennis Masters Final", i18n.join(["Atlas Sports 1", ui.tr("starts at {time}", time="20:00")], "  ·  "), window.screen().availableGeometry())),
         ("Settings › Updates", lambda: window.open_settings(ui.tr("Updates")))]
     panel = QWidget(window, Qt.Tool)
     panel.setWindowTitle("Preview")

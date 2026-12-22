@@ -36,8 +36,9 @@ def copy_old_settings():
 
 def system_language():
     names = QLocale.system().uiLanguages()
-    first = names[0].split("-")[0] if names else "en"
-    return first if first in i18n.LANGUAGES else "en"
+    parts = names[0].split("-") if names else ["en"]
+    exact = f"{parts[0]}-{parts[-1]}"  # "pt-BR"; Chinese says "zh-Hans-CN"
+    return next((code for code in (exact, parts[0]) if code in i18n.LANGUAGES), "en")
 
 
 class QtTexts(QTranslator):
@@ -56,7 +57,7 @@ def setup(app, language="", direction=""):
     app.setLayoutDirection(Qt.RightToLeft if mirrored() else Qt.LeftToRight)
     if i18n.language() != "en":
         texts = QTranslator(app)
-        if texts.load(f"qtbase_{i18n.language()}", QLibraryInfo.path(QLibraryInfo.TranslationsPath)):
+        if texts.load(f"qtbase_{i18n.language().replace('-', '_')}", QLibraryInfo.path(QLibraryInfo.TranslationsPath)):
             app.installTranslator(texts)
         app.installTranslator(QtTexts(app))
         app.setLayoutDirection(Qt.RightToLeft if mirrored() else Qt.LeftToRight)

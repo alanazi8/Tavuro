@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (
 
 from . import db, i18n, icons, rtl
 from .i18n import tr
-from .common import ROW_ROLE, THEME, RowModel, SectionLabel, paint_logo, paint_playing, row_look, when_text
+from .common import ROW_ROLE, THEME, RowModel, paint_logo, paint_playing, row_look, when_text
 from .vod import PosterDelegate
 
 LIVE = "live"
@@ -220,7 +220,7 @@ class SearchPage(QScrollArea):
         layout = QVBoxLayout(body)
         layout.setContentsMargins(*rtl.margins(THEME.px(20), THEME.px(14), THEME.px(10), THEME.px(10)))
         layout.setSpacing(THEME.px(4))
-        self.title = QLabel(objectName="Title")
+        self.title = QLabel(objectName="SearchTitle", textFormat=Qt.PlainText)
         layout.addWidget(self.title)
         self.empty = QLabel(objectName="Dim", wordWrap=True)
         layout.addWidget(self.empty)
@@ -232,13 +232,16 @@ class SearchPage(QScrollArea):
             line = QHBoxLayout(header)
             line.setContentsMargins(0, THEME.px(14), 0, THEME.px(2))
             line.setSpacing(THEME.px(6))
-            count = SectionLabel(color_key="text")
+            count = QLabel(objectName="RowCount", textFormat=Qt.PlainText)
             choice = QPushButton(clicked=lambda _=False, k=kind: self._sort_menu(k), objectName="ListHeader")
+            choice.setProperty("big", True)
             arrow = QPushButton(clicked=lambda _=False, k=kind: self._toggle(k), objectName="IconButton")
             for button in (choice, arrow):
                 button.setFocusPolicy(Qt.NoFocus)
                 button.setCursor(Qt.PointingHandCursor)
             line.addWidget(arrow)
+            line.addWidget(QLabel(label, objectName="RowTitle", textFormat=Qt.PlainText))
+            line.addSpacing(THEME.px(6))
             line.addWidget(count)
             line.addStretch(1)
             line.addWidget(choice)
@@ -312,15 +315,14 @@ class SearchPage(QScrollArea):
             self.verticalScrollBar().setValue(0)
 
     def _fill(self, kind, start):
-        label, header, view, model, _delegate = self.sections[kind]
+        _label, header, view, model, _delegate = self.sections[kind]
         rows = self._results.get(kind) or []
         current = view.currentIndex().data(ROW_ROLE)
         keep = None if start or current is None else current[model.key]
         key, descending = self.sorts[kind]
         model.set_rows(sort_results(rows, kind, key, descending)[:RESULT_LIMIT])
         more = "   " + tr("(showing the first {n:,})", n=RESULT_LIMIT) if len(rows) > RESULT_LIMIT else ""
-        header.count.setText(f"{label}   {len(rows):,}{more}")
-        header.count.updateGeometry()
+        header.count.setText(f"{len(rows):,}{more}")
         header.setVisible(bool(rows))
         view.setVisible(bool(rows) and not self.collapsed[kind])
         self.sort_buttons[kind][0].setVisible(not self.collapsed[kind])
@@ -389,7 +391,8 @@ class SearchPage(QScrollArea):
         key, descending = self.sorts[kind]
         label = SEARCH_SORTS[kind][key][0]
         way = self._direction(kind, key, descending)
-        choice.setText(i18n.shown(f"{label}، {way}") if i18n.rtl() else f"{label}, {way.lower()}")
+        way = way.lower() if i18n.language() == "en" else way
+        choice.setText(i18n.shown(f"{label}{i18n.comma()}{way}"))
         choice.setIcon(icons.icon("sort", THEME.dim, selected_color=None))
         choice.setToolTip(tr("How this row is ordered. Click to change it."))
         arrow.setIcon(icons.icon(rtl.flip("chevron_right") if self.collapsed[kind] else "chevron_down", THEME.dim,

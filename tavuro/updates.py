@@ -106,8 +106,7 @@ def fetch_info():
     return read_info(raw)
 
 
-def setup_name(version):
-    return f"Tavuro-{version}-setup.exe"
+SETUP_NAME = "Tavuro-Setup.exe"   # the same in every release, so the README can link to the newest one
 
 
 def release_page(version=""):
@@ -131,7 +130,7 @@ def matches(path, info):
 def download(info, progress=lambda _percent: None, stopped=lambda: False):
     """The installer's path, checked against the signed information; None when stopped."""
     folder = updates_dir()
-    path = folder / setup_name(info["version"])
+    path = folder / SETUP_NAME
     if matches(path, info):
         return path
     shutil.rmtree(folder, ignore_errors=True)
@@ -367,9 +366,11 @@ class UpdateCard(QFrame):
             for i, (text, slot) in enumerate(items):
                 button = QPushButton(text, objectName="Primary" if row is self.rows[0] and i == 0 else "Flat",
                                      clicked=lambda _=False, run=slot: run())
-                button.setMinimumHeight(THEME.px(36))
                 button.setFocusPolicy(Qt.NoFocus)  # the arrow keys and Enter stay with the lists
                 row.addWidget(button)
+                button.ensurePolished()  # its font and padding, before the card's height is worked out
+                button.setMinimumHeight(max(THEME.px(36), button.sizeHint().height()))
+                button.show()  # in a card that's already open, the height leaves out what isn't shown yet
             row.addStretch()
         self.show_again()
 
@@ -379,6 +380,7 @@ class UpdateCard(QFrame):
         self.raise_()
 
     def place(self):
+        self.layout().invalidate()
         self.setFixedHeight(self.layout().totalHeightForWidth(self.width()))
         area, gap = self.parentWidget().rect(), THEME.px(24)
         x = area.left() + gap if rtl.mirrored() else area.right() - self.width() - gap

@@ -312,6 +312,7 @@ class SubtitleDialog(PrefsDialog):
 
 class SettingsDialog(PrefsDialog):
 
+    applyRequested = Signal()
     clearGuide = Signal()
     updateNow = Signal(str)
     checkVersion = Signal()
@@ -322,6 +323,10 @@ class SettingsDialog(PrefsDialog):
 
     def __init__(self, prefs, parent=None):
         super().__init__(prefs, parent)
+        # Everything else applies as it's changed.
+        self.apply_button = QPushButton(tr("Apply"), objectName="Apply", clicked=lambda: self.applyRequested.emit())
+        self.apply_button.setToolTip(tr("For the language and the layout direction, which need a restart. Everything "
+                                        "else applies right away."))
         self.setWindowTitle(tr("Settings"))
         self.setMinimumSize(THEME.px(820), THEME.px(560))
         layout = QVBoxLayout(self)
@@ -337,7 +342,7 @@ class SettingsDialog(PrefsDialog):
             (tr("Follow the language"), ""), (tr("Always left to right"), "ltr")])
         hint(form, tr("Arabic runs the screens from right to left. Always left to right keeps them as they are in "
                       "English, with "
-                      "Arabic text. A change shows once Tavuro restarts."))
+                      "Arabic text. To see a change, press Apply: Tavuro has to restart."))
         combo(form, tr("Theme"), "theme", [(t["label"], k) for k, t in THEMES.items()])
         combo(form, tr("Accent color"), "accent", [(label, k, _swatch(color)) for k, (label, color) in ACCENTS.items()])
         combo(form, tr("Text size"), "text_scale", [(f"{n}%" + (DEFAULT_MARK if n == 100 else ""), n)
@@ -605,9 +610,14 @@ class SettingsDialog(PrefsDialog):
         buttons.addStretch()
         close = QPushButton(tr("Close"), clicked=self.accept)
         close.setDefault(True)
+        buttons.addWidget(self.apply_button)
         buttons.addWidget(close)
         layout.addLayout(buttons)
         self._load(self.prefs)
+
+    def _update_enabled(self):
+        super()._update_enabled()
+        self.apply_button.setEnabled(rtl.would_change(self.prefs["language"], self.prefs["layout_direction"]))
 
     def set_pin_state(self, has_pin):
         self.pin_state.setText(tr("A PIN is set.") if has_pin else tr("No PIN is set: nothing is locked."))

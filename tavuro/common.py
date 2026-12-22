@@ -264,6 +264,8 @@ QPushButton#Primary {{ background: {c['spot']}; border: 1px solid {c['spot']}; c
     padding: {px(10)}px {px(22)}px; }}
 QPushButton#Primary:hover {{ background: {c['text'] if self.light else '#ffffff'}; border-color: {c['accent']}; }}
 QPushButton#Primary:pressed {{ background: {c['dim']}; }}
+QPushButton#Apply:enabled {{ background: {c['spot']}; border-color: {c['spot']}; color: {c['spot_ink']}; }}
+QPushButton#Apply:enabled:hover {{ background: {c['text'] if self.light else '#ffffff'}; border-color: {c['accent']}; }}
 QPushButton#Secondary {{ padding: {px(10)}px {px(22)}px; }}
 QPushButton#Flat {{ background: transparent; border: 1px solid transparent; padding: {px(5)}px {px(10)}px; }}
 QPushButton#Flat:hover {{ background: {c['hover2']}; }}
@@ -293,6 +295,7 @@ QWidget#ListHeaderRow {{ background: {c['panel']}; }}
 QWidget#ListHeaderRow[content="true"] {{ background: {c['bg']}; }}
 QPushButton#ListHeader {{ background: transparent; border: 1px solid transparent; color: {c['dim']}; {font('ui', 600)}
     font-size: {pt(9)}; padding: {px(5)}px {px(10)}px; text-align: left; border-radius: {px(8)}px; }}
+QPushButton#ListHeader[big="true"] {{ font-size: {pt(10)}; }}
 QPushButton#ListHeader:hover {{ background: {c['hover2']}; color: {c['text']}; }}
 
 QProgressBar {{ background: {c['hover2']}; border: none; border-radius: {px(3)}px; }}
@@ -364,6 +367,9 @@ QTabWidget::pane {{ border: 1px solid {c['border']}; border-radius: {px(10)}px; 
 QTabBar::tab {{ background: transparent; color: {c['dim']}; padding: 7px 16px; border-bottom: 2px solid transparent; }}
 QTabBar::tab:selected {{ color: {c['text']}; border-bottom: 2px solid {c['accent']}; }}
 #Title {{ {font('display', 600)} font-size: {pt(14)}; }}
+#SearchTitle {{ {font('display', 600)} font-size: {pt(17)}; }}
+#RowTitle {{ {font('display', 600)} font-size: {pt(12.5)}; }}
+#RowCount {{ font-size: {pt(11)}; color: {c['dim']}; }}
 QWidget#TopBar {{ background: {c['bg']}; border-bottom: 1px solid {c['border']}; }}
 QWidget#TopBar QLabel {{ background: transparent; }}
 #Detail QLabel {{ background: transparent; }}

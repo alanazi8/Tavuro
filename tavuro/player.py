@@ -155,7 +155,8 @@ def track_label(track):
     return i18n.join(parts, "  ·  ")
 
 
-SUB_STYLE_KEYS = ("sub-border-style", "sub-outline-color", "sub-outline-size", "sub-shadow-offset", "sub-color")
+SUB_STYLE_KEYS = ("sub-border-style", "sub-back-color", "sub-outline-color", "sub-outline-size", "sub-shadow-offset",
+                  "sub-color")
 SUB_BOX_PADDING = 8
 MPV_APP_PATHS = ("/opt/homebrew/bin/mpv", "/usr/local/bin/mpv")
 
@@ -543,15 +544,19 @@ class VideoView(_Surface):
             except (AttributeError, SystemError):
                 return
         values = dict(self._sub_style_defaults)
-        if style in ("black", "white"):
-            # An opaque box is drawn in the outline color, the outline size being its padding.
-            shade = 0 if style == "black" else 1
-            values["sub-border-style"] = "opaque-box"
-            values["sub-outline-color"] = f"{shade}/{shade}/{shade}/{max(0, min(100, opacity)) / 100:.2f}"
-            values["sub-outline-size"] = SUB_BOX_PADDING
-            values["sub-shadow-offset"] = 0
-            values["sub-color"] = "#FFFFFFFF" if style == "black" else "#FF000000"
         try:
+            if style in ("black", "white"):
+                # One box around the whole subtitle: "opaque-box" draws one per line, darker where two overlap. The
+                # padding is an invisible outline: two subtitles shown at once make room for that, not for a shadow.
+                shade = 0 if style == "black" else 1
+                box = f"{shade}/{shade}/{shade}/{max(0, min(100, opacity)) / 100:.2f}"
+                values.update({"sub-border-style": "background-box", "sub-back-color": box,
+                               "sub-outline-color": "0/0/0/0", "sub-outline-size": SUB_BOX_PADDING,
+                               "sub-shadow-offset": 0, "sub-color": "#FFFFFFFF" if style == "black" else "#FF000000"})
+                try:
+                    self._mpv["sub-border-style"] = "background-box"
+                except (TypeError, ValueError):  # an older mpv, on Linux
+                    values.update({"sub-border-style": "opaque-box", "sub-outline-color": box})
             for key, value in values.items():
                 self._mpv[key] = value
         except (AttributeError, SystemError):

@@ -11,14 +11,14 @@ if os.path.isdir(r"C:\Windows\Fonts"):
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from PySide6.QtCore import QObject, QSettings, QSize, Signal
-from PySide6.QtGui import QFontInfo, QStandardItemModel
-from PySide6.QtWidgets import QApplication
+from PySide6.QtGui import QFont, QFontInfo, QFontMetrics, QStandardItemModel
+from PySide6.QtWidgets import QApplication, QWidget
 
 from tavuro import banner, db, icons
-from tavuro.common import THEME
+from tavuro.common import TEXT_SIZES, THEME
 from tavuro.settings import DEFAULTS, SettingsDialog, load_prefs
 from tavuro.ui import CARD_ROLE, HintListView, SourcesDialog, WelcomePage, idle_card
-from tavuro.vod import placeholder_pixmap
+from tavuro.vod import fit_facts, placeholder_pixmap
 
 app = QApplication.instance() or QApplication([])
 NAMES = ["live", "guide", "movie", "series", "search", "refresh", "catchup", "playlists", "settings", "help", "star",
@@ -63,11 +63,79 @@ class EmptyStates(unittest.TestCase):
         page.m3u.click()
         self.assertEqual(asked, ["xtream", "m3u"])
 
+    def test_welcome_text_never_holds_the_window_open(self):
+        page = WelcomePage()
+        page.resize(900, 300)
+        page.show()
+        QApplication.processEvents()
+        self.assertLess(page.minimumSizeHint().height(), 300)
+        self.assertGreater(page.scroll.verticalScrollBar().maximum(), 0)
+        page.hide()
+
     def test_idle_card_scales_with_the_player(self):
         self.assertLess(idle_card(640, 360).width(), idle_card(1920, 1080).width())
 
     def test_placeholder_poster(self):
         self.assertEqual(placeholder_pixmap(QSize(150, 225), "Up", db.MOVIE).size(), QSize(150, 225))
+
+
+class Cards(unittest.TestCase):
+    def test_nothing_in_a_card_is_cut_off(self):
+        from buttons import cut_off
+        from tavuro import updates
+        from tavuro.ui import ReminderToast
+        self.addCleanup(THEME.apply)
+        self.addCleanup(app.setStyleSheet, app.styleSheet())
+        info = {"version": "9.9.9", "size": 69_000_000, "sha256": ""}
+        for size in TEXT_SIZES:
+            THEME.apply(text_size=size)
+            app.setStyleSheet(THEME.stylesheet())
+            window = QWidget()
+            window.resize(1280, 900)
+            window.show()
+            card, reminder = updates.UpdateCard(window), ReminderToast()
+
+            def check(name, part):
+                app.processEvents()
+                self.assertEqual(cut_off(part), [], f"{name}, {size}%")
+
+            for _again in range(2):  # the same card changes while it's open
+                for installed in (True, False):
+                    with mock.patch.object(updates, "can_install", return_value=installed):
+                        card.show_found(info)
+                    check("found", card)
+                card.show_progress(40)
+                check("downloading", card)
+                card.show_ready(None, info)
+                check("ready", card)
+                card.show_failed("no internet connection")
+                check("failed", card)
+            reminder.show_reminder("Tennis Masters Final, with a title long enough for two lines", "Atlas Sports 1",
+                                   window.screen().availableGeometry())
+            check("reminder", reminder)
+            image = reminder.grab().toImage()
+            self.assertEqual(image.pixelColor(image.width() // 2, 6).name(), THEME.colors["input"])
+            reminder.hide()
+            window.close()
+
+
+class PosterFacts(unittest.TestCase):
+    FACTS = ["2026", "★ 7.0", "IMDb 8.4"]
+
+    def test_ratings_are_never_cut_short(self):
+        self.addCleanup(THEME.apply)
+        for size in TEXT_SIZES:
+            THEME.apply(text_size=size)
+            fm = QFontMetrics(THEME.font(8.5, QFont.Normal, "num"))
+            text = fit_facts(fm, self.FACTS, THEME.poster.width())
+            self.assertIn("★ 7.0", text)
+            self.assertIn("IMDb 8.4", text)
+            self.assertLessEqual(fm.horizontalAdvance(text), THEME.poster.width())
+
+    def test_room_enough_keeps_everything(self):
+        fm = QFontMetrics(THEME.font(8.5, QFont.Normal, "num"))
+        self.assertEqual(fit_facts(fm, self.FACTS, 1000), "2026   ·   ★ 7.0   ·   IMDb 8.4")
+        self.assertEqual(fit_facts(fm, [], 100), "")
 
 
 class FakeVideo(QObject):
@@ -170,6 +238,15 @@ class Dialogs(unittest.TestCase):
         self.assertTrue(dialog.nothing.isVisible())
         dialog.filter.clear()
         self.assertTrue(all(card.isVisible() for card in dialog.cards))
+
+    def test_the_legal_notice_is_on_the_first_screen_and_in_help(self):
+        from tavuro import help as help_page
+        self.assertIn(help_page.NOTICE, WelcomePage().note.text())
+        self.assertIn(help_page.PERSONAL, WelcomePage().note.text())
+        with mock.patch.object(help_page.QMessageBox, "information") as shown:
+            help_page.HelpDialog().show_notice()
+        self.assertIn(help_page.NOTICE, shown.call_args.args[2])
+        self.assertIn(help_page.PERSONAL, shown.call_args.args[2])
 
     def test_settings_pages_are_all_reachable(self):
         dialog = SettingsDialog(dict(DEFAULTS))

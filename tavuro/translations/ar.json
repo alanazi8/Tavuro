@@ -1,4 +1,9 @@
 {
+  "About this language": {
+    "name": "العربية",
+    "comma": "،",
+    "right to left": true
+  },
   "About this file": [
     "Every text Tavuro shows in Arabic: the English on the left, the Arabic on the right.",
     "Change only the Arabic. Save, restart Tavuro, and it shows.",
@@ -164,9 +169,17 @@
     "Shortcuts and help": "الاختصارات والمساعدة",
     "Find a shortcut…  (for example: volume, subtitles, guide)": "ابحث عن اختصار…  (مثل: الصوت، الترجمة، الدليل)",
     "No shortcut matches. Try another word.": "لا يوجد اختصار مطابق. جرّب كلمة أخرى.",
+    "Tavuro is a media player only. It doesn't include, provide, sell or link to any channels, streams or subscriptions. You're responsible for what you add to it and for having the right to watch it. Please don't use it to watch content without permission. Tavuro isn't affiliated with any TV provider.": "تطبيق Tavuro مشغّل وسائط فقط. لا يتضمّن أي قنوات أو روابط بث أو اشتراكات، ولا يوفّرها ولا يبيعها ولا يحيل إليها. أنت مسؤول عمّا تضيفه إليه وعن أن يكون لك الحق في مشاهدته. يُرجى عدم استخدامه لمشاهدة محتوى دون إذن. ولا يتبع Tavuro أي مزوّد خدمة تلفزيونية.",
+    "Recording and downloading are for your own use, where the law and your provider allow it.": "التسجيل والتنزيل لاستخدامك الشخصي، في حدود ما يسمح به القانون ومزوّد الخدمة.",
+    "Tavuro doesn't host any content, so a request to remove something has to go to whoever hosts it.": "لا يستضيف Tavuro أي محتوى، لذلك تُوجَّه طلبات إزالة المحتوى إلى الجهة التي تستضيفه.",
+    "Channel names, logos and other trademarks belong to their owners.": "أسماء القنوات وشعاراتها والعلامات التجارية الأخرى ملك لأصحابها.",
+    "I made this app to be useful and to do good, and I don't condone using it for anything that displeases God.": "صنعتُ هذا التطبيق لما فيه خير ونفع، ولا أُحِلّ استخدامه فيما لا يرضي الله.",
+    "Legal notice": "إشعار قانوني",
     "{app} {version}  ·  Free software (GNU GPL v3 or later), no warranty: see LICENSE next to the app  ·  A player only: it comes with no channels": "{app} {version}  ·  برنامج حر (GNU GPL v3 أو أحدث) بلا أي ضمان: انظر ملف `LICENSE` بجانب التطبيق  ·  مشغّل فقط: لا يأتي بأي قنوات",
     "Open logs folder": "فتح مجلد السجلات",
     "tavuro.log, and freeze.log or crash.log if Tavuro ever froze or crashed. Logins and stream addresses are left out.": "`tavuro.log`، وكذلك `freeze.log` أو `crash.log` إن سبق أن تجمّد Tavuro أو انهار. بيانات الدخول وعناوين البث غير مدرجة فيها.",
+    "Apply": "تطبيق",
+    "For the language and the layout direction, which need a restart. Everything else applies right away.": "للّغة واتجاه الواجهة، فتغييرهما يحتاج إلى إعادة التشغيل. بقية الإعدادات تُطبَّق فورًا.",
     "Close": "إغلاق"
   },
   "IMDb": {
@@ -365,7 +378,7 @@
     "Layout direction": "اتجاه الواجهة",
     "Follow the language": "حسب اللغة",
     "Always left to right": "من اليسار إلى اليمين دائمًا",
-    "Arabic runs the screens from right to left. Always left to right keeps them as they are in English, with Arabic text. A change shows once Tavuro restarts.": "تُعرض الشاشات مع العربية من اليمين إلى اليسار. خيار «من اليسار إلى اليمين دائمًا» يُبقي ترتيب الشاشات كما هو بالإنجليزية مع بقاء النص بالعربية. يظهر التغيير بعد إعادة تشغيل Tavuro.",
+    "Arabic runs the screens from right to left. Always left to right keeps them as they are in English, with Arabic text. To see a change, press Apply: Tavuro has to restart.": "تُعرض الشاشات مع العربية من اليمين إلى اليسار. خيار «من اليسار إلى اليمين دائمًا» يُبقي ترتيب الشاشات كما هو بالإنجليزية مع بقاء النص بالعربية. لرؤية التغيير اضغط «تطبيق»، إذ يحتاج Tavuro إلى إعادة التشغيل.",
     "Theme": "السمة",
     "Accent color": "اللون الأساسي",
     "Text size": "حجم النص",

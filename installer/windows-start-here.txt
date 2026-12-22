@@ -16,8 +16,6 @@ You need: Windows 10 or 11 (64-bit) and an internet connection. No installing, n
   c. The first time, Windows may say "Windows protected your PC". It says that for any program
      that isn't signed with a paid code-signing certificate, which Tavuro isn't (yet); it isn't
      a sign that something is wrong. Click "More info", then "Run anyway". It only asks once.
-     To check the file is exactly the one published, compare its SHA-256 fingerprint
-     (Get-FileHash in PowerShell) with Tavuro-<version>-SHA256SUMS.txt on the release page.
 
 
 2. Add your provider
@@ -45,18 +43,17 @@ Worth knowing
   - Settings (the gear, top right): themes, text size, picture quality, smooth motion, NVIDIA
     RTX Super Resolution, playing in another player (MPC-HC, VLC), parental PIN, and Backup to
     move everything to another computer.
+  - This is the portable copy: your playlists and settings are in the "data" folder here, not
+    on the PC itself. portable.txt says more about it.
   - Your logins are saved encrypted for your Windows account.
 
 
 Updating
 --------
-Close Tavuro, then replace this folder with the new one. Your playlists and settings are
-kept (they're stored in your Windows account, not in this folder; the portable copy keeps them
-in its own "data" folder, so copy that across).
+Close Tavuro, unzip the new version, and copy the "data" folder from this folder into the new
+one. It holds your playlists and settings. Then delete this folder.
 
 
 Removing it
 -----------
-Delete this folder. To remove your playlists and settings too, delete the folder
-  %APPDATA%\Tavuro
-(paste that into the File Explorer address bar and press Enter).
+Delete this folder. Your playlists and settings go with it.

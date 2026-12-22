@@ -6,8 +6,11 @@ $iscc = @("$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe", "${env:ProgramFile
     Where-Object { Test-Path $_ } | Select-Object -First 1
 if (-not $iscc) { throw "Inno Setup 6 is missing: winget install --id JRSoftware.InnoSetup -e --scope user" }
 if (git status --porcelain) {
-    throw "Commit the source first: the Mac zip and the source zip are made from the last commit"
+    throw "Commit the source first: the Mac zip and GitHub's source download are made from the last commit"
 }
+# Written by hand for each version.
+$news = (Get-Content installer\whats-new.md -Raw -Encoding utf8).Trim()
+if ($news -notmatch "(?m)^## What's new in $([regex]::Escape($version))\s*$") { throw "installer\whats-new.md isn't about $version" }
 
 .\build.ps1
 New-Item -ItemType Directory -Force release | Out-Null
@@ -20,31 +23,24 @@ function New-Zip($folder, $zip) {
 & $iscc /Q "/DAppVersion=$version" installer\Tavuro.iss
 if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed" }
 
-& .\.venv\Scripts\python.exe tools\release_key.py sign "release\Tavuro-$version-setup.exe" $version release\update.json
+& .\.venv\Scripts\python.exe tools\release_key.py sign "release\Tavuro-Setup.exe" $version release\update.json
 if ($LASTEXITCODE -ne 0) { throw "The update isn't signed: installed copies would never get this version" }
 
-foreach ($portable in $false, $true) {
-    $stage = Join-Path $env:TEMP "tavuro-zip-$version-$portable"
-    if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
-    New-Item -ItemType Directory $stage | Out-Null
-    $app = Join-Path $stage "Tavuro"
-    Copy-Item dist\Tavuro $app -Recurse
-    Copy-Item installer\windows-start-here.txt (Join-Path $app "START HERE.txt")
-    if ($portable) { Copy-Item installer\portable.txt $app }
-    $name = if ($portable) { "portable-windows-x64" } else { "windows-x64" }
-    New-Zip $app "release\Tavuro-$version-$name.zip"
-    Remove-Item $stage -Recurse -Force
-}
+$stage = Join-Path $env:TEMP "tavuro-zip-$version"
+if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
+New-Item -ItemType Directory $stage | Out-Null
+$app = Join-Path $stage "Tavuro"
+Copy-Item dist\Tavuro $app -Recurse
+Copy-Item installer\windows-start-here.txt (Join-Path $app "START HERE.txt")
+Copy-Item installer\portable.txt $app
+New-Zip $app "release\Tavuro-Portable.zip"
+Remove-Item $stage -Recurse -Force
 
-$mac = "release\Tavuro-$version-macos.zip"
+$mac = "release\Tavuro-Mac.zip"
 if (Test-Path $mac) { Remove-Item $mac }
 git archive --format=zip --prefix=Tavuro/ -o $mac HEAD `
     LICENSE README.md README.ar.md THIRD-PARTY-NOTICES.md licenses assets main.py requirements.txt run-macos.sh tavuro
 if ($LASTEXITCODE -ne 0) { throw "git archive failed" }
-# The GPL's side of it: Tavuro's own source, and where the rest comes from.
-git archive --format=zip --prefix="Tavuro-$version-source/" -o "release\Tavuro-$version-source.zip" HEAD
-if ($LASTEXITCODE -ne 0) { throw "git archive failed" }
-Copy-Item dist\Tavuro\SOURCES.txt "release\Tavuro-$version-SOURCES.txt"
 Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
 $archive = [IO.Compression.ZipFile]::Open((Resolve-Path $mac), "Update")
 try {
@@ -52,14 +48,14 @@ try {
         "Tavuro/START HERE.txt") | Out-Null
 } finally { $archive.Dispose() }
 
-(Get-Content installer\how-to-install.txt -Raw).Replace("{version}", $version) |
-    Set-Content "release\Tavuro-$version-HOW TO INSTALL.txt" -Encoding utf8
+# The text of the release's page. The app's own source is GitHub's "Source code" download; the page and SOURCES.txt in
+# the app link the rest, as the GPL asks.
+$page = "release\page-$version.md"
+$releases = (Select-String -Path tavuro\updates.py -Pattern '^RELEASES = "(.+)"').Matches[0].Groups[1].Value
+$sources = (Get-Content dist\Tavuro\SOURCES.txt -Raw -Encoding utf8).Trim()
+(Get-Content installer\release-page.md -Raw -Encoding utf8).Replace("{news}", $news).Replace("{sources}", $sources).
+    Replace("{files}", "$releases/download/v$version").Replace("{version}", $version) | Set-Content $page -Encoding utf8
 
-$sums = "release\Tavuro-$version-SHA256SUMS.txt"
-$lines = @("SHA-256 fingerprints for Tavuro $version. Check a download with:",
-           "  Windows PowerShell:  Get-FileHash <file>        Mac Terminal:  shasum -a 256 <file>", "")
-$lines += Get-ChildItem release\*$version* -Exclude *SHA256SUMS* | Sort-Object Name |
-    ForEach-Object { "{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name }
-$lines | Set-Content $sums -Encoding utf8
-"Upload release\update.json with them: thats what installed copies look for"
-Get-ChildItem release\*$version* | ForEach-Object { "{0}  {1:N1} MB" -f $_.Name, ($_.Length / 1MB) }
+"Upload these four to the release, with $page as its text:"
+$upload = "Tavuro-Setup.exe", "Tavuro-Portable.zip", "Tavuro-Mac.zip", "update.json"
+$upload | ForEach-Object { "  release\{0}  {1:N1} MB" -f $_, ((Get-Item "release\$_").Length / 1MB) }

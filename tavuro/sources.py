@@ -981,6 +981,5 @@ def refresh_source(conn, source_id, progress, changed=lambda: None, keep_days=DE
                     lines.append(trn("{n} past program filled in", "{n:,} past programs filled in", added))
             except Exception as e:
                 failures.append(tr("filling in past programs failed: {error}", error=str(e)))
-    comma = "، " if i18n.rtl() else ", "
-    done = comma.join(lines) or tr("nothing new")
+    done = i18n.comma().join(lines) or tr("nothing new")
     return i18n.shown(f"{i18n.iso(name)}: {done}" + "".join(f"  ·  {f}" for f in failures))

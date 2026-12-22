@@ -114,7 +114,10 @@ class Wording(unittest.TestCase):
     def test_no_screen_or_document_has_the_old_name(self):
         for english, arabic in i18n.load("ar").items():
             self.assertNotRegex(f"{english} {arabic}", re.compile(OLD_NAME, re.I))
-        for path in (*ROOT.glob("*.md"), *(ROOT / "installer").glob("*.txt")):
+        for path in (*ROOT.glob("README*.md"), ROOT / "THIRD-PARTY-NOTICES.md",
+                     *(ROOT / "installer").glob("*.*")):
+            if path.suffix == ".iss":  # it removes the old name's files
+                continue
             self.assertNotRegex(path.read_text("utf-8"), re.compile(OLD_NAME, re.I), path.name)
 
 

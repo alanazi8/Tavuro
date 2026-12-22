@@ -1,6 +1,7 @@
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QScrollArea, QVBoxLayout, QWidget,
+    QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton, QScrollArea,
+    QVBoxLayout, QWidget,
 )
 
 from . import APP_NAME, APP_VERSION, i18n, icons, rtl
@@ -65,6 +66,16 @@ SECTIONS = [
     ]),
 ]
 COLUMNS = 3
+NOTICE = tr("Tavuro is a media player only. It doesn't include, provide, sell or link to any channels, streams or "
+            "subscriptions. You're responsible for what you add to it and for having the right to watch it. Please don't "
+            "use it to watch content without permission. Tavuro isn't affiliated with any TV provider.")
+PERSONAL = tr("I made this app to be useful and to do good, and I don't condone using it for anything that displeases God.")
+FULL_NOTICE = "\n\n".join((
+    NOTICE,
+    tr("Recording and downloading are for your own use, where the law and your provider allow it."),
+    tr("Tavuro doesn't host any content, so a request to remove something has to go to whoever hosts it."),
+    tr("Channel names, logos and other trademarks belong to their owners."),
+    PERSONAL))
 
 
 def key_chips(keys):
@@ -146,6 +157,7 @@ class HelpDialog(QDialog):
                               "LICENSE next to the app  ·  A player only: it comes with no channels",
                                  app=APP_NAME, version=APP_VERSION),
                               objectName="Dim", wordWrap=True), 1)
+        foot.addWidget(QPushButton(tr("Legal notice"), clicked=self.show_notice))
         logs = QPushButton(tr("Open logs folder"), clicked=self._open_logs)
         logs.setToolTip(tr("tavuro.log, and freeze.log or crash.log if Tavuro ever froze or crashed. "
                            "Logins and stream addresses are left out."))
@@ -154,6 +166,9 @@ class HelpDialog(QDialog):
         close.setDefault(True)
         foot.addWidget(close)
         layout.addLayout(foot)
+
+    def show_notice(self):
+        QMessageBox.information(self, tr("Legal notice"), FULL_NOTICE)
 
     @staticmethod
     def _open_logs():

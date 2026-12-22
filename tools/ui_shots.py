@@ -83,30 +83,30 @@ CHANNELS = {
              "Civic Channel", "The Wire 360"],
     "Sports": ["Atlas Sports 1 ᵁᴴᴰ", "Atlas Sports 2", "Velocity Motor", "Pitchside", "Courtline Tennis",
                "Fairway Golf", "Summit Fight Night", "Atlas Sports 3"],
-    "Movies": ["Cinema One", "Cinema Two", "Reel Classics", "Noir Channel", "Premiere 4K ³⁸⁴⁰ᵖ", "Matinee"],
+    "Movies": ["Silver Reel 1", "Silver Reel 2", "Reel Classics", "Noir Channel", "Premiere 4K ³⁸⁴⁰ᵖ", "Matinee"],
     "Kids": ["Kite Kids", "Little Owls", "Pixel Junior", "Toon Lagoon"],
-    "Documentary": ["Field & Forest", "Deep Blue", "History Vault", "Orbit Science", "Wild Frontier"],
+    "Documentary": ["Field & Forest", "Deep Blue", "Old Worlds", "Orbit Science", "Wild Frontier"],
     "Music": ["Pulse Hits", "Velvet Jazz", "Concert Hall"],
-    "AR | عربي": ["الشرق نيوز", "نجوم دراما", "أفلام الخليج", "سبورت عربي 1"],
+    "AR | عربي": ["المدار نيوز", "نجوم دراما", "أفلام الخليج", "سبورت عربي 1"],
     "Lifestyle": ["Table & Fork", "Home Remade", "Open Road Travel"],
 }
 SHOWS = {
     "News": ["Morning Briefing", "World Tonight", "Markets Now", "The Debate", "Newsroom Live", "Weather Watch",
              "Breaking: Election Night", "Inside Politics", "Global Desk"],
-    "Sports": ["Premier Matchday Live", "Formula Weekend: Qualifying", "Tennis Masters Final", "Golf Open: Round 3",
+    "Sports": ["Matchday Live", "Formula Weekend: Qualifying", "Tennis Masters Final", "Golf Open: Round 3",
                "Fight Night Countdown", "Goals of the Week", "Basketball Tonight", "Champions Highlights"],
     "Movies": ["The Long Harbor", "Paper Lanterns", "North of Nowhere", "City of Glass", "The Quiet Year",
-               "Last Train to Lisbon", "Saltwater", "A Winter Garden"],
+               "The Slow Train", "Saltwater", "A Winter Garden"],
     "Kids": ["Bramble & Bee", "Rocket Pals", "The Lighthouse Mice", "Doodle Town", "Captain Pebble"],
     "Documentary": ["Planet of Ice", "The Coral Cities", "Engines of War", "Night Sky Atlas", "Rivers of Africa",
                     "Secrets of the Pyramids"],
     "Music": ["Top 40 Countdown", "Late Jazz Session", "Live at the Hall", "Rewind: 90s"],
     "AR | عربي": ["نشرة الأخبار", "مسلسل الحارة", "سهرة الخميس", "الدوري اليوم", "برنامج الصباح"],
-    "Lifestyle": ["Kitchen Rules", "Weekend Makeover", "Roads of Patagonia", "Street Food Asia"],
+    "Lifestyle": ["The Slow Kitchen", "Weekend Makeover", "Roads of Patagonia", "Street Food Asia"],
 }
 BLURBS = [
     "Live coverage with reports from around the world and analysis from the studio.",
-    "The final round, with the title on the line and three players within a shot of the lead.",
+    "The deciding round, with the title on the line and nothing between the two rivals.",
     "A widowed lighthouse keeper takes in a stranger washed ashore in a storm.",
     "The week's best moments, goals and saves, with interviews from the dressing room.",
     "A journey along the coral reefs of the Indian Ocean, filmed over three years.",
@@ -115,7 +115,7 @@ BLURBS = [
 MOVIE_CATS = ["4K UHD", "Action", "Drama", "Comedy", "Family", "Thriller", "Sci-Fi", "Arabic Movies"]
 MOVIES = [
     ("The Long Harbor", 2024, "7.4"), ("Paper Lanterns", 2023, "6.9"), ("North of Nowhere", 2025, "7.8"),
-    ("City of Glass", 2022, "6.5"), ("The Quiet Year", 2024, "8.1"), ("Last Train to Lisbon", 2021, "7.1"),
+    ("City of Glass", 2022, "6.5"), ("The Quiet Year", 2024, "8.1"), ("The Slow Train", 2021, "7.1"),
     ("Saltwater", 2025, "6.8"), ("A Winter Garden", 2023, "7.0"), ("Ironclad", 2024, "6.2"),
     ("The Cartographer", 2022, "7.6"), ("Static", 2025, "5.9"), ("Golden Hour", 2023, "7.3"),
     ("Fault Line", 2024, "6.6"), ("The Orchard", 2021, "7.9"), ("Night Ferry", 2025, "7.2"),
@@ -123,7 +123,7 @@ MOVIES = [
     ("Dune Road", 2025, "7.0"), ("Small Hours", 2022, "7.5"), ("Echo Park", 2021, "6.7"),
     ("The Archivist", 2024, "8.0"), ("Red Meridian", 2023, "6.3"), ("Copper Sky", 2025, "7.1"),
     ("Undertow", 2024, "6.9"), ("The Pilot", 2022, "7.2"), ("Wildflower", 2023, "7.4"),
-    ("Borderlands", 2025, "6.0"), ("Low Tide", 2021, "7.6"), ("The Visitor", 2024, "6.8"),
+    ("Border Lights", 2025, "6.0"), ("Low Tide", 2021, "7.6"), ("The Visitor", 2024, "6.8"),
     ("Starling", 2023, "7.3"), ("Parallel", 2025, "6.5"),
 ]
 SERIES = [("Blackwater Bay", 2023, 3), ("The Firm Ground", 2024, 2), ("Signal Lost", 2025, 1),
@@ -297,7 +297,7 @@ def seed(folder):
                 k += 1
                 start = time.strftime("%Y%m%d%H%M%S +0000", time.gmtime(t))
                 stop = time.strftime("%Y%m%d%H%M%S +0000", time.gmtime(t + length))
-                desc = random.choice(BLURBS)
+                desc = random.choice({"News": BLURBS[:1] + BLURBS[5:], "Sports": BLURBS[1:2] + BLURBS[3:4]}.get(grp, BLURBS))
                 xml.append(f'<programme start="{start}" stop="{stop}" channel="{cid}"><title>{escape(title)}</title>'
                            f"<desc>{escape(desc)}</desc></programme>")
                 t += length
@@ -330,7 +330,7 @@ def seed(folder):
         for j, (title, year, _s) in enumerate(SERIES):
             lib.conn.execute("UPDATE vod SET rating=?, year=?, plot=? WHERE source_id=? AND kind='series' AND name=?",
                              (f"{6.5 + (j % 5) * 0.4:.1f}", str(year), BLURBS[(j + 2) % len(BLURBS)], sid, title))
-    for name in ("Meridian News", "Atlas Sports 1 ᵁᴴᴰ", "Cinema One", "Deep Blue", "الشرق نيوز"):
+    for name in ("Meridian News", "Atlas Sports 1 ᵁᴴᴰ", "Cinema One", "Deep Blue", "المدار نيوز"):
         lib.toggle_favorite(sid, name)
     for name in ("Harbor 24", "Pitchside", "Meridian News", "Velvet Jazz"):
         lib.add_recent(sid, name)
@@ -554,6 +554,19 @@ def main():
         QTimer.singleShot(400, lambda: (shoot(app.activeModalWidget() or win, out, name("help")),
                                         (app.activeModalWidget() or win).close()))
         win.show_help()
+    if want("apply"):  # Settings with another language picked, waiting for Apply
+        def pick():
+            box = win.settings_dialog.combos["language"]
+            box.setCurrentIndex(box.findData("en" if args.lang == "ar" else "ar"))
+            shoot(win.settings_dialog, out, name("apply"))
+            box.setCurrentIndex(box.findData(args.lang))
+            win.settings_dialog.close()
+        QTimer.singleShot(400, pick)
+        win.open_settings()
+    if want("notice"):
+        QTimer.singleShot(400, lambda: (shoot(app.activeModalWidget() or win, out, name("notice")),
+                                        (app.activeModalWidget() or win).close()))
+        ui.HelpDialog(win).show_notice()
     win.closing = True
     print("data folder:", DATA)
 

@@ -97,7 +97,7 @@ def sign(setup, version, out):
     signature = base64.b64encode(key.sign(updates.SIGNED_AS + signed.encode())).decode()
     text = json.dumps({"signed": signed, "signature": signature}, indent=2) + "\n"
     info = updates.read_info(text)  # as the app will
-    if Path(setup).name != updates.setup_name(version) or not updates.matches(Path(setup), info):
+    if Path(setup).name != updates.SETUP_NAME or not updates.matches(Path(setup), info):
         sys.exit("The signed information doesn't fit that installer")
     Path(out).write_text(text, encoding="utf-8", newline="\n")
     print(f"Signed the update to {version}")

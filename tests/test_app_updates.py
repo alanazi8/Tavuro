@@ -95,7 +95,7 @@ class Download(unittest.TestCase):
         path, opened = self.get(SETUP)
         self.assertEqual(path.read_bytes(), SETUP)
         self.assertEqual(opened.call_args[0][0],
-                         f"{updates.RELEASES}/download/v99.0.0/Tavuro-99.0.0-setup.exe")
+                         f"{updates.RELEASES}/download/v99.0.0/Tavuro-Setup.exe")
         _path, opened = self.get(b"")
         opened.assert_not_called()
 

@@ -1,20 +1,130 @@
-**English** | [العربية](README.ar.md)
+<p align="center">
+  <img src="docs/images/logo.png" width="112" alt="Tavuro logo">
+</p>
 
-# Tavuro
+<h1 align="center">Tavuro</h1>
 
-An IPTV player for Windows, macOS and Linux: M3U playlists and Xtream Codes accounts, a TV guide with catch-up, recording, and movies and series with resume. In English and Arabic.
+<p align="center">
+  A free IPTV player for the subscription you already have.<br>
+  Live TV, a TV guide with catch-up, recording, movies and series.
+</p>
 
-It comes with no channels or content. Add your own playlist or account from a provider you're entitled to use. Press **F1** in the app for the shortcuts.
+<p align="center">
+  <strong><a href="../../releases/latest/download/Tavuro-Setup.exe">Download for Windows</a></strong>
+  · <a href="../../releases/latest/download/Tavuro-Portable.zip">Portable, no install</a>
+  · <a href="../../releases/latest/download/Tavuro-Mac.zip">Mac</a>
+  · <a href="../../releases">All versions</a>
+</p>
 
-Built with help from [Claude](https://claude.com), Anthropic's AI assistant.
+<p align="center">
+  Windows 10 and 11 · macOS 14 or later · Linux<br>
+  <strong>English</strong> · <a href="README.ar.md">العربية</a>
+</p>
 
-## Install
+![Live TV in Tavuro](docs/images/live-en.png)
 
-**Windows 10 or 11, 64-bit:** get the installer, zip or portable zip from [Releases](../../releases). The app isn't code-signed, so Windows warns the first time: **More info** › **Run anyway**.
+## Start here
 
-**macOS 14 or later:** install [Homebrew](https://brew.sh), then run `bash run-macos.sh` in this folder, each time you want to open the app.
+1. [Download Tavuro](../../releases/latest/download/Tavuro-Setup.exe), open the file and follow the steps.
+2. Add your provider: an **Xtream Codes account** (server, username and password) or an **M3U playlist** (a link or a file).
+3. Pick a channel and press <kbd>Enter</kbd>. Press it again for fullscreen, or <kbd>F1</kbd> for all the shortcuts.
 
-**Linux:** install Python 3.12 or newer and libmpv, then:
+Tavuro comes with no channels. You need your own playlist or account, from a provider you're entitled to use.
+
+## What it does
+
+- **Live TV:** categories, favorites, your own folders and fast search.
+- **TV guide:** every channel on a timeline, with catch-up for programs you missed and reminders for the next ones.
+- **Movies and series:** posters, ratings, and resume where you stopped.
+- **Recording:** record now or schedule it from the guide. Downloads for movies and episodes.
+- **Picture and sound:** 4K, HDR, subtitles and audio tracks, or your favorite player such as VLC.
+- **Yours to set up:** themes, text size, a parental PIN, and a backup to move everything to another computer.
+- **Fully in Arabic too**, with screens that run from right to left.
+
+| TV guide | Movies |
+|---|---|
+| ![The TV guide](docs/images/guide-en.png) | ![Movies](docs/images/movies-en.png) |
+
+The channels and movies in these pictures are made up.
+
+## Questions
+
+<details>
+<summary><strong>Why does Windows warn me the first time?</strong></summary>
+
+<br>
+
+Tavuro isn't signed with a paid certificate, so Windows says "Windows protected your PC". Click **More info**, then **Run anyway**. Download it only from the [releases page](../../releases).
+
+</details>
+
+<details>
+<summary><strong>Which file do I need?</strong></summary>
+
+<br>
+
+- **Tavuro-Setup.exe** is the one for most people.
+- **Tavuro-Portable.zip** runs without installing, from any folder or a USB stick. It keeps its playlists and settings in its own folder.
+- **Tavuro-Mac.zip** is for a Mac. `START HERE.txt` inside has the steps.
+
+You never need `update.json`: the app reads it to find new versions.
+
+</details>
+
+<details>
+<summary><strong>How do I get new versions?</strong></summary>
+
+<br>
+
+A small card in the app tells you. If you used the installer, one click updates it. The portable, Mac and Linux copies open the download page. You can change how often it looks, or turn it off, in **Settings** › **Updates**.
+
+</details>
+
+<details>
+<summary><strong>How do I change the language?</strong></summary>
+
+<br>
+
+**Settings** › **Appearance** › **Language**, then **Apply**. The app starts in your computer's language if that is English or Arabic. **Layout direction**, just below, can keep the screens left to right with Arabic text.
+
+</details>
+
+<details>
+<summary><strong>Where is my data, and what does the app send?</strong></summary>
+
+<br>
+
+Everything stays on your computer, and account logins are encrypted (on Linux without a login keyring they're stored as typed). There is no telemetry. The app asks GitHub once a day whether there is a new version, and sends nothing about you.
+
+- Windows: `%APPDATA%\Tavuro`
+- macOS: `~/Library/Application Support/Tavuro`
+- Linux: `~/.local/share/Tavuro`
+
+**Don't share `library.db`:** M3U channel addresses are stored as the provider wrote them, which often includes your login.
+
+</details>
+
+## Mac and Linux
+
+<details>
+<summary><strong>macOS 14 or later</strong></summary>
+
+<br>
+
+Install [Homebrew](https://brew.sh). Then, in the Tavuro folder, run this each time you want to open the app:
+
+```bash
+bash run-macos.sh
+```
+
+</details>
+
+<details>
+<summary><strong>Linux</strong></summary>
+
+<br>
+
+Install Python 3.12 or newer and libmpv, then:
 
 ```bash
 python3 -m venv .venv
@@ -22,13 +132,14 @@ python3 -m venv .venv
 .venv/bin/python main.py
 ```
 
-## Language
+</details>
 
-The app starts in your computer's language if that is English or Arabic. To change it: **Settings** › **Appearance** › **Language**. Arabic runs the screens from right to left; **Layout direction**, just below, can keep them left to right with Arabic text.
+## For developers
 
-The Arabic texts are in [tavuro/translations/ar.json](tavuro/translations/ar.json): English first, then the translation. Change only the Arabic, then restart the app.
+<details>
+<summary><strong>Build on Windows</strong></summary>
 
-## Build on Windows
+<br>
 
 Needs Python 3.14, 64-bit, and the [GitHub CLI](https://cli.github.com) signed in (it notes the exact source of each libmpv for the GPL).
 
@@ -40,18 +151,33 @@ python -m venv .venv
 .\tools\package.ps1                # release files (needs Inno Setup 6)
 ```
 
-Tests, with `vendor` on the `PATH`: `.\.venv\Scripts\python.exe -m unittest discover -s tests -t tests`
+Tests: `.\tools\test.ps1`, in PowerShell 7.
 
 libmpv decodes everything a provider sends, so update it about once a month.
 
-## Your data
+</details>
 
-There is no telemetry. The app asks GitHub once a day whether there is a new version, and sends nothing about you (Settings › Updates can turn that off). Everything stays in `%APPDATA%\Tavuro`, `~/Library/Application Support/Tavuro` or `~/.local/share/Tavuro`, with account logins encrypted (stored as typed on Linux without a login keyring).
+<details>
+<summary><strong>Add your language, or fix a translation</strong></summary>
 
-**Don't share `library.db`:** M3U channel addresses are stored as the provider wrote them, which often includes your login.
+<br>
 
-Ideas not built yet are in [TODO.md](TODO.md).
+Each language is one file in [tavuro/translations](tavuro/translations), and you don't need to know how to program. The [short guide](tavuro/translations/README.md) has the steps: copy the template, write your words next to the English, and open a pull request with that one file. Whatever isn't translated yet shows in English.
+
+</details>
+
+## Legal notice
+
+Tavuro is a media player only. It doesn't include, provide, sell or link to any channels, streams or subscriptions. You're responsible for what you add to it and for having the right to watch it. Please don't use it to watch content without permission. Tavuro isn't affiliated with any TV provider.
+
+- Recording and downloading are for your own use, where the law and your provider allow it.
+- Tavuro doesn't host any content, so a request to remove something has to go to whoever hosts it.
+- Channel names, logos and other trademarks belong to their owners.
+
+I made this app to be useful and to do good, and I don't condone using it for anything that displeases God.
 
 ## License
 
 [GPL 3 or later](LICENSE), with bundled software listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). Ratings are for personal and non-commercial use: Information courtesy of IMDb (https://www.imdb.com). Used with permission.
+
+Built with help from [Claude](https://claude.com), Anthropic's AI assistant.

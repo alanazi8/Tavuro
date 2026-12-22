@@ -96,6 +96,16 @@ def placeholder_pixmap(size, name, kind):
     return pixmap
 
 
+def fit_facts(fm, facts, width):
+    """The year and ratings under a poster: closer together before the year goes, so no rating is cut short."""
+    for start in range(len(facts)):
+        for sep in ("   ·   ", "  ·  ", " · "):
+            text = i18n.join(facts[start:], sep)
+            if fm.horizontalAdvance(text) <= width:
+                return text
+    return fm.elidedText(i18n.join(facts[-1:]), Qt.ElideRight, width)
+
+
 class PosterDelegate(QStyledItemDelegate):
     def __init__(self, view, model, posters):
         super().__init__(view)
@@ -247,8 +257,7 @@ class PosterDelegate(QStyledItemDelegate):
             if imdb:
                 facts.append(f"IMDb {score_text(imdb)}")
             p.setPen(t.dim)
-            p.drawText(QRect(x, y, width, sfm.height()), Qt.AlignLeft | Qt.AlignTop,
-                       sfm.elidedText(i18n.join(facts), Qt.ElideRight, width))
+            p.drawText(QRect(x, y, width, sfm.height()), Qt.AlignLeft | Qt.AlignTop, fit_facts(sfm, facts, width))
         p.restore()
 
 

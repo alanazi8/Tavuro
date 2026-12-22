@@ -1,32 +1,138 @@
+<p align="center">
+  <img src="docs/images/logo.png" width="112" alt="شعار Tavuro">
+</p>
+
+<h1 align="center">Tavuro</h1>
+
+<p align="center" dir="rtl">
+  مشغّل IPTV مجاني للاشتراك الذي لديك.<br>
+  بث مباشر، ودليل برامج مع الإعادة، وتسجيل، وأفلام ومسلسلات.
+</p>
+
+<p align="center" dir="rtl">
+  <strong><a href="../../releases/latest/download/Tavuro-Setup.exe">تنزيل لنظام Windows</a></strong>
+  · <a href="../../releases/latest/download/Tavuro-Portable.zip">نسخة محمولة بلا تثبيت</a>
+  · <a href="../../releases/latest/download/Tavuro-Mac.zip">Mac</a>
+  · <a href="../../releases">كل الإصدارات</a>
+</p>
+
+<p align="center" dir="rtl">
+  &rlm;Windows 10 و11 · macOS 14 أو أحدث · Linux<br>
+  <strong>العربية</strong> · <a href="README.md">English</a>
+</p>
+
+![البث المباشر في Tavuro](docs/images/live-ar.png)
+
 <div dir="rtl">
 
-&rlm;[English](README.md) | **العربية**
+## ابدأ من هنا
 
-# &rlm;Tavuro
+1. [نزّل Tavuro](../../releases/latest/download/Tavuro-Setup.exe)، ثم افتح الملف واتبع الخطوات.
+2. أضف مزوّد الخدمة: **حساب Xtream Codes** (عنوان الخادم واسم المستخدم وكلمة المرور) أو **قائمة تشغيل M3U** (رابط أو ملف).
+3. اختر قناة واضغط <kbd>Enter</kbd>. اضغطه مرة أخرى لملء الشاشة، أو اضغط <kbd>F1</kbd> لعرض كل الاختصارات.
 
-مشغّل IPTV لأنظمة Windows وmacOS وLinux: قوائم تشغيل M3U وحسابات Xtream Codes، ودليل برامج مع الإعادة، وتسجيل، وأفلام ومسلسلات تكملها من حيث توقفت. واجهته بالعربية والإنجليزية.
+لا يأتي التطبيق بأي قنوات. تحتاج إلى قائمة تشغيل أو حساب من مزوّد خدمة يحق لك استخدامه.
 
-لا يأتي التطبيق بأي قنوات أو محتوى. أضف قائمة تشغيلك أو حسابك من مزوّد خدمة يحق لك استخدامه. اضغط **F1** داخل التطبيق لعرض الاختصارات.
+## ماذا يقدّم؟
 
-بُني هذا التطبيق بمساعدة [Claude](https://claude.com)، مساعد الذكاء الاصطناعي من Anthropic.
+- **البث المباشر:** تصنيفات ومفضلة ومجلدات خاصة بك وبحث سريع.
+- **دليل البرامج:** كل القنوات على خط زمني، مع الإعادة لما فاتك والتذكير بما هو قادم.
+- **الأفلام والمسلسلات:** ملصقات وتقييمات، وتكمل من حيث توقفت.
+- **التسجيل:** سجّل الآن أو جدول التسجيل من الدليل، ونزّل الأفلام والحلقات.
+- **الصورة والصوت:** دقة 4K وHDR، ومسارات الترجمة والصوت، أو مشغّلك المفضل مثل VLC.
+- **كما تحب:** السمات وحجم النص ورمز سري للرقابة الأبوية، ونسخة احتياطية تنقل كل شيء إلى جهاز آخر.
+- **واجهة عربية كاملة** من اليمين إلى اليسار، وواجهة إنجليزية أيضًا.
 
-## التثبيت
+| دليل البرامج | الأفلام |
+|:---:|:---:|
+| ![دليل البرامج](docs/images/guide-ar.png) | ![الأفلام](docs/images/movies-ar.png) |
 
-&rlm;**Windows 10 أو 11 (64 بت):** نزّل ملف التثبيت أو الملف المضغوط أو النسخة المحمولة من [صفحة الإصدارات](../../releases). التطبيق غير موقّع رقميًا، لذلك يحذّرك Windows في المرة الأولى: اختر **More info** (مزيد من المعلومات) ثم **Run anyway** (التشغيل على أي حال).
+القنوات والأفلام في هذه الصور غير حقيقية.
 
-&rlm;**macOS 14 أو أحدث:** ثبّت [Homebrew](https://brew.sh)، ثم شغّل الأمر التالي داخل هذا المجلد كلما أردت فتح التطبيق:
+## أسئلة شائعة
 
-</div>
+<details>
+<summary><strong>لماذا يحذّرني Windows في المرة الأولى؟</strong></summary>
+
+<br>
+
+لأن التطبيق غير موقّع بشهادة مدفوعة، لذلك يعرض Windows رسالة تحذير. اختر **More info** (مزيد من المعلومات) ثم **Run anyway** (التشغيل على أي حال). ولا تنزّله إلا من [صفحة الإصدارات](../../releases).
+
+</details>
+
+<details>
+<summary><strong>أي ملف أحتاج؟</strong></summary>
+
+<br>
+
+- &rlm;**Tavuro-Setup.exe** يناسب معظم الناس.
+- &rlm;**Tavuro-Portable.zip** يعمل بلا تثبيت من أي مجلد أو من ذاكرة USB، ويحفظ قوائم التشغيل والإعدادات في مجلده.
+- &rlm;**Tavuro-Mac.zip** لأجهزة Mac، والخطوات في الملف <code dir="ltr">START HERE.txt</code> داخله (بالإنجليزية).
+
+لا تحتاج إلى الملف <code dir="ltr">update.json</code>، فالتطبيق يقرؤه بنفسه ليعرف الإصدارات الجديدة.
+
+</details>
+
+<details>
+<summary><strong>كيف أحصل على الإصدارات الجديدة؟</strong></summary>
+
+<br>
+
+تخبرك بطاقة صغيرة داخل التطبيق. إن استخدمت ملف التثبيت فالتحديث بنقرة واحدة، أما النسخة المحمولة ونسختا Mac وLinux فتفتح لك صفحة التنزيل. يمكنك تغيير عدد مرات البحث أو إيقافه من **الإعدادات** › **التحديثات**.
+
+</details>
+
+<details>
+<summary><strong>كيف أغيّر اللغة؟</strong></summary>
+
+<br>
+
+من **الإعدادات** › **المظهر** › **اللغة**، ثم اضغط **تطبيق**. يبدأ التطبيق بلغة جهازك إن كانت العربية أو الإنجليزية. ويمكنك من خيار **اتجاه الواجهة** تحتها إبقاء الشاشات من اليسار إلى اليمين مع بقاء النص بالعربية.
+
+</details>
+
+<details>
+<summary><strong>أين تُحفظ بياناتي؟ وماذا يرسل التطبيق؟</strong></summary>
+
+<br>
+
+كل شيء يبقى على جهازك، وبيانات الدخول إلى الحسابات مشفّرة (وعلى Linux من دون حلقة مفاتيح لتسجيل الدخول تُحفظ كما كُتبت). لا يجمع التطبيق أي بيانات عن استخدامك. يسأل GitHub مرة في اليوم إن كان هناك إصدار جديد، ولا يرسل شيئًا عنك.
+
+- &rlm;Windows: <code dir="ltr">%APPDATA%\Tavuro</code>
+- &rlm;macOS: <code dir="ltr">~/Library/Application Support/Tavuro</code>
+- &rlm;Linux: <code dir="ltr">~/.local/share/Tavuro</code>
+
+**لا تشارك الملف <code dir="ltr">library.db</code> مع أحد:** تُحفظ فيه عناوين قنوات M3U كما كتبها مزوّد الخدمة، وكثيرًا ما تحتوي على بيانات دخولك.
+
+</details>
+
+## &rlm;Mac وLinux
+
+<details>
+<summary><strong>&rlm;macOS 14 أو أحدث</strong></summary>
+
+<br>
+
+ثبّت [Homebrew](https://brew.sh)، ثم شغّل الأمر التالي داخل مجلد Tavuro كلما أردت فتح التطبيق:
+
+<div dir="ltr">
 
 ```bash
 bash run-macos.sh
 ```
 
-<div dir="rtl">
-
-&rlm;**Linux:** ثبّت Python 3.12 أو أحدث وlibmpv، ثم:
-
 </div>
+
+</details>
+
+<details>
+<summary><strong>&rlm;Linux</strong></summary>
+
+<br>
+
+ثبّت Python 3.12 أو أحدث وlibmpv، ثم:
+
+<div dir="ltr">
 
 ```bash
 python3 -m venv .venv
@@ -34,19 +140,20 @@ python3 -m venv .venv
 .venv/bin/python main.py
 ```
 
-<div dir="rtl">
+</div>
 
-## اللغة
+</details>
 
-يبدأ التطبيق بلغة جهازك إن كانت العربية أو الإنجليزية. لتغييرها: **الإعدادات** › **المظهر** › **اللغة**، ثم أعد تشغيل التطبيق. تُعرض الشاشات مع العربية من اليمين إلى اليسار، ويمكنك من خيار **اتجاه الواجهة** تحتها إبقاؤها من اليسار إلى اليمين مع بقاء النص بالعربية.
+## للمطوّرين
 
-كل النصوص العربية في الملف <code dir="ltr">tavuro/translations/ar.json</code>: النص الإنجليزي أولًا ثم ترجمته. عدّل النص العربي فقط، ثم أعد تشغيل التطبيق.
+<details>
+<summary><strong>البناء على Windows</strong></summary>
 
-## البناء على Windows
+<br>
 
 تحتاج إلى Python 3.14 (64 بت)، وإلى [GitHub CLI](https://cli.github.com) مع تسجيل الدخول فيه (يسجّل المصدر الدقيق لكل نسخة من libmpv كما تطلب رخصة GPL).
 
-</div>
+<div dir="ltr">
 
 ```powershell
 python -m venv .venv
@@ -56,37 +163,38 @@ python -m venv .venv
 .\tools\package.ps1
 ```
 
-<div dir="rtl">
+</div>
 
 - &rlm;<code dir="ltr">update_libmpv.ps1</code> ينزّل libmpv. الخيار <code dir="ltr">-Check</code> يخبرك إن وُجد إصدار أحدث، والخيار <code dir="ltr">-Rollback</code> يتراجع عن التحديث.
 - &rlm;<code dir="ltr">build.ps1</code> يبني التطبيق في <code dir="ltr">dist\Tavuro\Tavuro.exe</code>.
 - &rlm;<code dir="ltr">package.ps1</code> ينشئ ملفات الإصدار (يحتاج إلى Inno Setup 6).
 
-لتشغيل الاختبارات، مع وجود المجلد <code dir="ltr">vendor</code> في <code dir="ltr">PATH</code>:
-
-</div>
-
-```powershell
-.\.venv\Scripts\python.exe -m unittest discover -s tests -t tests
-```
-
-<div dir="rtl">
+لتشغيل الاختبارات في PowerShell 7: <code dir="ltr">.\tools\test.ps1</code>.
 
 مكتبة libmpv هي التي تفك ترميز كل ما يرسله مزوّد الخدمة، لذلك حدّثها مرة في الشهر تقريبًا.
 
-## بياناتك
+</details>
 
-لا يجمع التطبيق أي بيانات عن استخدامك. يسأل GitHub مرة في اليوم إن كان هناك إصدار جديد، ولا يرسل شيئًا عنك (يمكن إيقاف ذلك من الإعدادات › التحديثات). كل شيء يبقى على جهازك في أحد هذه المجلدات:
+<details>
+<summary><strong>إضافة لغة أو تصحيح الترجمة</strong></summary>
 
-- &rlm;Windows: <code dir="ltr">%APPDATA%\Tavuro</code>
-- &rlm;macOS: <code dir="ltr">~/Library/Application Support/Tavuro</code>
-- &rlm;Linux: <code dir="ltr">~/.local/share/Tavuro</code>
+<br>
 
-بيانات الدخول إلى الحسابات مشفّرة (وعلى Linux من دون حلقة مفاتيح لتسجيل الدخول تُحفظ كما كُتبت).
+كل لغة في ملف واحد داخل المجلد <a href="tavuro/translations"><code dir="ltr">tavuro/translations</code></a>، ولا تحتاج إلى معرفة بالبرمجة. الخطوات في [الدليل المختصر](tavuro/translations/README.md) (بالإنجليزية): انسخ القالب، واكتب كلماتك بجانب النص الإنجليزي، ثم أرسل طلب دمج (Pull request) فيه هذا الملف فقط. وما لم يُترجم بعد يظهر بالإنجليزية.
 
-**لا تشارك الملف <code dir="ltr">library.db</code> مع أحد:** تُحفظ فيه عناوين قنوات M3U كما كتبها مزوّد الخدمة، وكثيرًا ما تحتوي على بيانات دخولك.
+لتصحيح العربية عدّل الملف <a href="tavuro/translations/ar.json"><code dir="ltr">ar.json</code></a>: النص الإنجليزي أولًا ثم ترجمته. عدّل النص العربي فقط، ثم أعد تشغيل التطبيق.
 
-الأفكار التي لم تُنفَّذ بعد في [TODO.md](TODO.md) (بالإنجليزية).
+</details>
+
+## إشعار قانوني
+
+تطبيق Tavuro مشغّل وسائط فقط. لا يتضمّن أي قنوات أو روابط بث أو اشتراكات، ولا يوفّرها ولا يبيعها ولا يحيل إليها. أنت مسؤول عمّا تضيفه إليه وعن أن يكون لك الحق في مشاهدته. يُرجى عدم استخدامه لمشاهدة محتوى دون إذن. ولا يتبع Tavuro أي مزوّد خدمة تلفزيونية.
+
+- التسجيل والتنزيل لاستخدامك الشخصي، في حدود ما يسمح به القانون ومزوّد الخدمة.
+- لا يستضيف Tavuro أي محتوى، لذلك تُوجَّه طلبات إزالة المحتوى إلى الجهة التي تستضيفه.
+- أسماء القنوات وشعاراتها والعلامات التجارية الأخرى ملك لأصحابها.
+
+صنعتُ هذا التطبيق لما فيه خير ونفع، ولا أُحِلّ استخدامه فيما لا يرضي الله.
 
 ## الرخصة
 
@@ -95,3 +203,9 @@ python -m venv .venv
 </div>
 
 Information courtesy of IMDb (https://www.imdb.com). Used with permission.
+
+<div dir="rtl">
+
+بُني هذا التطبيق بمساعدة [Claude](https://claude.com)، مساعد الذكاء الاصطناعي من Anthropic.
+
+</div>

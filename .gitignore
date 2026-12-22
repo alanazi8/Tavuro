@@ -16,3 +16,9 @@ vendor/*
 
 .DS_Store
 ._*
+
+# Kept on the developer's computer
+TODO.md
+AGENTS.md
+AGENTS.local.md
+CLAUDE.md

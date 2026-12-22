@@ -14,10 +14,11 @@ from PySide6.QtGui import (
     QStandardItem, QStandardItemModel, QTextLayout,
 )
 from PySide6.QtWidgets import (
-    QAbstractItemView, QButtonGroup, QComboBox, QCompleter, QDialog, QDialogButtonBox, QFileDialog, QFormLayout,
-    QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListView, QListWidget, QListWidgetItem, QMainWindow, QMenu,
-    QApplication, QCheckBox, QMessageBox, QProgressBar, QProxyStyle, QPushButton, QSpinBox, QToolButton, QSplitter, QSplitterHandle, QStackedWidget, QStyle,
-    QStyledItemDelegate, QStyleFactory, QSystemTrayIcon, QToolTip, QVBoxLayout, QWidget,
+    QAbstractItemView, QApplication, QButtonGroup, QCheckBox, QComboBox, QCompleter, QDialog, QDialogButtonBox,
+    QFileDialog, QFormLayout, QFrame, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListView, QListWidget, QListWidgetItem,
+    QMainWindow, QMenu, QMessageBox, QProgressBar, QProxyStyle, QPushButton, QScrollArea, QSpinBox, QSplitter,
+    QSplitterHandle, QStackedWidget, QStyle, QStyleFactory, QStyledItemDelegate, QSystemTrayIcon, QToolButton,
+    QToolTip, QVBoxLayout, QWidget,
 )
 
 from . import (APP_NAME, APP_VERSION, backup, banner, db, diagnostics, externals, fonts, i18n, icons, rtl, sources,
@@ -29,7 +30,7 @@ from .common import (ROW_ROLE, THEME, LazyRows, RowModel, SectionLabel, css_fami
                      minutes_left, paint_logo, paint_playing, paint_progress, rich_safe, row_look, when_text)
 from .guide import GuideView
 from .i18n import tr, trn
-from .help import HelpDialog
+from .help import NOTICE, PERSONAL, HelpDialog
 from .imdb import ImdbWorker
 from .logos import LogoCache
 from .recorder import (
@@ -827,7 +828,13 @@ class WelcomePage(QWidget):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        outer = QHBoxLayout(self)
+        # Scrolls when the text is large and the window small, rather than keeping the whole window from shrinking.
+        self.scroll = QScrollArea(widgetResizable=True, frameShape=QScrollArea.NoFrame)
+        page = QVBoxLayout(self)
+        page.setContentsMargins(0, 0, 0, 0)
+        page.addWidget(self.scroll)
+        content = QWidget()
+        outer = QHBoxLayout(content)
         outer.addStretch(1)
         column = QVBoxLayout()
         column.addStretch(2)
@@ -862,7 +869,7 @@ class WelcomePage(QWidget):
         promise = (tr("Tavuro comes with no channels of its own. Your logins stay on this computer, encrypted for "
                       "{account}.", account=system.secret_store_name()) if vault.available() else
                    tr("Tavuro comes with no channels of its own. Your logins stay on this computer."))
-        note = self.note = QLabel(promise, objectName="Dim", wordWrap=True)
+        note = self.note = QLabel(f"{promise}\n\n{NOTICE}\n\n{PERSONAL}", objectName="Dim", wordWrap=True)
         column.addWidget(note)
         column.addStretch(3)
         self.column = QWidget()
@@ -870,6 +877,7 @@ class WelcomePage(QWidget):
         self.column.setMaximumWidth(THEME.px(720))
         outer.addWidget(self.column, 3)
         outer.addStretch(1)
+        self.scroll.setWidget(content)
         self.apply_theme()
 
     def apply_theme(self):
@@ -1278,8 +1286,12 @@ class ReminderToast(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent, Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint)
         self.setAttribute(Qt.WA_ShowWithoutActivating)
-        self.setObjectName("Toast")
-        layout = QVBoxLayout(self)
+        self.setAttribute(Qt.WA_TranslucentBackground)  # outside the card's round corners
+        self.card = QFrame(self, objectName="Toast")
+        whole = QVBoxLayout(self)
+        whole.setContentsMargins(0, 0, 0, 0)
+        whole.addWidget(self.card)
+        layout = QVBoxLayout(self.card)
         layout.setContentsMargins(18, 14, 18, 14)
         self.heading = QLabel(tr("Reminder"), objectName="NowTitle")
         self.bell = QLabel()
@@ -1294,7 +1306,7 @@ class ReminderToast(QWidget):
             layout.addWidget(w)
         row = QHBoxLayout()
         row.addStretch()
-        self.watch = QPushButton(GAP + tr("Watch  (W)"), objectName="TrackPill", clicked=self._watch)
+        self.watch = QPushButton(GAP + tr("Watch  (W)"), clicked=self._watch)
         self.watch.setIcon(icons.icon("play", selected_color=None))
         row.addWidget(self.watch)
         row.addWidget(QPushButton(tr("Dismiss"), clicked=self.hide))
@@ -1307,7 +1319,7 @@ class ReminderToast(QWidget):
         self.watchRequested.emit()
 
     def show_reminder(self, title, detail, area):
-        self.setStyleSheet(f"#Toast {{ border: 2px solid {THEME.colors['accent']}; }}")
+        self.setStyleSheet(f"#Toast {{ border: 2px solid {THEME.colors['accent']}; }} QLabel {{ background: transparent; }}")
         self.bell.setPixmap(icons.pixmap("bell", THEME.px(20), THEME.accent))
         self.text.setText(i18n.shown(title))
         self.detail.setText(i18n.shown(detail))
@@ -1713,7 +1725,7 @@ class SourcesDialog(QDialog):
             item.setData(Qt.UserRole, s["id"])
             item.setData(CARD_ROLE, {
                 "name": s["name"], "kind": s["kind"],
-                                     "counts": i18n.shown(("، " if i18n.rtl() else ", ").join(counts)) + "   ·   " +
+                                     "counts": i18n.shown(i18n.comma().join(counts)) + "   ·   " +
                 tr("updated {time}", time=updated),
                 "account": account, "account_color": QColor("#f59e0b") if warning else THEME.dim})
             item.setToolTip(rich_safe(warning or account))  # the playlist's name can come from a backup file
@@ -5564,23 +5576,36 @@ class MainWindow(QMainWindow):
         dialog.backupRequested.connect(lambda: self.save_backup(dialog))
         dialog.restoreRequested.connect(lambda: self.restore_backup(dialog))
         dialog.set_guide_info(self._guide_summary())
+        language = lambda: (self.prefs["language"], self.prefs["layout_direction"])
+        asked, restart = None, False
+
+        def apply():
+            nonlocal asked, restart
+            save_prefs(self.settings, self.prefs)
+            asked, restart = language(), self._offer_restart(dialog)
+            if restart:
+                dialog.accept()
+
+        dialog.applyRequested.connect(apply)
         self.settings_dialog = dialog
         dialog.exec()
         self.settings_dialog = None
         if not self._restored:  # a restore wrote the backup's settings: keep them
             save_prefs(self.settings, self.prefs)
-            if rtl.would_change(self.prefs["language"], self.prefs["layout_direction"]):
-                self._offer_restart()
+            if not restart and rtl.would_change(*language()) and language() != asked:  # closed without Apply
+                restart = self._offer_restart(self)
+            if restart:
+                self._quitting = True
+                self._restart()
 
-    def _offer_restart(self):
+    def _offer_restart(self, parent):
         if self.recorders:
-            QMessageBox.information(self, APP_NAME,
+            QMessageBox.information(parent, APP_NAME,
                                     tr("The change shows the next time Tavuro starts. A recording "
                                        "is running, so it isn't restarted now."))
-        elif QMessageBox.question(self, APP_NAME,
-                                  tr("Restart Tavuro now to show the change?")) == QMessageBox.Yes:
-            self._quitting = True
-            self._restart()
+            return False
+        return QMessageBox.question(parent, APP_NAME,
+                                    tr("Restart Tavuro now to show the change?")) == QMessageBox.Yes
 
     def save_backup(self, parent):
         ask = BackupPasswordDialog(parent, saving=True)
