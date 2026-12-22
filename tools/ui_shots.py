@@ -1,4 +1,4 @@
-"""tools\\ui_shots.py [out folder] [--size 1920x1080] [--theme dark] [--only live,guide] [--native]"""
+"""tools\\ui_shots.py [out folder] [--size 1920x1080] [--theme dark] [--only live,guide] [--lang ar [--ltr]] [--native]"""
 import argparse
 import math
 import os
@@ -30,6 +30,9 @@ QSettings.setDefaultFormat(QSettings.IniFormat)
 QSettings.setPath(QSettings.IniFormat, QSettings.UserScope, str(DATA / "settings"))
 app = QApplication.instance() or QApplication(sys.argv)
 app.setStyle("Fusion")
+from streampilot import rtl
+rtl.setup(app, sys.argv[sys.argv.index("--lang") + 1] if "--lang" in sys.argv else "en",
+          "ltr" if "--ltr" in sys.argv else "")
 
 
 class FakeMPV:
@@ -70,7 +73,7 @@ if sys.platform == "win32":  # python-mpv looks for the DLL when it's imported
 import mpv
 mpv.MPV = FakeMPV
 
-from streampilot import db, logos, player, sources
+from streampilot import db, i18n, logos, player, sources
 
 random.seed(7)
 NOW = int(time.time())
@@ -384,6 +387,8 @@ def main():
     ap.add_argument("--accent", default="")
     ap.add_argument("--text-size", type=int, default=100)
     ap.add_argument("--density", default="comfortable")
+    ap.add_argument("--lang", default="en")
+    ap.add_argument("--ltr", action="store_true", help="Arabic text on the left-to-right screens")
     args = ap.parse_args()
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -401,6 +406,8 @@ def main():
     settings.setValue("prefs/density", args.density)
     settings.setValue("prefs/play_last_channel", False)
     settings.setValue("prefs/imdb", False)
+    settings.setValue("prefs/language", args.lang)
+    settings.setValue("prefs/layout_direction", "ltr" if args.ltr else "")
     settings.sync()
 
     from streampilot import ui
@@ -472,7 +479,7 @@ def main():
             p = QPainter(shot)
             p.drawImage(0, h - img.height(), img)
             clock = banner.render_clock(w, data["live"], data.get("ends_at"))
-            p.drawImage(w - clock.width(), 0, clock)
+            p.drawImage(0 if rtl.mirrored() else w - clock.width(), 0, clock)
             p.end()
             path = out / f"{name(label)}.png"
             shot.save(str(path))
@@ -514,11 +521,12 @@ def main():
         QTimer.singleShot(400, lambda: (shoot(app.activeModalWidget() or win, out, name("settings")),
                                         (app.activeModalWidget() or win).close()))
         win.open_settings()
-    for shot, page_name in (("settings-video", "Video"), ("settings-player", "Player")):
+    for shot, page_name in (("settings-video", "Video"), ("settings-player", "Player"),
+                            ("settings-look", "Appearance"), ("settings-backup", "Backup")):
         if want(shot):
             def open_page(shot=shot, page_name=page_name):
                 dialog = app.activeModalWidget() or win
-                dialog.tabs.show_page(page_name)
+                dialog.tabs.show_page(i18n.tr(page_name))
                 QTimer.singleShot(200, lambda: (shoot(dialog, out, name(shot)), dialog.close()))
             QTimer.singleShot(400, open_page)
             win.open_settings()

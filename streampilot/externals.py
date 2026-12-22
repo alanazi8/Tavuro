@@ -6,6 +6,8 @@ import subprocess
 import sys
 import tempfile
 
+from .i18n import tr
+
 PLAYERS = {
     "mpc-hc": ("MPC-HC", ("mpc-hc64.exe", "mpc-hc.exe"), (
         r"%ProgramFiles%\MPC-HC\mpc-hc64.exe",
@@ -76,13 +78,13 @@ def _cleanup():
 def play(key, program, url, title, user_agent="", start=0.0, local=False):
     """Unless local, url must be http(s): a playlist can't point the player at a local or network path."""
     if not program or not os.path.isfile(program):
-        raise OSError("The player program isn't there any more. Choose it again in Settings › Video.")
+        raise OSError(tr("The player program isn't there any more. Choose it again in Settings › Video."))
     if local:
         if not os.path.isfile(url):
-            raise OSError("That recording's file isn't there any more.")
+            raise OSError(tr("That recording's file isn't there any more."))
         target = url
     elif not url.lower().startswith(STREAM_SCHEMES):
-        raise BlockedAddress("Blocked: this stream's address isn't http or https")
+        raise BlockedAddress(tr("Blocked: this stream's address isn't http or https"))
     else:
         _cleanup()
         folder = tempfile.mkdtemp(prefix=_PLAYLIST_PREFIX)

@@ -17,7 +17,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from streampilot import db, sources, system, vault
-from streampilot.guide import GuideView
+from streampilot.guide import EARLIER, HOLD_MS, LATER, NOW, REPEAT_MS, GuideView
 from test_guide import HOUR, GuideCase
 
 app = QApplication.instance() or QApplication([])
@@ -315,17 +315,61 @@ class Grid(unittest.TestCase):
 
     def test_back_to_now_shows_when_the_red_line_is_off_screen(self):
         self.view.grab()
-        self.assertIsNone(self.view._now_pill)
+        self.assertIsNone(self.view._controls.get(NOW))
         self.view.scroll_to_time(self.now + 6 * HOUR)
         self.view.grab()
-        pill = self.view._now_pill
+        pill = self.view._controls.get(NOW)
         self.assertIsNotNone(pill)
         self.assertLess(pill.center().x(), self.view.viewport().width() / 2)
         QTest.mouseClick(self.view.viewport(), Qt.LeftButton, pos=pill.center().toPoint())
         self.view.grab()
-        self.assertIsNone(self.view._now_pill)
+        self.assertIsNone(self.view._controls.get(NOW))
         v0, v1 = self.view.visible_span()
         self.assertTrue(v0 <= time.time() <= v1)
+
+    def click(self, name, click=QTest.mouseClick):
+        self.view.grab()
+        click(self.view.viewport(), Qt.LeftButton, pos=self.view._controls[name].center().toPoint())
+        return self.view.visible_span()[0]
+
+    def test_header_arrows_move_an_hour(self):
+        start = self.view.visible_span()[0]
+        current = self.view.current()
+        self.assertAlmostEqual(self.click(LATER) - start, HOUR, delta=20)
+        self.assertAlmostEqual(self.click(LATER, QTest.mouseDClick) - start, 2 * HOUR, delta=40)
+        for _ in range(2):
+            self.click(EARLIER)
+        self.assertAlmostEqual(self.view.visible_span()[0], start, delta=60)
+        self.assertEqual(self.view.current(), current)  # looking around picks nothing
+        self.assertLess(self.view._controls[EARLIER].x(), self.view._controls[LATER].x())
+
+    def test_header_arrows_stop_at_the_ends(self):
+        bar = self.view.horizontalScrollBar()
+        bar.setValue(bar.maximum())
+        self.click(LATER)
+        self.assertEqual(bar.value(), bar.maximum())
+        bar.setValue(0)
+        self.click(EARLIER)
+        self.assertEqual(bar.value(), 0)
+
+    def test_holding_an_arrow_keeps_moving_until_it_is_let_go(self):
+        self.view.grab()
+        start = self.view.visible_span()[0]
+        spot = self.view._controls[LATER].center().toPoint()
+        QTest.mousePress(self.view.viewport(), Qt.LeftButton, pos=spot)
+        QTest.qWait(HOLD_MS + REPEAT_MS + 100)
+        QTest.mouseRelease(self.view.viewport(), Qt.LeftButton, pos=spot)
+        moved = self.view.visible_span()[0]
+        self.assertGreater(moved - start, 1.9 * HOUR)
+        QTest.qWait(HOLD_MS)
+        self.assertEqual(self.view.visible_span()[0], moved)
+
+    def test_the_arrows_do_not_cover_back_to_now(self):
+        for hours in (-6, 6):
+            self.view.scroll_to_time(self.now + hours * HOUR)
+            self.view.grab()
+            areas = [self.view._controls[name] for name in (EARLIER, NOW, LATER)]
+            self.assertFalse(areas[0].intersects(areas[1]) or areas[1].intersects(areas[2]))
 
 
 if __name__ == "__main__":

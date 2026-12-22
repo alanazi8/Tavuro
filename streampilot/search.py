@@ -7,14 +7,15 @@ from PySide6.QtWidgets import (
     QStyledItemDelegate, QVBoxLayout, QWidget,
 )
 
-from . import db, icons
+from . import db, i18n, icons, rtl
+from .i18n import tr
 from .common import ROW_ROLE, THEME, RowModel, SectionLabel, paint_logo, paint_playing, row_look, when_text
 from .vod import PosterDelegate
 
 LIVE = "live"
 RESULT_LIMIT = 500
-SECTIONS = [(LIVE, "Live TV"), (db.EPG, "TV guide"), (db.CATCHUP, "Catch-up"), (db.MOVIE, "Movies"),
-            (db.SERIES, "Series")]
+SECTIONS = [(LIVE, tr("Live TV")), (db.EPG, tr("TV guide")), (db.CATCHUP, tr("Catch-up")), (db.MOVIE, tr("Movies")),
+            (db.SERIES, tr("Series"))]
 CARD_KINDS = (LIVE, db.EPG, db.CATCHUP)
 
 
@@ -41,23 +42,23 @@ def _added(row):
     return None if not row["added"] and xid is None else (row["added"] or 0, xid or 0)
 
 
-NAME = ("Name", lambda r: db.title_key(r["name"]), False)
-PREFIX = ("Prefix", lambda r: db.prefix_key(r["name"]), False)
-TITLE = ("Title", lambda r: db.title_key(r["title"]), False)
-CHANNEL = ("Channel", lambda r: db.title_key(r["name"]), False)
+NAME = (tr("Name"), lambda r: db.title_key(r["name"]), False)
+PREFIX = (tr("Prefix"), lambda r: db.prefix_key(r["name"]), False)
+TITLE = (tr("Title"), lambda r: db.title_key(r["title"]), False)
+CHANNEL = (tr("Channel"), lambda r: db.title_key(r["name"]), False)
 VOD = {
-    "added": ("Date added", _added, True),
-    "year": ("Year", lambda r: _int(r["year"]), True),
+    "added": (tr("Date added"), _added, True),
+    "year": (tr("Year"), lambda r: _int(r["year"]), True),
     "name": NAME,
     "prefix": PREFIX,
-    "rating": ("Rating", _rating, True),
-    "imdb": ("IMDb rating", _imdb, True),
-    "default": ("Provider order", lambda r: r["num"], False),
+    "rating": (tr("Rating"), _rating, True),
+    "imdb": (tr("IMDb rating"), _imdb, True),
+    "default": (tr("Provider order"), lambda r: r["num"], False),
 }
 SEARCH_SORTS = {
-    LIVE: {"number": ("Channel number", lambda r: r["num"], False), "name": NAME, "prefix": PREFIX},
-    db.EPG: {"time": ("Time", lambda r: r["start"], False), "title": TITLE, "channel": CHANNEL},
-    db.CATCHUP: {"time": ("Time", lambda r: r["start"], True), "title": TITLE, "channel": CHANNEL},
+    LIVE: {"number": (tr("Channel number"), lambda r: r["num"], False), "name": NAME, "prefix": PREFIX},
+    db.EPG: {"time": (tr("Time"), lambda r: r["start"], False), "title": TITLE, "channel": CHANNEL},
+    db.CATCHUP: {"time": (tr("Time"), lambda r: r["start"], True), "title": TITLE, "channel": CHANNEL},
     db.MOVIE: VOD,
     db.SERIES: VOD,
 }
@@ -133,6 +134,7 @@ class ChannelCardDelegate(QStyledItemDelegate):
         row = index.data(ROW_ROLE)
         if row is None:
             return
+        p = rtl.mirror(p, option.rect)
         p.save()
         r, ink, dim, _spot = self._card(p, option)
         x = self._logo(p, row, r)
@@ -151,11 +153,12 @@ class ProgrammeCardDelegate(ChannelCardDelegate):
         if row is None:
             return
         t = THEME
+        p = rtl.mirror(p, option.rect)
         p.save()
         r, ink, dim, spot = self._card(p, option)
         x = self._logo(p, row, r)
         airing = row["start"] <= time.time() < row["stop"]
-        when = f"{when_text(row['start'], row['stop'])}   ·   {row['name']}"
+        when = i18n.join([when_text(row["start"], row["stop"]), row["name"]])
         self._lines(p, x, r, row["title"], when, ink, dim,
                     second_color=(t.accent_text if airing and not spot else None))
         p.restore()
@@ -176,6 +179,9 @@ class ResultRow(QListView):
         self.setFrameShape(QFrame.NoFrame)
         self.setContextMenuPolicy(Qt.CustomContextMenu)
         self.horizontalScrollBar().setSingleStep(48)
+
+    def moveCursor(self, action, modifiers):
+        return super().moveCursor(rtl.arrow(action), modifiers)
 
     def keyPressEvent(self, event):
         plain = not event.modifiers() & (Qt.ShiftModifier | Qt.ControlModifier | Qt.AltModifier)  # arrows carry Keypad
@@ -212,7 +218,7 @@ class SearchPage(QScrollArea):
         self.setFrameShape(QFrame.NoFrame)
         body = QWidget()
         layout = QVBoxLayout(body)
-        layout.setContentsMargins(THEME.px(20), THEME.px(14), THEME.px(10), THEME.px(10))
+        layout.setContentsMargins(*rtl.margins(THEME.px(20), THEME.px(14), THEME.px(10), THEME.px(10)))
         layout.setSpacing(THEME.px(4))
         self.title = QLabel(objectName="Title")
         layout.addWidget(self.title)
@@ -289,7 +295,7 @@ class SearchPage(QScrollArea):
     def show_results(self, text, results, favorites):
         new = text != self._text
         self._text = text
-        self.title.setText(f"Results for “{text}”")
+        self.title.setText(tr("Results for “{text}”", text=text))
         total = 0
         for kind, section in self.sections.items():
             self._results[kind] = list(results.get(kind) or [])
@@ -297,9 +303,9 @@ class SearchPage(QScrollArea):
             section[3].favorites = favorites.get(kind, set())
             self._fill(kind, start=new)
         if len(text) < 2:
-            self.empty.setText("Type at least 2 letters to search Live TV, Movies, Series and the TV guide.")
+            self.empty.setText(tr("Type at least 2 letters to search Live TV, Movies, Series and the TV guide."))
         else:
-            self.empty.setText(f"Nothing in Live TV, Movies, Series or the TV guide matches “{text}”."
+            self.empty.setText(tr("Nothing in Live TV, Movies, Series or the TV guide matches “{text}”.", text=text)
                                if not total else "")
         self.empty.setVisible(not total)
         if new:
@@ -312,7 +318,7 @@ class SearchPage(QScrollArea):
         keep = None if start or current is None else current[model.key]
         key, descending = self.sorts[kind]
         model.set_rows(sort_results(rows, kind, key, descending)[:RESULT_LIMIT])
-        more = f"   (showing the first {RESULT_LIMIT:,})" if len(rows) > RESULT_LIMIT else ""
+        more = "   " + tr("(showing the first {n:,})", n=RESULT_LIMIT) if len(rows) > RESULT_LIMIT else ""
         header.count.setText(f"{label}   {len(rows):,}{more}")
         header.count.updateGeometry()
         header.setVisible(bool(rows))
@@ -376,31 +382,32 @@ class SearchPage(QScrollArea):
             action = menu.addAction(self._direction(kind, key, way), lambda w=way: self._set_sort(kind, key, w))
             action.setCheckable(True)
             action.setChecked(descending == way)
-        menu.exec(choice.mapToGlobal(choice.rect().bottomLeft()))
+        rtl.popup_below(menu, choice)
 
     def _update_sort_buttons(self, kind):
         choice, arrow = self.sort_buttons[kind]
         key, descending = self.sorts[kind]
         label = SEARCH_SORTS[kind][key][0]
-        choice.setText(f"{label}, {self._direction(kind, key, descending).lower()}")
+        way = self._direction(kind, key, descending)
+        choice.setText(i18n.shown(f"{label}، {way}") if i18n.rtl() else f"{label}, {way.lower()}")
         choice.setIcon(icons.icon("sort", THEME.dim, selected_color=None))
-        choice.setToolTip("How this row is ordered. Click to change it.")
-        arrow.setIcon(icons.icon("chevron_right" if self.collapsed[kind] else "chevron_down", THEME.dim,
+        choice.setToolTip(tr("How this row is ordered. Click to change it."))
+        arrow.setIcon(icons.icon(rtl.flip("chevron_right") if self.collapsed[kind] else "chevron_down", THEME.dim,
                                  selected_color=None))
         arrow.setIconSize(QSize(THEME.px(16), THEME.px(16)))
-        arrow.setToolTip("Show these results" if self.collapsed[kind] else "Hide these results")
+        arrow.setToolTip(tr("Show these results") if self.collapsed[kind] else tr("Hide these results"))
 
     @staticmethod
     def _direction(kind, key, descending):
         if key in ("name", "prefix", "title", "channel"):
-            return "Z to A" if descending else "A to Z"
+            return tr("Z to A") if descending else tr("A to Z")
         if key == "time":
-            return "Latest first" if descending else "Earliest first"
+            return tr("Latest first") if descending else tr("Earliest first")
         if key in ("added", "year"):
-            return "Newest first" if descending else "Oldest first"
+            return tr("Newest first") if descending else tr("Oldest first")
         if key in ("rating", "imdb"):
-            return "Highest first" if descending else "Lowest first"
-        return "Last to first" if descending else "First to last"
+            return tr("Highest first") if descending else tr("Lowest first")
+        return tr("Last to first") if descending else tr("First to last")
 
     def set_favorites(self, kind, favorites):
         model = self.sections[kind][3]

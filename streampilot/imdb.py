@@ -12,6 +12,7 @@ import urllib.request
 from PySide6.QtCore import QThread, Signal
 
 from . import APP_NAME, APP_VERSION, db
+from .i18n import tr
 
 BASE_URL = "https://datasets.imdbws.com/"
 DB_PATH = db.data_dir() / "imdb.db"
@@ -139,7 +140,7 @@ class Updater:
                 yield line
 
     def _ratings(self):
-        self.progress("IMDb: downloading ratings…")
+        self.progress(tr("IMDb: downloading ratings…"))
         tids, rates, votes = array.array("l"), array.array("f"), array.array("l")
         for line in self._lines("title.ratings.tsv.gz"):
             tconst, rating, count = line.rstrip("\n").split("\t")
@@ -156,7 +157,7 @@ class Updater:
 
     def _build_titles(self, conn, ratings):
         tids, rates, votes = ratings
-        self.progress("IMDb: downloading titles (about 230 MB, once a month)…")
+        self.progress(tr("IMDb: downloading titles (about 230 MB, once a month)…"))
         conn.execute("DROP TABLE IF EXISTS titles_new")
         conn.execute("CREATE TABLE titles_new AS SELECT * FROM titles WHERE 0")
         rows, count = [], 0
@@ -180,7 +181,7 @@ class Updater:
             if len(rows) >= 50000:
                 conn.executemany("INSERT INTO titles_new VALUES(?,?,?,?,?,?)", rows)
                 rows.clear()
-                self.progress(f"IMDb: reading titles… {count:,}")
+                self.progress(tr("IMDb: reading titles… {n:,}", n=count))
         conn.executemany("INSERT INTO titles_new VALUES(?,?,?,?,?,?)", rows)
         with conn:
             conn.execute("DROP TABLE titles")
@@ -215,7 +216,7 @@ class Updater:
         return True
 
     def match(self, lib_conn, imdb_conn):
-        self.progress("IMDb: matching titles…")
+        self.progress(tr("IMDb: matching titles…"))
         items = lib_conn.execute("SELECT source_id, kind, xid, name, year FROM vod").fetchall()
         wanted = [library_keys(r["name"]) for r in items]
         needed = list({k for keys in wanted for k in keys})
@@ -251,7 +252,7 @@ class Updater:
             if not _meta(imdb_conn, "titles_at"):
                 return ""
             matched, total = self.match(lib_conn, imdb_conn)
-            return f"IMDb ratings found for {matched:,} of {total:,} movies and series"
+            return tr("IMDb ratings found for {matched:,} of {total:,} movies and series", matched=matched, total=total)
         finally:
             lib_conn.close()
             imdb_conn.close()
@@ -292,5 +293,5 @@ class ImdbWorker(QThread):
         except Cancelled:
             return
         except Exception as e:
-            message = f"IMDb ratings failed: {e}"
+            message = tr("IMDb ratings failed: {error}", error=e)
         self.done.emit(message)

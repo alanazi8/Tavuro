@@ -7,7 +7,7 @@ import time
 from datetime import datetime
 
 from PySide6.QtCore import (
-    QEvent, QPoint, QPointF, QProcess, QRect, QRectF, QSettings, QSize, QStandardPaths, Qt, QThread, QTimer, Signal,
+    QEvent, QPoint, QPointF, QProcess, QRect, QRectF, QSize, QStandardPaths, Qt, QThread, QTimer, Signal,
 )
 from PySide6.QtGui import (
     QColor, QCursor, QFont, QFontMetrics, QGuiApplication, QIcon, QImage, QKeySequence, QPainter, QPainterPath, QPen, QPixmap, QShortcut,
@@ -20,11 +20,15 @@ from PySide6.QtWidgets import (
     QStyledItemDelegate, QStyleFactory, QSystemTrayIcon, QToolTip, QVBoxLayout, QWidget,
 )
 
-from . import APP_NAME, APP_VERSION, backup, banner, db, diagnostics, externals, fonts, icons, sources, system, vault
+from . import (APP_NAME, APP_VERSION, backup, banner, db, diagnostics, externals, fonts, i18n, icons, rtl, sources,
+               system,
+               vault)
 from .banner import AUDIO, EXIT, MUTE, NEXT, PAUSE, SUBS, VOLUME, Banner, badges_for, duration_text
-from .common import (ROW_ROLE, THEME, LazyRows, RowModel, SectionLabel, css_family, date_text, draw_tags, name_and_tags, tags_width, day_bounds, day_name, day_offset, field, hhmm, local_dt,
+from .common import (ROW_ROLE, THEME, LazyRows, RowModel, SectionLabel, css_family, date_text, draw_tags, name_and_tags,
+                     tags_width, day_and_time, day_bounds, day_name, day_offset, field, hhmm, local_dt,
                      minutes_left, paint_logo, paint_playing, paint_progress, rich_safe, row_look, when_text)
 from .guide import GuideView
+from .i18n import tr, trn
 from .help import HelpDialog
 from .imdb import ImdbWorker
 from .logos import LogoCache
@@ -32,14 +36,14 @@ from .recorder import (
     CATCHUP_SLACK, PAD_AFTER, PAD_BEFORE, KeepAwake, Recorder, RecordingError, download_name, file_name, unique_path,
 )
 from .recordings import RecordingsDialog, open_folder
-from .player import PICTURE_MODES, SPEEDS, SUBTITLE_FILES, VideoView, speed_text, track_label, track_name
+from .player import PICTURE_MODES, SPEEDS, SUBTITLE_FILES, VideoView, speed_text, started_text, track_label, track_name
 from .search import SearchPage
 from .settings import SUB_KEYS, SettingsDialog, SubtitleDialog, load_prefs, record_folder, save_prefs
 from .vod import EpisodeDelegate, InfoFetcher, PosterDelegate, Transport, VodDetail, needs_info
 
 UPDATE_CHECK_MS = 3600_000
 PART_ICONS = {"live": "live", "guide": "guide", "movie": "movie", "series": "series"}
-PART_LABELS = {"live": "Live TV channels", "guide": "TV guide", "movie": "movies", "series": "series"}
+PART_LABELS = {"live": tr("Live TV channels"), "guide": tr("TV guide"), "movie": tr("movies"), "series": tr("series")}
 NOW_REFRESH_MS = 60_000
 RESUME_SAVE_TICKS = 20
 LIVE, EPISODE, CATCHUP = "live", "episode", db.CATCHUP
@@ -51,18 +55,19 @@ CATCHUP_NEAR_LIVE = 120
 CATCHUP_MIN_PLAYED = 5
 SEEK_DELAY_MS = 400
 SEEK_RUN_MS = 2000
-TABS =[(LIVE, "Live TV"), (db.MOVIE, "Movies"), (db.SERIES, "Series")]
-SEARCH_HINT = "Search channels, guide, movies, series"
+TABS =[(LIVE, tr("Live TV")), (db.MOVIE, tr("Movies")), (db.SERIES, tr("Series"))]
+SEARCH_HINT = tr("Search channels, guide, movies, series")
 RECORD_RED = QColor("#ef4444")
 LAZY_LIST_FROM = 2000
 GAP = "  "
+HIDDEN_MARK = "   · " + tr("hidden")
 ITEM_SORTS = {LIVE: db.CHANNEL_SORTS, db.MOVIE: db.VOD_SORTS, db.SERIES: db.VOD_SORTS}
-ITEM_NOUNS = {LIVE: "channels", db.MOVIE: "movies", db.SERIES: "series"}
-ITEM_SHORT = {"number": "Number", "default": "Provider order", "name": "A–Z", "name_desc": "Z–A",
-              "prefix": "Prefix A–Z", "prefix_desc": "Prefix Z–A", "added": "Recently added",
-              "rating": "Highest rated", "imdb": "IMDb rating", "year": "Newest", "year_asc": "Oldest"}
-GROUP_SHORT = {"default": "Provider order", "name": "A–Z", "name_desc": "Z–A", "prefix": "Prefix A–Z",
-               "prefix_desc": "Prefix Z–A", "count": "Most items", "custom": "Custom"}
+ITEM_NOUNS = {LIVE: tr("channels"), db.MOVIE: tr("movies"), db.SERIES: tr("series")}
+ITEM_SHORT = {"number": tr("Number"), "default": tr("Provider order"), "name": tr("A–Z"), "name_desc": tr("Z–A"),
+              "prefix": tr("Prefix A–Z"), "prefix_desc": tr("Prefix Z–A"), "added": tr("Recently added"),
+              "rating": tr("Highest rated"), "imdb": tr("IMDb rating"), "year": tr("Newest"), "year_asc": tr("Oldest")}
+GROUP_SHORT = {"default": tr("Provider order"), "name": tr("A–Z"), "name_desc": tr("Z–A"), "prefix": tr("Prefix A–Z"),
+               "prefix_desc": tr("Prefix Z–A"), "count": tr("Most items"), "custom": tr("Custom")}
 SEARCH_HISTORY_MAX = 15
 SEARCH_MIN_CHARS = 2
 PINNED = (db.CONTINUE, db.FAVORITES, db.ALL)
@@ -75,14 +80,14 @@ DEFAULT_WINDOW = QSize(2211, 1153)
 DEFAULT_SPLITS = {LIVE: [449, 578, 1186], "vod": [349, 993, 871], "guide": [300, 1290, 621]}
 GUIDE = "guide"
 LIVE_HINTS = {
-    db.FAVORITES: ("star", "No favorite channels yet",
-                   "Select a channel and press Ctrl+D, or right-click it › Add to favorites."),
-    db.RECENT: ("recent", "Nothing watched yet", "Channels you play show up here, newest first."),
+    db.FAVORITES: ("star", tr("No favorite channels yet"),
+                   tr("Select a channel and press Ctrl+D, or right-click it › Add to favorites.")),
+    db.RECENT: ("recent", tr("Nothing watched yet"), tr("Channels you play show up here, newest first.")),
 }
 VOD_HINTS = {
-    db.CONTINUE: ("continue", "Nothing to continue",
-                  "Movies and series you start show up here, so you can pick up where you left off."),
-    db.FAVORITES: ("star", "No favorites yet", "Right-click a poster › Add to favorites, or press Ctrl+D."),
+    db.CONTINUE: ("continue", tr("Nothing to continue"),
+                  tr("Movies and series you start show up here, so you can pick up where you left off.")),
+    db.FAVORITES: ("star", tr("No favorites yet"), tr("Right-click a poster › Add to favorites, or press Ctrl+D.")),
 }
 REMINDER_CHECK_MS = 15_000
 RECORD_CHECK_MS = 5_000
@@ -107,14 +112,26 @@ LEAVE_KEYS = ("ESC", "BS", "f", "MBTN_LEFT_DBL")
 BUTTONS = (PAUSE, NEXT, MUTE, AUDIO, SUBS, EXIT)
 
 
+# With an Arabic keyboard on, the F key reports an Arabic letter; Windows still tells which key it was.
+WINDOWS_KEYS = {**{code: Qt.Key(code) for code in range(ord("A"), ord("Z") + 1)}, 0xDB: Qt.Key_BracketLeft,
+                0xDD: Qt.Key_BracketRight}
+
+
+def pressed_key(event):
+    key = event.key()
+    if system.WINDOWS and 0x0600 <= key <= 0x06FF:
+        return WINDOWS_KEYS.get(event.nativeVirtualKey(), key)
+    return key
+
+
 def key_name(event):
     if event.modifiers() & Qt.ControlModifier:
-        return "Ctrl+d" if event.key() == Qt.Key_D else None
+        return "Ctrl+d" if pressed_key(event) == Qt.Key_D else None
     if event.modifiers() & Qt.AltModifier:
         return None
     if event.modifiers() & Qt.ShiftModifier and event.key() in (Qt.Key_Left, Qt.Key_Right):
         return "Shift+" + QT_KEYS[event.key()]
-    return QT_KEYS.get(event.key())
+    return QT_KEYS.get(pressed_key(event))
 
 
 class ChannelDelegate(QStyledItemDelegate):
@@ -135,6 +152,7 @@ class ChannelDelegate(QStyledItemDelegate):
             return
         t = THEME
         compact = self.compact()
+        p = rtl.mirror(p, option.rect)
         p.save()
         p.setRenderHint(QPainter.Antialiasing)
         p.setRenderHint(QPainter.SmoothPixmapTransform)
@@ -222,9 +240,9 @@ class CategoryDelegate(QStyledItemDelegate):
 
     @staticmethod
     def split(text):
-        hidden = text.endswith("   · hidden")
+        hidden = text.endswith(HIDDEN_MARK)
         if hidden:
-            text = text[: -len("   · hidden")]
+            text = text[: -len(HIDDEN_MARK)]
         name, _sep, count = text.rpartition("   ")
         if not _sep:
             return text, "", hidden
@@ -232,6 +250,7 @@ class CategoryDelegate(QStyledItemDelegate):
 
     def paint(self, p, option, index):
         t = THEME
+        p = rtl.mirror(p, option.rect)
         p.save()
         p.setRenderHint(QPainter.Antialiasing)
         p.setRenderHint(QPainter.SmoothPixmapTransform)
@@ -249,7 +268,8 @@ class CategoryDelegate(QStyledItemDelegate):
         icon_w, icon_h = t.px(icons.LIST_ICON_W), t.px(icons.LIST_ICON_H)
         if isinstance(icon, QIcon) and not icon.isNull():
             mode = QIcon.Selected if spot and kind not in ("folder", "folder_open", "child") else QIcon.Normal
-            icon.paint(p, QRect(x, r.center().y() - icon_h // 2, icon_w, icon_h), Qt.AlignCenter, mode)
+            painter, place = rtl.glyph(p, QRect(x, r.center().y() - icon_h // 2, icon_w, icon_h))
+            icon.paint(painter, place, Qt.AlignCenter, mode)
         x += icon_w + t.px(10)
         count_font = t.font(9, QFont.Normal, "num")
         count_w = QFontMetrics(count_font).horizontalAdvance(count) if count else 0
@@ -281,7 +301,7 @@ def list_panel(sort_button, body, title="", content=False):
     header = QWidget(objectName="ListHeaderRow")
     header.setProperty("content", content)
     row = QHBoxLayout(header)
-    row.setContentsMargins(THEME.px(20), THEME.px(10), THEME.px(10), THEME.px(6))
+    row.setContentsMargins(*rtl.margins(THEME.px(20), THEME.px(10), THEME.px(10), THEME.px(6)))
     panel.title = SectionLabel(title)
     row.addWidget(panel.title)
     row.addStretch()
@@ -302,7 +322,7 @@ class HistoryDelegate(QStyledItemDelegate):
     @staticmethod
     def remove_rect(rect):
         side = rect.height()
-        return QRect(rect.right() - side + 1, rect.top(), side, side)
+        return QRect(rect.left() if rtl.mirrored() else rect.right() - side + 1, rect.top(), side, side)
 
     def paint(self, p, option, index):
         super().paint(p, option, index)
@@ -331,8 +351,8 @@ class HistoryDelegate(QStyledItemDelegate):
 FOLDER_COLOR = QColor("#f2b84b")
 FAVORITE_COLOR = QColor("#f5c518")
 TAB_ICONS = {LIVE: "live", db.MOVIE: "movie", db.SERIES: "series"}
-PINNED_LOOK = {db.CONTINUE: ("Continue watching", "continue"), db.FAVORITES: ("Favorites", "star"),
-               db.RECENT: ("Recently watched", "recent")}
+PINNED_LOOK = {db.CONTINUE: (tr("Continue watching"), "continue"), db.FAVORITES: (tr("Favorites"), "star"),
+               db.RECENT: (tr("Recently watched"), "recent")}
 
 
 def brand_pixmap(size):
@@ -378,6 +398,9 @@ def _folder_pixmap(is_open, color):
     pixmap.fill(Qt.transparent)
     p = QPainter(pixmap)
     p.setRenderHint(QPainter.Antialiasing)
+    if rtl.mirrored():
+        p.translate(pixmap.width(), 0)
+        p.scale(-1, 1)
     p.scale(k, k)
     p.setPen(Qt.NoPen)
     p.setBrush(color)
@@ -403,6 +426,9 @@ def branch_icon():
     pixmap.fill(Qt.transparent)
     p = QPainter(pixmap)
     p.setRenderHint(QPainter.Antialiasing)
+    if rtl.mirrored():
+        p.translate(pixmap.width(), 0)
+        p.scale(-1, 1)
     p.scale(k, k)
     pen = QPen(THEME.outline, 1.2)
     pen.setCapStyle(Qt.RoundCap)
@@ -472,8 +498,8 @@ class EdgeHandle(QSplitterHandle):
         if hover != self._hover or not self._over:
             self._hover, self._over = hover, True
             self.setCursor(Qt.PointingHandCursor if hover else Qt.SplitHCursor)
-            self.setToolTip(("Show" if self.splitter().edge_collapsed() else "Hide") + " the categories"
-                            if hover else "Drag to resize")
+            self.setToolTip(tr("Drag to resize") if not hover else tr("Show the categories")
+                            if self.splitter().edge_collapsed() else tr("Hide the categories"))
             self.update()
 
     def leaveEvent(self, event):
@@ -502,7 +528,7 @@ class EdgeHandle(QSplitterHandle):
         p.setBrush(Qt.NoBrush)
         c, u = knob.center(), knob.width() / 24
         if tab:
-            sx = 2.5 * u if collapsed else -2.5 * u
+            sx = 2.5 * u if collapsed != rtl.mirrored() else -2.5 * u
             p.drawPolyline([QPointF(c.x() - sx, c.y() - 5 * u), QPointF(c.x() + sx, c.y()),
                             QPointF(c.x() - sx, c.y() + 5 * u)])
         else:
@@ -600,13 +626,17 @@ class PosterGrid(HintListView):
         self.setMouseTracking(True)
         self._play_pressed = None
 
+    def moveCursor(self, action, modifiers):
+        return super().moveCursor(rtl.arrow(action), modifiers)
+
     def _play_at(self, pos):
         delegate = self.itemDelegate()
         index = self.indexAt(pos)
         if not index.isValid() or not hasattr(delegate, "play_rect"):
             return None
         row = index.data(ROW_ROLE)
-        if delegate.has_play(row) and delegate.play_rect(self.visualRect(index)).contains(QPointF(pos)):
+        cell = self.visualRect(index)
+        if delegate.has_play(row) and delegate.play_rect(cell).contains(rtl.unflip(QPointF(pos), cell)):
             return index
         return None
 
@@ -633,7 +663,8 @@ class PosterGrid(HintListView):
             index = self._play_at(event.pos())
             if index is not None:
                 note = field(index.data(ROW_ROLE), "note")
-                QToolTip.showText(event.globalPos(), f"Play  ·  {note}" if note else "Play the first episode", self)
+                QToolTip.showText(event.globalPos(), i18n.join([tr("Play"), note], "  ·  ") if note
+                                  else tr("Play the first episode"), self)
                 return True
         return super().viewportEvent(event)
 
@@ -685,9 +716,10 @@ class EpisodeList(HintListView):
         delegate = self.itemDelegate()
         if not index.isValid() or not hasattr(delegate, "mark_rect"):
             return None
-        hit = delegate.mark_rect(self.visualRect(index)).adjusted(-THEME.px(6), -THEME.px(6), THEME.px(6),
-                                                                  THEME.px(6))
-        return index if hit.contains(QPointF(pos)) else None
+        cell = self.visualRect(index)
+        hit = delegate.mark_rect(cell).adjusted(-THEME.px(6), -THEME.px(6), THEME.px(6),
+                                               THEME.px(6))
+        return index if hit.contains(rtl.unflip(QPointF(pos), cell)) else None
 
     def mouseMoveEvent(self, event):
         super().mouseMoveEvent(event)
@@ -713,7 +745,8 @@ class EpisodeList(HintListView):
             if index is not None:
                 row = index.data(ROW_ROLE)
                 watched = db.finished(row["position"] or 0, row["watched_duration"] or row["duration"])
-                QToolTip.showText(event.globalPos(), "Mark as not watched" if watched else "Mark as watched", self)
+                QToolTip.showText(event.globalPos(), tr("Mark as not watched") if watched else tr("Mark as watched"),
+                                  self)
                 return True
         return super().viewportEvent(event)
 
@@ -757,7 +790,7 @@ class ChoiceCard(QPushButton):
 
     def paintEvent(self, _event):
         t = THEME
-        p = QPainter(self)
+        p = rtl.mirror(QPainter(self), self.rect())
         p.setRenderHint(QPainter.Antialiasing)
         r = QRectF(self.rect()).adjusted(1, 1, -1, -1)
         over = self.underMouse()
@@ -782,7 +815,7 @@ class ChoiceCard(QPushButton):
         p.setPen(t.dim)
         p.drawText(QRectF(r.left() + pad, y + th + t.px(4), r.width() - 2 * pad - t.px(30), r.bottom() - y - th),
                    Qt.AlignLeft | Qt.AlignTop | Qt.TextWordWrap, self.text_)
-        arrow = icons.pixmap("chevron_right", t.px(18), t.text if over else t.dim)
+        arrow = icons.pixmap(rtl.flip("chevron_right"), t.px(18), t.text if over else t.dim)
         p.drawPixmap(int(r.right() - pad - t.px(14)), int(disc.center().y() - t.px(9)), arrow)
 
 
@@ -804,27 +837,29 @@ class WelcomePage(QWidget):
         brand.addStretch()
         column.addLayout(brand)
         column.addSpacing(THEME.px(26))
-        column.addWidget(QLabel("Add your TV provider", objectName="Hero"))
-        lead = self.lead = QLabel(f"{APP_NAME} plays the subscription you already have: live channels with a TV guide "
-                                  "and catch-up, movies and series. Pick how your provider gave you access.",
+        column.addWidget(QLabel(tr("Add your TV provider"), objectName="Hero"))
+        lead = self.lead = QLabel(tr("StreamPilot plays the subscription you already have: live channels with a TV "
+                                     "guide "
+                                     "and catch-up, movies and series. Pick how your provider gave you access."),
                                   objectName="Lead", wordWrap=True)
         column.addWidget(lead)
         column.addSpacing(THEME.px(22))
         cards = QHBoxLayout()
         cards.setSpacing(THEME.px(16))
-        self.xtream = ChoiceCard("plus", "Xtream Codes account",
-                                 "A server address, username and password. Movies, series and catch-up come with it.",
+        self.xtream = ChoiceCard("plus", tr("Xtream Codes account"),
+                                 tr("A server address, username and password. Movies, series and catch-up come with it."),
                                  clicked=lambda: self.addRequested.emit("xtream"))
-        self.m3u = ChoiceCard("playlists", "M3U playlist",
-                              "A playlist link or file, and a TV guide address if your provider gave you one.",
+        self.m3u = ChoiceCard("playlists", tr("M3U playlist"),
+                              tr("A playlist link or file, and a TV guide address if your provider gave you one."),
                               clicked=lambda: self.addRequested.emit("m3u"))
         for card in (self.xtream, self.m3u):
             cards.addWidget(card, 1)
         column.addLayout(cards)
         column.addSpacing(THEME.px(22))
-        protected = f", encrypted for {system.secret_store_name()}" if vault.available() else ""
-        note = self.note = QLabel(f"{APP_NAME} comes with no channels of its own. Your logins stay on this "
-                                  f"computer{protected}.", objectName="Dim", wordWrap=True)
+        promise = (tr("StreamPilot comes with no channels of its own. Your logins stay on this computer, encrypted for "
+                      "{account}.", account=system.secret_store_name()) if vault.available() else
+                   tr("StreamPilot comes with no channels of its own. Your logins stay on this computer."))
+        note = self.note = QLabel(promise, objectName="Dim", wordWrap=True)
         column.addWidget(note)
         column.addStretch(3)
         self.column = QWidget()
@@ -856,14 +891,14 @@ def idle_card(width, height):
     scale = max(0.6, min(2.0, height / 540))
     image = QImage(int(560 * scale), int(150 * scale), QImage.Format_ARGB32_Premultiplied)
     image.fill(Qt.transparent)
-    p = QPainter(image)
+    p = rtl.mirror(QPainter(image), image.rect())
     p.setRenderHint(QPainter.Antialiasing)
     font = fonts.make("display", QFont.DemiBold)
     font.setPixelSize(int(24 * scale))
     p.setFont(font)
     p.setPen(QColor(236, 234, 229))
-    p.drawText(QRect(0, 0, image.width(), int(40 * scale)), Qt.AlignCenter, "Nothing playing")
-    hints = (("Enter", "play the channel"), ("Enter", "again for fullscreen"), ("Ctrl G", "TV guide"))
+    p.drawText(QRect(0, 0, image.width(), int(40 * scale)), Qt.AlignCenter, tr("Nothing playing"))
+    hints = (("Enter", tr("play the channel")), ("Enter", tr("again for fullscreen")), ("Ctrl G", tr("TV guide")))
     key_font, text_font = fonts.make("num", QFont.DemiBold), fonts.make("ui")
     key_font.setPixelSize(int(13 * scale))
     text_font.setPixelSize(int(14 * scale))
@@ -912,7 +947,7 @@ class Importer(QThread):
                         conn, sid, self.progress.emit, lambda sid=sid: self.stage.emit(sid), self.keep_days,
                         self.isInterruptionRequested, parts))
                 except Exception as e:
-                    messages.append(f"Refresh failed: {e}")
+                    messages.append(tr("Refresh failed: {error}", error=e))
         finally:
             conn.close()
         self.done.emit(messages)
@@ -931,14 +966,14 @@ class DayBar(QWidget):
         row.setContentsMargins(0, THEME.px(4), 0, THEME.px(4))
         row.setSpacing(THEME.px(4))
         self.earlier = QPushButton(objectName="IconButton", clicked=lambda: self.go(self.day - 1),
-                                   toolTip="The day before")
-        self.earlier.setAccessibleName("Earlier")
+                                   toolTip=tr("The day before"))
+        self.earlier.setAccessibleName(tr("Earlier"))
         self.label = QLabel(objectName="DayLabel", alignment=Qt.AlignCenter)
         self.later = QPushButton(objectName="IconButton", clicked=lambda: self.go(self.day + 1),
-                                 toolTip="The day after")
-        self.later.setAccessibleName("Later")
-        self.today = QPushButton("Back to today", objectName="Ghost", clicked=lambda: self.go(0))
-        self.title = SectionLabel("Schedule")
+                                 toolTip=tr("The day after"))
+        self.later.setAccessibleName(tr("Later"))
+        self.today = QPushButton(tr("Back to today"), objectName="Ghost", clicked=lambda: self.go(0))
+        self.title = SectionLabel(tr("Schedule"))
         row.addWidget(self.title)
         row.addSpacing(THEME.px(10))
         row.addWidget(self.earlier)
@@ -946,12 +981,13 @@ class DayBar(QWidget):
         row.addWidget(self.later)
         row.addWidget(self.today)
         row.addStretch(1)
-        self.watch = QPushButton(GAP + "Watch from start", objectName="TrackPill",
+        self.watch = QPushButton(GAP + tr("Watch from start"), objectName="TrackPill",
                                  clicked=lambda: self.watchRequested.emit())
         self.watch.setFocusPolicy(Qt.NoFocus)
         self.watch.hide()
         row.addWidget(self.watch)
-        self.record = QPushButton(GAP + "Record", objectName="TrackPill", clicked=lambda: self.recordRequested.emit())
+        self.record = QPushButton(GAP + tr("Record"), objectName="TrackPill",
+                                  clicked=lambda: self.recordRequested.emit())
         self.record.setFocusPolicy(Qt.NoFocus)
         self.record.hide()
         row.addWidget(self.record)
@@ -960,7 +996,7 @@ class DayBar(QWidget):
         self.apply_theme()
 
     def apply_theme(self):
-        for button, name in ((self.earlier, "chevron_left"), (self.later, "chevron_right")):
+        for button, name in ((self.earlier, rtl.flip("chevron_left")), (self.later, rtl.flip("chevron_right"))):
             button.setIcon(icons.icon(name, selected_color=None))
             button.setIconSize(icons.icon_size(16))
             button.setFixedSize(THEME.px(36), THEME.px(36))
@@ -985,8 +1021,8 @@ class DayBar(QWidget):
 
     def _update(self):
         start = day_bounds(self.day)[0]
-        self.label.setText(f"{day_name(start)}  ·  {datetime.fromtimestamp(start):%a %d %b}"
-                           if self.day in (-1, 0, 1) else f"{datetime.fromtimestamp(start):%A %d %b}")
+        self.label.setText(i18n.join([day_name(start), date_text(start, "%a %d %b")], "  ·  ")
+                           if self.day in (-1, 0, 1) else date_text(start, "%A %d %b"))
         self.earlier.setEnabled(self.day > self.first)
         self.later.setEnabled(self.day < self.last)
         self.today.setEnabled(self.day != 0)
@@ -1039,7 +1075,7 @@ class WhenBar(QWidget):
         if not self.stop:
             return
         t = THEME
-        p = QPainter(self)
+        p = rtl.mirror(QPainter(self), self.rect())
         p.setRenderHint(QPainter.Antialiasing)
         font = t.font(10, QFont.Normal, "num")
         fm = QFontMetrics(font)
@@ -1047,18 +1083,20 @@ class WhenBar(QWidget):
         now = time.time()
         h = self.height()
         if self.start <= now < self.stop and not self.day_text:
-            a, b, left = hhmm(self.start), hhmm(self.stop), minutes_left(self.stop, now) + " left"
+            a, b, left = hhmm(self.start), hhmm(self.stop), tr("{time} left", time=minutes_left(self.stop, now))
             aw, bw, lw = fm.horizontalAdvance(a), fm.horizontalAdvance(b), fm.horizontalAdvance(left)
+            p = rtl.raw(p)  # left to right in every language, like a movie's bar
             p.setPen(t.text)
-            p.drawText(QRect(0, 0, aw, h), Qt.AlignLeft | Qt.AlignVCenter, a)
+            p.drawText(QRect(0, 0, aw, h), Qt.AlignLeft | Qt.AlignVCenter | Qt.AlignAbsolute, a)
             right = self.width() - lw - t.px(18)
             bar = QRectF(aw + t.px(12), h / 2 - t.px(1.5), max(20, right - bw - aw - t.px(24)), t.px(3))
             paint_progress(p, bar, (now - self.start) / max(1, self.stop - self.start), t.accent)
-            p.drawText(QRect(int(bar.right()) + t.px(12), 0, bw, h), Qt.AlignLeft | Qt.AlignVCenter, b)
+            p.drawText(QRect(int(bar.right()) + t.px(12), 0, bw, h), Qt.AlignLeft | Qt.AlignVCenter | Qt.AlignAbsolute,
+                       b)
             p.setPen(t.dim)
-            p.drawText(QRect(self.width() - lw, 0, lw, h), Qt.AlignRight | Qt.AlignVCenter, left)
+            p.drawText(QRect(self.width() - lw, 0, lw, h), Qt.AlignRight | Qt.AlignVCenter | Qt.AlignAbsolute, left)
         else:
-            text = f"{hhmm(self.start)} – {hhmm(self.stop)}"
+            text = banner.time_range(self.start, self.stop)
             if self.day_text:
                 text = f"{self.day_text}   {text}"
             p.setPen(t.dim)
@@ -1103,7 +1141,7 @@ class ScheduleDelegate(QStyledItemDelegate):
     def _layout(self):
         t = THEME
         lfm = QFontMetrics(t.label_font(7))
-        chip_w = lfm.horizontalAdvance("NOW") + t.px(12)
+        chip_w = lfm.horizontalAdvance(tr("NOW")) + t.px(12)
         x = t.px(16)
         time_w = t.px(62)
         mark_x = x + time_w + t.px(6)
@@ -1114,10 +1152,12 @@ class ScheduleDelegate(QStyledItemDelegate):
     def hint(prog, mark, now=None):
         now = time.time() if now is None else now
         if prog["stop"] <= now:
-            return "Double-click to watch from the start" if mark == "catchup" else "Not in the provider's archive"
+            return tr("Double-click to watch from the start") if mark == "catchup" else tr("Not in the provider's "
+                                                                                           "archive")
         if prog["start"] > now:
-            return "Reminder set  ·  double-click to cancel it" if mark == "bell" else "Double-click for a reminder"
-        return "Double-click to watch"
+            return tr("Reminder set  ·  double-click to cancel it") if mark == "bell" else tr("Double-click for a "
+                                                                                              "reminder")
+        return tr("Double-click to watch")
 
     def _is_open(self, prog):
         return (prog["start"] == self.open_start or prog["start"] in self.closing) and not (
@@ -1142,7 +1182,7 @@ class ScheduleDelegate(QStyledItemDelegate):
 
     def _extra(self, prog, width):
         t = THEME
-        meta = f"{hhmm(prog['start'])} – {hhmm(prog['stop'])}   ·   {minutes_left(prog['stop'], prog['start'])}"
+        meta = i18n.join([banner.time_range(prog["start"], prog["stop"]), minutes_left(prog["stop"], prog["start"])])
         desc = " ".join((prog["descr"] or "").split())
         lines = self.wrap(desc, t.font(9.5), max(40, width), self.DESC_LINES) if desc else []
         desc_h = len(lines) * QFontMetrics(t.font(9.5)).lineSpacing() + (t.px(6) if lines else 0)
@@ -1163,6 +1203,7 @@ class ScheduleDelegate(QStyledItemDelegate):
         if not prog:
             return
         t = THEME
+        p = rtl.mirror(p, option.rect)
         p.save()
         p.setRenderHint(QPainter.Antialiasing)
         r = QRect(option.rect).adjusted(0, 1, -t.px(4), -1)
@@ -1188,7 +1229,7 @@ class ScheduleDelegate(QStyledItemDelegate):
             p.drawRoundedRect(chip, t.px(4), t.px(4))
             p.setPen(t.on_accent)
             p.setFont(label)
-            p.drawText(chip, Qt.AlignCenter, "NOW")
+            p.drawText(chip, Qt.AlignCenter, tr("NOW"))
         elif mark:
             size = t.px(16)
             color = t.accent if mark == "bell" else ink if selected else t.text
@@ -1199,7 +1240,7 @@ class ScheduleDelegate(QStyledItemDelegate):
         p.setFont(font)
         p.setPen(ink if selected or not past else dim if mark == "catchup" else t.faint)
         p.drawText(QRect(tx, line.top(), right - tx, line.height()), Qt.AlignLeft | Qt.AlignVCenter,
-                   QFontMetrics(font).elidedText(prog["title"] or "No title", Qt.ElideRight, right - tx))
+                   QFontMetrics(font).elidedText(prog["title"] or tr("No title"), Qt.ElideRight, right - tx))
         if self._is_open(prog):
             width = right - tx - t.px(8)
             meta, lines, desc_h, _ = self._extra(prog, width)
@@ -1237,7 +1278,7 @@ class ReminderToast(QWidget):
         self.setObjectName("Toast")
         layout = QVBoxLayout(self)
         layout.setContentsMargins(18, 14, 18, 14)
-        self.heading = QLabel("Reminder", objectName="NowTitle")
+        self.heading = QLabel(tr("Reminder"), objectName="NowTitle")
         self.bell = QLabel()
         head = QHBoxLayout()
         head.setSpacing(8)
@@ -1250,10 +1291,10 @@ class ReminderToast(QWidget):
             layout.addWidget(w)
         row = QHBoxLayout()
         row.addStretch()
-        self.watch = QPushButton(GAP + "Watch  (W)", objectName="TrackPill", clicked=self._watch)
+        self.watch = QPushButton(GAP + tr("Watch  (W)"), objectName="TrackPill", clicked=self._watch)
         self.watch.setIcon(icons.icon("play", selected_color=None))
         row.addWidget(self.watch)
-        row.addWidget(QPushButton("Dismiss", clicked=self.hide))
+        row.addWidget(QPushButton(tr("Dismiss"), clicked=self.hide))
         layout.addLayout(row)
         self.setMinimumWidth(THEME.px(380))
         self.timer = QTimer(self, singleShot=True, interval=REMINDER_SHOW_MS, timeout=self.hide)
@@ -1265,10 +1306,11 @@ class ReminderToast(QWidget):
     def show_reminder(self, title, detail, area):
         self.setStyleSheet(f"#Toast {{ border: 2px solid {THEME.colors['accent']}; }}")
         self.bell.setPixmap(icons.pixmap("bell", THEME.px(20), THEME.accent))
-        self.text.setText(title)
-        self.detail.setText(detail)
+        self.text.setText(i18n.shown(title))
+        self.detail.setText(i18n.shown(detail))
         self.adjustSize()
-        self.move(area.right() - self.width() - 28, area.bottom() - self.height() - 28)
+        self.move(area.left() + 28 if rtl.mirrored() else area.right() - self.width() - 28,
+                  area.bottom() - self.height() - 28)
         self.show()
         self.raise_()
         self.timer.start()
@@ -1284,16 +1326,17 @@ def account_text(raw):
     if status and status.lower() != "active":
         parts.append(status)
     if a.get("trial"):
-        parts.append("trial")
+        parts.append(tr("trial"))
     expires = a.get("expires") or 0
     if expires:
         days = (expires - time.time()) / 86400
-        when = date_text(expires, "%d %b %Y", "an unknown date")
-        parts.append(f"expired {when}" if days < 0 else f"expires {when}" + (
-            f" ({int(days)} day{'s' * (int(days) != 1)} left)" if days < 30 else ""))
+        when = date_text(expires, "%d %b %Y", tr("an unknown date"))
+        parts.append(tr("expired {date}", date=when) if days < 0 else tr("expires {date}", date=when) + (
+            " " + trn("({n} day left)", "({n} days left)", int(days)) if days < 30 else ""))
     if a.get("max_connections"):
-        parts.append(f"{a.get('active_connections', 0)}/{a['max_connections']} connections in use")
-    return " · ".join(parts)
+        parts.append(tr("{used}/{total} connections in use", used=a.get("active_connections", 0),
+                        total=a["max_connections"]))
+    return i18n.join(parts, " · ")
 
 
 def expiry_warning(source):
@@ -1305,8 +1348,9 @@ def expiry_warning(source):
     if days is None or days > 7:
         return ""
     if days < 0:
-        return f"{source['name']}: the account has expired"
-    return f"{source['name']}: the account expires in {max(1, round(days))} day{'s' * (round(days) > 1)}"
+        return tr("{name}: the account has expired", name=source['name'])
+    return trn("{name}: the account expires in {n} day", "{name}: the account expires in {n} days", max(1, round(days)),
+               name=source["name"])
 
 
 class RecordTimeDialog(QDialog):
@@ -1314,17 +1358,18 @@ class RecordTimeDialog(QDialog):
 
     def __init__(self, channel_name, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Record for")
+        self.setWindowTitle(tr("Record for"))
         layout = QVBoxLayout(self)
         layout.setSpacing(12)
         # The channel's name comes from the provider: plain text, so markup in it shows as written.
-        self.question = QLabel(f"How long should StreamPilot record {channel_name}? It starts now.", wordWrap=True,
+        self.question = QLabel(tr("How long should StreamPilot record {channel}? It starts now.", channel=channel_name),
+                               wordWrap=True,
                                textFormat=Qt.PlainText)
         layout.addWidget(self.question)
         row = QHBoxLayout()
         row.setSpacing(6)
-        self.hours = QSpinBox(minimum=0, maximum=self.MAX_HOURS, value=1, suffix="  h")
-        self.mins = QSpinBox(minimum=0, maximum=59, value=0, suffix="  min")
+        self.hours = QSpinBox(minimum=0, maximum=self.MAX_HOURS, value=1, suffix="  " + tr("h"))
+        self.mins = QSpinBox(minimum=0, maximum=59, value=0, suffix="  " + tr("min"))
         self.steppers = []
         for i, box in enumerate((self.hours, self.mins)):
             # Hidden through the style sheet: with NoButtons the style sheet also hides the number.
@@ -1351,7 +1396,7 @@ class RecordTimeDialog(QDialog):
         layout.addWidget(self.ends)
         buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         self.ok = buttons.button(QDialogButtonBox.Ok)
-        self.ok.setText("Record")
+        self.ok.setText(tr("Record"))
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
@@ -1366,11 +1411,23 @@ class RecordTimeDialog(QDialog):
         total = self.minutes()
         self.ok.setEnabled(total > 0)
         end = datetime.now().timestamp() + total * 60
-        self.ends.setText(f"Records until {hhmm(end)} ({total // 60}:{total % 60:02d})" if total
-                          else "Choose a time longer than 0 minutes.")
+        self.ends.setText(tr("Records until {time} ({length})", time=hhmm(end),
+                             length=f"{total // 60}:{total % 60:02d}") if total
+                          else tr("Choose a time longer than 0 minutes."))
 
     def minutes(self):
         return self.hours.value() * 60 + self.mins.value()
+
+
+def length_text(minutes):
+    if minutes == 90:
+        return tr("1.5 hours")
+    return trn("{n} minute", "{n} minutes", minutes) if minutes < 60 else trn("{n} hour", "{n} hours", minutes // 60)
+
+
+def season_name(name, number):
+    """Providers call most seasons "Season 1" themselves, in English."""
+    return tr("Season {n}", n=number) if not name or name == f"Season {number}" else i18n.shown(name)
 
 
 def eye_button():
@@ -1385,26 +1442,26 @@ def eye_button():
 
 def set_eye(eye, shown):
     eye.setIcon(icons.icon("eye_off" if shown else "eye", selected_color=None))
-    eye.setToolTip("Hide the password" if shown else "Show the password")
+    eye.setToolTip(tr("Hide the password") if shown else tr("Show the password"))
 
 
 class BackupPasswordDialog(QDialog):
     def __init__(self, parent, saving, error=""):
         super().__init__(parent)
         self.saving = saving
-        self.setWindowTitle("Back up" if saving else "Restore")
+        self.setWindowTitle(tr("Back up") if saving else tr("Restore"))
         self.setMinimumWidth(THEME.px(460))
         layout = QVBoxLayout(self)
         layout.setSpacing(10)
         layout.addWidget(QLabel(
-            "Choose a password for this backup. It encrypts your logins and addresses in the file, and you'll need "
-            f"it to restore. At least {backup.MIN_PASSWORD} characters." if saving
-            else "Enter the password this backup was saved with.", wordWrap=True))
+            tr("Choose a password for this backup. It encrypts your logins and addresses in the file, and you'll need "
+            "it to restore. At least {n} characters.", n=backup.MIN_PASSWORD) if saving
+            else tr("Enter the password this backup was saved with."), wordWrap=True))
         form = QFormLayout()
         self.password = QLineEdit(echoMode=QLineEdit.Password)
         self.again = QLineEdit(echoMode=QLineEdit.Password)
         self.eyes = []
-        for label, box in (("Password", self.password), ("Again", self.again)):
+        for label, box in ((tr("Password"), self.password), (tr("Again"), self.again)):
             if box is self.again and not saving:
                 continue
             row = QHBoxLayout()
@@ -1422,7 +1479,7 @@ class BackupPasswordDialog(QDialog):
         self.error.setVisible(bool(error))
         layout.addWidget(self.error)
         buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
-        buttons.button(QDialogButtonBox.Ok).setText("Back up" if saving else "Restore")
+        buttons.button(QDialogButtonBox.Ok).setText(tr("Back up") if saving else tr("Restore"))
         buttons.accepted.connect(self._check)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
@@ -1441,11 +1498,11 @@ class BackupPasswordDialog(QDialog):
         text = self.password.text()
         problem = ""
         if self.saving and len(text) < backup.MIN_PASSWORD:
-            problem = f"Use at least {backup.MIN_PASSWORD} characters."
+            problem = tr("Use at least {n} characters.", n=backup.MIN_PASSWORD)
         elif self.saving and text != self.again.text():
-            problem = "The two passwords don't match."
+            problem = tr("The two passwords don't match.")
         elif not text:
-            problem = "Enter the password."
+            problem = tr("Enter the password.")
         if problem:
             self.error.setText(problem)
             self.error.show()
@@ -1457,12 +1514,13 @@ class SourceForm(QDialog):
     def __init__(self, kind, parent=None, saved=None):
         super().__init__(parent)
         self.kind = kind
-        what = "Xtream Codes account" if kind == "xtream" else "M3U playlist"
-        self.setWindowTitle(f"Edit {what}" if saved else f"Add {what}")
+        self.setWindowTitle((tr("Edit Xtream Codes account") if saved else tr("Add Xtream Codes account"))
+                            if kind == "xtream" else
+                            (tr("Edit M3U playlist") if saved else tr("Add M3U playlist")))
         self.setMinimumWidth(560)
         form = QFormLayout(self)
-        self.name = QLineEdit(placeholderText="My provider")
-        form.addRow("Name", self.name)
+        self.name = QLineEdit(placeholderText=tr("My provider"))
+        form.addRow(tr("Name"), self.name)
         if kind == "xtream":
             self.url = QLineEdit(placeholderText="http://server:port")
             self.username = QLineEdit()
@@ -1475,20 +1533,22 @@ class SourceForm(QDialog):
             secret.setSpacing(6)
             secret.addWidget(self.password)
             secret.addWidget(show)
-            form.addRow("Server", self.url)
-            form.addRow("Username", self.username)
-            form.addRow("Password", secret)
+            form.addRow(tr("Server"), self.url)
+            form.addRow(tr("Username"), self.username)
+            form.addRow(tr("Password"), secret)
         else:
-            self.url = QLineEdit(placeholderText="https://…/playlist.m3u or a local file")
-            browse = QPushButton("Browse…", clicked=self._browse)
+            self.url = QLineEdit(placeholderText=tr("https://…/playlist.m3u or a local file"))
+            browse = QPushButton(tr("Browse…"), clicked=self._browse)
             row = QHBoxLayout()
             row.addWidget(self.url)
             row.addWidget(browse)
-            form.addRow("Playlist", row)
-        self.epg = QLineEdit(placeholderText="Optional — detected automatically when possible")
-        self.user_agent = QLineEdit(placeholderText="Optional")
-        form.addRow("TV guide (XMLTV)", self.epg)
-        form.addRow("User agent", self.user_agent)
+            form.addRow(tr("Playlist"), row)
+        self.epg = QLineEdit(placeholderText=tr("Optional — detected automatically when possible"))
+        self.user_agent = QLineEdit(placeholderText=tr("Optional"))
+        form.addRow(tr("TV guide (XMLTV)"), self.epg)
+        form.addRow(tr("User agent"), self.user_agent)
+        for box in (self.url, self.epg, self.user_agent, *([self.username, self.password] if kind == "xtream" else [])):
+            rtl.ltr(box)
         if saved:
             self.name.setText(saved["name"])
             self.url.setText(saved["url"])
@@ -1497,7 +1557,7 @@ class SourceForm(QDialog):
             if kind == "xtream":
                 self.username.setText(saved["username"])
                 self.password.setText(saved["password"])
-            note = QLabel("Changing the address, login, guide or user agent loads the playlist again.",
+            note = QLabel(tr("Changing the address, login, guide or user agent loads the playlist again."),
                           objectName="Dim", wordWrap=True)
             form.addRow(note)
         buttons = QDialogButtonBox((QDialogButtonBox.Save if saved else QDialogButtonBox.Ok) | QDialogButtonBox.Cancel)
@@ -1506,7 +1566,8 @@ class SourceForm(QDialog):
         form.addRow(buttons)
 
     def _browse(self):
-        path, _ = QFileDialog.getOpenFileName(self, "Choose playlist", "", "Playlists (*.m3u *.m3u8);;All files (*)")
+        path, _ = QFileDialog.getOpenFileName(self, tr("Choose playlist"), "",
+                                              tr("Playlists (*.m3u *.m3u8);;All files (*)"))
         if path:
             self.url.setText(path)
 
@@ -1515,13 +1576,13 @@ class SourceForm(QDialog):
         if self.kind == "xtream":
             missing = missing or not self.username.text().strip() or not self.password.text()
         if missing:
-            QMessageBox.warning(self, APP_NAME, "Please fill in the required fields.")
+            QMessageBox.warning(self, APP_NAME, tr("Please fill in the required fields."))
             return
         self.accept()
 
     def values(self):
         return dict(
-            name=self.name.text().strip() or ("Xtream" if self.kind == "xtream" else "Playlist"),
+            name=self.name.text().strip() or ("Xtream" if self.kind == "xtream" else tr("Playlist")),
             kind=self.kind,
             url=self.url.text().strip(),
             username=self.username.text().strip() if self.kind == "xtream" else "",
@@ -1542,6 +1603,7 @@ class SourceCardDelegate(QStyledItemDelegate):
     def paint(self, p, option, index):
         card = index.data(CARD_ROLE)
         t = THEME
+        p = rtl.mirror(p, option.rect)
         p.save()
         p.setRenderHint(QPainter.Antialiasing)
         r = QRectF(option.rect.adjusted(4, 4, -4, -4))
@@ -1594,15 +1656,15 @@ class SourcesDialog(QDialog):
     def __init__(self, library, parent=None):
         super().__init__(parent)
         self.lib = library
-        self.setWindowTitle("Playlists")
+        self.setWindowTitle(tr("Playlists"))
         self.setMinimumHeight(THEME.px(440))
         self.resize(THEME.px(900), THEME.px(520))
         layout = QVBoxLayout(self)
         layout.setContentsMargins(THEME.px(20), THEME.px(18), THEME.px(20), THEME.px(18))
         layout.setSpacing(THEME.px(12))
-        layout.addWidget(QLabel("Your playlists and provider accounts", objectName="Title"))
-        self.empty = QLabel("Nothing here yet. Add an Xtream Codes account (server, username and password from your "
-                            "provider) or an M3U playlist (a web address or a file).", objectName="Dim",
+        layout.addWidget(QLabel(tr("Your playlists and provider accounts"), objectName="Title"))
+        self.empty = QLabel(tr("Nothing here yet. Add an Xtream Codes account (server, username and password from your "
+                               "provider) or an M3U playlist (a web address or a file)."), objectName="Dim",
                             wordWrap=True)
         layout.addWidget(self.empty)
         self.list = QListWidget(objectName="Cards")
@@ -1613,40 +1675,43 @@ class SourcesDialog(QDialog):
         self.list.itemDoubleClicked.connect(lambda _item: self._edit())
         layout.addWidget(self.list, 1)
         row = QHBoxLayout()
-        add_xtream = QPushButton(GAP + "Add Xtream Codes…", objectName="Primary", clicked=lambda: self._add("xtream"))
+        add_xtream = QPushButton(GAP + tr("Add Xtream Codes…"), objectName="Primary",
+                                 clicked=lambda: self._add("xtream"))
         add_xtream.setIcon(icons.icon("plus", THEME.spot_ink, selected_color=None))
-        add_m3u = QPushButton(GAP + "Add M3U playlist…", clicked=lambda: self._add("m3u"))
+        add_m3u = QPushButton(GAP + tr("Add M3U playlist…"), clicked=lambda: self._add("m3u"))
         add_m3u.setIcon(icons.icon("playlists", selected_color=None))
         row.addWidget(add_xtream)
         row.addWidget(add_m3u)
         row.addStretch()
-        self.edit_button = QPushButton("Edit…", clicked=self._edit)
-        self.remove_button = QPushButton("Remove", clicked=self._remove)
-        self.update_now = QPushButton(GAP + "Update now", clicked=self._update_now)
+        self.edit_button = QPushButton(tr("Edit…"), clicked=self._edit)
+        self.remove_button = QPushButton(tr("Remove"), clicked=self._remove)
+        self.update_now = QPushButton(GAP + tr("Update now"), clicked=self._update_now)
         self.update_now.setIcon(icons.icon("refresh", selected_color=None))
-        self.update_now.setToolTip("Download this playlist's channels, TV guide, movies and series again now")
+        self.update_now.setToolTip(tr("Download this playlist's channels, TV guide, movies and series again now"))
         row.addWidget(self.update_now)
         row.addWidget(self.edit_button)
         row.addWidget(self.remove_button)
-        row.addWidget(QPushButton("Close", clicked=self.accept))
+        row.addWidget(QPushButton(tr("Close"), clicked=self.accept))
         layout.addLayout(row)
         self._reload()
 
     def _reload(self):
         self.list.clear()
         for s in self.lib.sources():
-            updated = datetime.fromtimestamp(s["updated_at"]).strftime("%d %b %H:%M") if s["updated_at"] else "never"
-            counts = [f"{self.lib.channel_count(s['id']):,} channels"]
-            for kind, label in ((db.MOVIE, "movies"), (db.SERIES, "series")):
+            updated = date_text(s["updated_at"], "%d %b %H:%M") if s["updated_at"] else tr("never")
+            counts = [sources.count_text("live", self.lib.channel_count(s["id"]))]
+            for kind in (db.MOVIE, db.SERIES):
                 n = self.lib.vod_count(s["id"], kind)
                 if n:
-                    counts.append(f"{n:,} {label}")
+                    counts.append(sources.count_text(kind, n))
             account = account_text(s.get("account"))
             warning = expiry_warning(s)
             item = QListWidgetItem(s["name"])
             item.setData(Qt.UserRole, s["id"])
             item.setData(CARD_ROLE, {
-                "name": s["name"], "kind": s["kind"], "counts": f"{', '.join(counts)}   ·   updated {updated}",
+                "name": s["name"], "kind": s["kind"],
+                                     "counts": i18n.shown(("، " if i18n.rtl() else ", ").join(counts)) + "   ·   " +
+                tr("updated {time}", time=updated),
                 "account": account, "account_color": QColor("#f59e0b") if warning else THEME.dim})
             item.setToolTip(rich_safe(warning or account))  # the playlist's name can come from a backup file
             self.list.addItem(item)
@@ -1683,13 +1748,14 @@ class SourcesDialog(QDialog):
         item = self.list.currentItem()
         if item is not None:
             self.updateRequested.emit(item.data(Qt.UserRole))
-            self.update_now.setText(GAP + "Updating…")
+            self.update_now.setText(GAP + tr("Updating…"))
 
     def _remove(self):
         item = self.list.currentItem()
         if item and QMessageBox.question(
-                self, APP_NAME, rich_safe(f"Remove “{item.text()}”?\n\nIts channels, guide, favorites, folders and "
-                                          "watch history on this PC go with it.")) == QMessageBox.Yes:
+                self, APP_NAME, rich_safe(tr("Remove “{text}”?\n\nIts channels, guide, favorites, folders and "
+                                          "watch history on this PC go with it.",
+                                             text=item.text()))) == QMessageBox.Yes:
             sid = item.data(Qt.UserRole)
             self.lib.remove_source(sid)
             self._reload()
@@ -1705,12 +1771,7 @@ class MainWindow(QMainWindow):
         self.resize(DEFAULT_WINDOW.boundedTo(area))
         self.setFocusPolicy(Qt.StrongFocus)
         self.lib = db.Library()
-        # Native format (registry) normally; tests can redirect it with QSettings.setDefaultFormat. The portable copy
-        # keeps its settings in its own data folder, so nothing is left on the PC.
-        if system.portable_dir() is not None:
-            self.settings = QSettings(str(system.data_dir() / "settings.ini"), QSettings.IniFormat)
-        else:
-            self.settings = QSettings(QSettings.defaultFormat(), QSettings.UserScope, APP_NAME, APP_NAME)
+        self.settings = rtl.app_settings()
         self.prefs = load_prefs(self.settings)
         self.sorts = {}
         for tab, _label in TABS:
@@ -1806,7 +1867,7 @@ class MainWindow(QMainWindow):
         self.toast.watchRequested.connect(self._watch_reminder)
         self.sleep_timer = QTimer(self, singleShot=True, timeout=self._sleep_now)
         self.sleep_warn_timer = QTimer(self, singleShot=True, timeout=lambda: self._sleep_at and self.video.osd(
-            "Sleep timer: stopping in 1 minute  ·  right-click › Sleep timer to change it", 5000))
+            tr("Sleep timer: stopping in 1 minute  ·  right-click › Sleep timer to change it"), 5000))
 
         self.apply_prefs(self.prefs, initial=True)
         geometry = self.settings.value("geometry")
@@ -1841,7 +1902,7 @@ class MainWindow(QMainWindow):
         self.topbar = QWidget(objectName="TopBar")
         self.topbar.setAttribute(Qt.WA_StyledBackground)
         top = QHBoxLayout(self.topbar)
-        top.setContentsMargins(THEME.px(20), THEME.px(9), THEME.px(14), THEME.px(9))
+        top.setContentsMargins(*rtl.margins(THEME.px(20), THEME.px(9), THEME.px(14), THEME.px(9)))
         top.setSpacing(THEME.px(6))
         self.brand = QLabel()
         top.addWidget(self.brand)
@@ -1863,14 +1924,14 @@ class MainWindow(QMainWindow):
             self.tab_buttons[key] = button
             top.addWidget(button)
             if key == LIVE:
-                self.guide_button = QPushButton("TV Guide", objectName="Tab", checkable=True)
+                self.guide_button = QPushButton(tr("TV Guide"), objectName="Tab", checkable=True)
                 self.guide_button.setFocusPolicy(Qt.NoFocus)
                 self.guide_button.setCursor(Qt.PointingHandCursor)
-                self.guide_button.setToolTip("Every channel's programs on a timeline (Ctrl+G)")
+                self.guide_button.setToolTip(tr("Every channel's programs on a timeline (Ctrl+G)"))
                 self.guide_button.clicked.connect(lambda: self.set_live_view(GUIDE))
                 self.tab_group.addButton(self.guide_button)
                 top.addWidget(self.guide_button)
-        self.search_tab = QPushButton("Search", objectName="Tab", checkable=True)
+        self.search_tab = QPushButton(tr("Search"), objectName="Tab", checkable=True)
         self.search_tab.setFocusPolicy(Qt.NoFocus)
         self.search_tab.clicked.connect(self._focus_search)
         self.tab_group.addButton(self.search_tab)
@@ -1884,10 +1945,10 @@ class MainWindow(QMainWindow):
         self.search = QLineEdit(placeholderText=SEARCH_HINT, objectName="Search")
         self.search_icon = self.search.addAction(icons.icon("search"), QLineEdit.LeadingPosition)
         self.search_clear = QToolButton(self.search, objectName="ClearButton", cursor=Qt.PointingHandCursor,
-                                        toolTip="Clear the search", focusPolicy=Qt.NoFocus)
+                                        toolTip=tr("Clear the search"), focusPolicy=Qt.NoFocus)
         self.search_clear.clicked.connect(self.search.clear)
         inside = QHBoxLayout(self.search)
-        inside.setContentsMargins(0, 0, THEME.px(4), 0)
+        inside.setContentsMargins(*rtl.margins(0, 0, THEME.px(4), 0))
         inside.addStretch()
         inside.addWidget(self.search_clear, 0, Qt.AlignVCenter)
         self.search.textChanged.connect(lambda text: self.search_clear.setVisible(bool(text)))
@@ -1895,8 +1956,9 @@ class MainWindow(QMainWindow):
         self.search.setMaximumWidth(THEME.px(480))
         self.search.setMinimumWidth(THEME.px(300))
         self.search.textChanged.connect(lambda: self.search_timer.start())
-        self.search.setToolTip("Searches Live TV, movies, series and the TV guide at once. Click to see your recent searches; "
-                               "✕ removes one")
+        self.search.setToolTip(tr("Searches Live TV, movies, series and the TV guide at once. Click to see your recent "
+                                  "searches; "
+                                  "✕ removes one"))
         self.history_model = QStandardItemModel(self)
         completer = QCompleter(self.history_model, self.search)
         completer.popup().setObjectName("SearchHistory")
@@ -1924,29 +1986,29 @@ class MainWindow(QMainWindow):
         self.busy.setFixedHeight(THEME.px(4))
         self.busy.hide()
         top.addWidget(self.busy)
-        self.recordings_button = QPushButton(GAP + "Recordings", clicked=self.open_recordings, objectName="Ghost")
-        self.recordings_button.setToolTip("Recordings: waiting, recording now, and done")
+        self.recordings_button = QPushButton(GAP + tr("Recordings"), clicked=self.open_recordings, objectName="Ghost")
+        self.recordings_button.setToolTip(tr("Recordings: waiting, recording now, and done"))
         self._icon_buttons.append((self.recordings_button, "record"))
         top.addWidget(self.recordings_button)
-        playlists = QPushButton(GAP + "Playlists", clicked=self.open_sources, objectName="Ghost")
-        playlists.setToolTip("Add, edit or remove playlists and provider accounts")
+        playlists = QPushButton(GAP + tr("Playlists"), clicked=self.open_sources, objectName="Ghost")
+        playlists.setToolTip(tr("Add, edit or remove playlists and provider accounts"))
         self._icon_buttons.append((playlists, "playlists"))
         top.addWidget(playlists)
         self.update_button = QToolButton(objectName="IconButton", popupMode=QToolButton.MenuButtonPopup)
-        self.update_button.setAccessibleName("Update")
+        self.update_button.setAccessibleName(tr("Update"))
         self.update_button.clicked.connect(lambda: self.refresh_part(self._current_part()))
         menu = QMenu(self.update_button)
         for part in db.PARTS:
-            menu.addAction(icons.icon(PART_ICONS[part]), f"Update {PART_LABELS[part]}",
+            menu.addAction(icons.icon(PART_ICONS[part]), tr("Update {part}", part=PART_LABELS[part]),
                            lambda p=part: self.refresh_part(p))
         menu.addSeparator()
-        menu.addAction("Update everything  (Shift+F5)", self.refresh_all)
-        menu.addAction("Update settings…", lambda: self.open_settings("Updates"))
+        menu.addAction(tr("Update everything  (Shift+F5)"), self.refresh_all)
+        menu.addAction(tr("Update settings…"), lambda: self.open_settings(tr("Updates")))
         self.update_button.setMenu(menu)
         self._icon_buttons.append((self.update_button, "refresh"))
         top.addWidget(self.update_button)
-        for name, tip, slot in (("settings", "Settings  (Ctrl+,)", self.open_settings),
-                                ("help", "Shortcuts and help  (F1)", self.show_help)):
+        for name, tip, slot in (("settings", tr("Settings  (Ctrl+,)"), self.open_settings),
+                                ("help", tr("Shortcuts and help  (F1)"), self.show_help)):
             button = QPushButton(objectName="IconButton", clicked=slot, toolTip=tip)
             button.setAccessibleName(tip.split("  ")[0])
             self._icon_buttons.append((button, name))
@@ -1957,7 +2019,7 @@ class MainWindow(QMainWindow):
         self.categories.setItemDelegate(CategoryDelegate(self.categories))
         self.categories.setMouseTracking(True)
         self.categories.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
-        self.categories_panel = list_panel(self.group_sort_button, self.categories, "Categories")
+        self.categories_panel = list_panel(self.group_sort_button, self.categories, tr("Categories"))
         self.splitter = EdgeSplitter(Qt.Horizontal, self.categories_panel)
         self.splitter.setHandleWidth(self.splitter.edge_handle_width())
         self.categories_panel.setMinimumWidth(180)
@@ -2026,9 +2088,9 @@ class MainWindow(QMainWindow):
         page.setContentsMargins(0, 8, 0, 0)
         header = QHBoxLayout()
         header.setContentsMargins(8, 0, 8, 0)
-        back = self.series_back = QPushButton("Back", clicked=self._close_series, objectName="Ghost")
+        back = self.series_back = QPushButton(tr("Back"), clicked=self._close_series, objectName="Ghost")
         back.setFocusPolicy(Qt.NoFocus)
-        back.setToolTip("Back to the series  (Esc)")
+        back.setToolTip(tr("Back to the series  (Esc)"))
         header.addWidget(back)
         self.series_title = QLabel(objectName="Title", textFormat=Qt.PlainText)
         header.addWidget(self.series_title, 1)
@@ -2064,7 +2126,7 @@ class MainWindow(QMainWindow):
         self.search_page.menuRequested.connect(self._search_menu)
         self.search_page.focusSearch.connect(lambda: self.search.setFocus(Qt.BacktabFocusReason))
         self.middle.addWidget(self.search_page)
-        self.middle_panel = list_panel(self.sort_button, self.middle, "Channels", content=True)
+        self.middle_panel = list_panel(self.sort_button, self.middle, tr("Channels"), content=True)
         self.middle_header = self.sort_button.parentWidget()
         for model in (self.model, self.vod_model, self.episode_model):
             model.modelReset.connect(self._update_list_titles)
@@ -2112,7 +2174,7 @@ class MainWindow(QMainWindow):
         self.lower = QStackedWidget()
         self.info_panel = QWidget()
         info = QVBoxLayout(self.info_panel)
-        info.setContentsMargins(THEME.px(4), THEME.px(8), 0, 0)
+        info.setContentsMargins(*rtl.margins(THEME.px(4), THEME.px(8), 0, 0))
         info.setSpacing(THEME.px(4))
         # Names and descriptions come from the provider: shown as text, never as HTML.
         head = QHBoxLayout()
@@ -2133,7 +2195,7 @@ class MainWindow(QMainWindow):
         now_layout = QVBoxLayout(self.now_box)
         now_layout.setContentsMargins(0, THEME.px(14), 0, 0)
         now_layout.setSpacing(THEME.px(4))
-        self.info_kicker = SectionLabel("On now", color_key="accent_text")
+        self.info_kicker = SectionLabel(tr("On now"), color_key="accent_text")
         self.info_now = QLabel(objectName="NowHeadline", wordWrap=True, textFormat=Qt.PlainText)
         self.info_when = WhenBar()
         self.info_desc = QLabel(objectName="Dim", wordWrap=True, textFormat=Qt.PlainText)
@@ -2336,18 +2398,18 @@ class MainWindow(QMainWindow):
         if self.source_id is not None:
             if tab == LIVE:
                 fav_count = len(self.lib.favorite_names(self.source_id))
-                total, all_label = self.lib.channel_count(self.source_id), "All channels"
+                total, all_label = self.lib.channel_count(self.source_id), tr("All channels")
                 groups = self.lib.groups(self.source_id)
             else:
                 fav_count = len(self.lib.vod_favorites(self.source_id, tab))
                 total = self.lib.vod_count(self.source_id, tab)
-                all_label = "All movies" if tab == db.MOVIE else "All series"
+                all_label = tr("All movies") if tab == db.MOVIE else tr("All series")
                 groups = self.lib.vod_groups(self.source_id, tab)
-            entries = [("Favorites", db.FAVORITES, fav_count, "pinned"), (all_label, db.ALL, total, "pinned")]
+            entries = [(tr("Favorites"), db.FAVORITES, fav_count, "pinned"), (all_label, db.ALL, total, "pinned")]
             if tab == LIVE:
-                entries.insert(1, ("Recently watched", db.RECENT, self.lib.recent_count(self.source_id), "pinned"))
+                entries.insert(1, (tr("Recently watched"), db.RECENT, self.lib.recent_count(self.source_id), "pinned"))
             if tab != LIVE:
-                entries.insert(0, ("Continue watching", db.CONTINUE,
+                entries.insert(0, (tr("Continue watching"), db.CONTINUE,
                                    len(self.lib.continue_watching(self.source_id, tab)), "pinned"))
             order = self.sorts[tab]["groups"]
             positions = self.lib.group_positions(self.source_id, tab) if order == "custom" else None
@@ -2371,6 +2433,8 @@ class MainWindow(QMainWindow):
                 if f["open"]:
                     entries += [(g["grp"], g["grp"], g["n"], "child") for g in kids]
             entries += [(g["grp"], g["grp"], g["n"], "group") for g in shown if g["grp"] not in members]
+            entries = [(tr("Uncategorized") if label == key == "Uncategorized" else label, key, count, kind)
+                       for label, key, count, kind in entries]
             kind_icons = {"folder": folder_icon(False), "folder_open": folder_icon(True), "child": branch_icon()}
             for label, key, count, kind in entries:
                 # Isolated left-to-right: digits after Arabic text would otherwise join it.
@@ -2387,17 +2451,17 @@ class MainWindow(QMainWindow):
                 if kind != "group":
                     item.setFlags(item.flags() & ~Qt.ItemIsDragEnabled)
                 if key in locked and kind not in FOLDER_KINDS:
-                    item.setToolTip("Locked category: the PIN opens it (Settings › Parental control)")
+                    item.setToolTip(tr("Locked category: the PIN opens it (Settings › Parental control)"))
                 if kind in FOLDER_KINDS:
-                    item.setToolTip("Your folder: select it to see all its categories together, click the arrow "
-                                    "to open or close it, right-click to rename or delete it")
+                    item.setToolTip(tr("Your folder: select it to see all its categories together, click the arrow "
+                                       "to open or close it, right-click to rename or delete it"))
                 elif key in hidden:
-                    item.setText(f"{label}   {count:,}   · hidden")
+                    item.setText(f"{label}   {count:,}{HIDDEN_MARK}")
                     item.setForeground(THEME.dim)
                     font = item.font()
                     font.setItalic(True)
                     item.setFont(font)
-                    item.setToolTip("Hidden category: right-click to unhide it")
+                    item.setToolTip(tr("Hidden category: right-click to unhide it"))
                 self.categories.addItem(item)
                 if key == self.groups[tab]:
                     self.categories.setCurrentItem(item)
@@ -2463,7 +2527,7 @@ class MainWindow(QMainWindow):
             self._show_info(None)
         key = self.groups[LIVE]
         self.channels_view.set_hint(*LIVE_HINTS.get(key, (
-            "live", "No channels here", "This category is empty, or its channels are hidden or locked.")))
+            "live", tr("No channels here"), tr("This category is empty, or its channels are hidden or locked."))))
         self._sync_guide()
 
     def _refresh_now(self):
@@ -2485,10 +2549,11 @@ class MainWindow(QMainWindow):
     def _update_sort_button(self):
         tab, noun = self.tab, ITEM_NOUNS[self.tab]
         self.group_sort_button.setText(GROUP_SHORT[self.sorts[tab]['groups']])
-        self.group_sort_button.setToolTip("How the category list on the left is ordered. Click to change it, "
-                                          "or to show hidden categories.")
+        self.group_sort_button.setToolTip(tr("How the category list on the left is ordered. Click to change it, "
+                                             "or to show hidden categories."))
         self.sort_button.setText(ITEM_SHORT[self.sorts[tab]['items']])
-        self.sort_button.setToolTip(f"How the {noun} in the selected category are ordered. Click to change it.")
+        self.sort_button.setToolTip(tr("How the {things} in the selected category are ordered. Click to change it.",
+                                       things=noun))
         self._update_list_titles()
 
     def _update_list_titles(self):
@@ -2496,18 +2561,18 @@ class MainWindow(QMainWindow):
         if panel is None:
             return
         if self.tab == LIVE:
-            noun, count = ("TV guide" if self.live_view == GUIDE else "Channels"), self.model.rowCount()
+            noun, count = (tr("TV guide") if self.live_view == GUIDE else tr("Channels")), self.model.rowCount()
         elif self.series is not None:
-            noun, count = "Episodes", self.episode_model.rowCount()
+            noun, count = tr("Episodes"), self.episode_model.rowCount()
         else:
-            noun, count = ("Movies" if self.tab == db.MOVIE else "Series"), self.vod_model.rowCount()
+            noun, count = (tr("Movies") if self.tab == db.MOVIE else tr("Series")), self.vod_model.rowCount()
         panel.title.setText(f"{noun}   {count:,}" if count else noun)
         panel.title.updateGeometry()
 
     def _show_item_sort_menu(self):
         tab, menu = self.tab, self._menu()
         menu.setToolTipsVisible(True)
-        self._menu_header(menu, f"Sort {ITEM_NOUNS[tab]}")
+        self._menu_header(menu, tr("Sort {things}", things=ITEM_NOUNS[tab]))
         for key, (label, _order) in ITEM_SORTS[tab].items():
             if key == "imdb" and not self.prefs["imdb"]:
                 continue
@@ -2515,12 +2580,12 @@ class MainWindow(QMainWindow):
             action.setCheckable(True)
             action.setChecked(self.sorts[tab]["items"] == key)
             action.setToolTip(db.SORT_TIPS.get(key, ""))
-        menu.exec(self.sort_button.mapToGlobal(QPoint(0, self.sort_button.height())))
+        rtl.popup_below(menu, self.sort_button)
 
     def _show_group_sort_menu(self):
         tab, menu = self.tab, self._menu()
         menu.setToolTipsVisible(True)
-        self._menu_header(menu, "Sort categories")
+        self._menu_header(menu, tr("Sort categories"))
         for key, label in db.GROUP_SORTS.items():
             action = menu.addAction(label, lambda k=key: self._set_sort("groups", k))
             action.setCheckable(True)
@@ -2528,7 +2593,7 @@ class MainWindow(QMainWindow):
             action.setToolTip(db.SORT_TIPS.get("group_prefix" if key == "prefix" else key, ""))
         menu.addSeparator()
         self._add_hidden_actions(menu)
-        menu.exec(self.group_sort_button.mapToGlobal(QPoint(0, self.group_sort_button.height())))
+        rtl.popup_below(menu, self.group_sort_button)
 
     def _set_sort(self, what, key):
         tab = self.tab
@@ -2541,7 +2606,7 @@ class MainWindow(QMainWindow):
             self._reload_categories()
             if key == "custom":
                 self.statusBar().showMessage(
-                    "Custom order: drag categories, or right-click one and pick Move to top / up / down", 10000)
+                    tr("Custom order: drag categories, or right-click one and pick Move to top / up / down"), 10000)
             return
         if self.series is None:
             self._load_current(top=True)
@@ -2557,51 +2622,52 @@ class MainWindow(QMainWindow):
         folders = [f["name"] for f in self.lib.folders(self.source_id, self.tab)]
         if kind in FOLDER_KINDS:
             name = key[len(db.FOLDER):]
-            menu.addAction("Close folder" if kind == "folder_open" else "Open folder",
+            menu.addAction(tr("Close folder") if kind == "folder_open" else tr("Open folder"),
                            lambda: self._toggle_folder(name))
-            menu.addAction("Rename folder…", lambda: self._rename_folder(name))
-            menu.addAction("Delete folder", lambda: self._delete_folder(name))
+            menu.addAction(tr("Rename folder…"), lambda: self._rename_folder(name))
+            menu.addAction(tr("Delete folder"), lambda: self._delete_folder(name))
             i = folders.index(name)
-            menu.addAction("Move folder up", lambda: self._move_folder(name, -1)).setEnabled(i > 0)
-            menu.addAction("Move folder down", lambda: self._move_folder(name, 1)).setEnabled(i < len(folders) - 1)
+            menu.addAction(tr("Move folder up"), lambda: self._move_folder(name, -1)).setEnabled(i > 0)
+            menu.addAction(tr("Move folder down"), lambda: self._move_folder(name, 1)).setEnabled(i < len(folders) - 1)
             menu.addSeparator()
-            menu.addAction(icons.icon("folder"), "New folder…", self._new_folder)
+            menu.addAction(icons.icon("folder"), tr("New folder…"), self._new_folder)
             menu.addSeparator()
         elif kind in ("group", "child"):
             hidden = key in self.lib.hidden_groups(self.source_id, self.tab)
-            menu.addAction("Unhide category" if hidden else "Hide category",
+            menu.addAction(tr("Unhide category") if hidden else tr("Hide category"),
                            lambda: self._hide_groups([key], not hidden))
             locked = key in self._locked_names
-            menu.addAction(icons.icon("unlock" if locked else "lock"), "Remove lock" if locked else "Lock category (PIN)",
+            menu.addAction(icons.icon("unlock" if locked else "lock"), tr("Remove lock") if locked
+                           else tr("Lock category (PIN)"),
                            lambda: self._lock_groups([key], not locked))
             menu.addSeparator()
             folder = self.lib.folder_members(self.source_id, self.tab).get(key)
-            into = menu.addMenu("Move to folder")
+            into = menu.addMenu(tr("Move to folder"))
             for name in folders:
                 if name != folder:
                     into.addAction(name, lambda n=name: self._move_to_folder(key, n))
             if [n for n in folders if n != folder]:
                 into.addSeparator()
-            into.addAction("New folder…", lambda: self._new_folder(key))
+            into.addAction(tr("New folder…"), lambda: self._new_folder(key))
             if kind == "child":
-                menu.addAction(f"Take out of “{folder}”", lambda: self._move_to_folder(key, None))
+                menu.addAction(tr("Take out of “{folder}”", folder=folder), lambda: self._move_to_folder(key, None))
             else:
                 menu.addSeparator()
                 row, first, last = self.categories.row(item), self._first_loose_row(), self.categories.count() - 1
-                for label, target in (("Move to top", first), ("Move up", row - 1), ("Move down", row + 1),
-                                      ("Move to bottom", last)):
+                for label, target in ((tr("Move to top"), first), (tr("Move up"), row - 1), (tr("Move down"), row + 1),
+                                      (tr("Move to bottom"), last)):
                     action = menu.addAction(label, lambda t=target: self._move_category(item, t))
                     action.setEnabled(first <= target <= last and target != row)
             menu.addSeparator()
         elif key == db.RECENT:
-            menu.addAction(icons.icon("recent"), "Clear recently watched", self._clear_recent)
+            menu.addAction(icons.icon("recent"), tr("Clear recently watched"), self._clear_recent)
             menu.addSeparator()
         else:
-            menu.addAction(icons.icon("folder"), "New folder…", self._new_folder)
+            menu.addAction(icons.icon("folder"), tr("New folder…"), self._new_folder)
             menu.addSeparator()
         self._add_hidden_actions(menu)
         if self.lib.unlocked and self._pin_hash() and self._locked_names:
-            menu.addAction(icons.icon("lock"), "Lock again now", self._lock_now)
+            menu.addAction(icons.icon("lock"), tr("Lock again now"), self._lock_now)
         menu.exec(self.categories.viewport().mapToGlobal(pos))
 
     def _clear_recent(self):
@@ -2616,7 +2682,7 @@ class MainWindow(QMainWindow):
         pin, ok = QInputDialog.getText(self, title, rich_safe(text), QLineEdit.Password)
         return pin.strip() if ok else None
 
-    def _unlock(self, why="This is locked."):
+    def _unlock(self, why=tr("This is locked.")):
         if self.lib.unlocked:
             return True
         stored = self._pin_hash()
@@ -2625,72 +2691,76 @@ class MainWindow(QMainWindow):
             return True
         wait = self._pin_wait_until - time.monotonic()
         if wait > 0:
-            QMessageBox.warning(self, APP_NAME, f"Too many wrong PINs. Try again in {math.ceil(wait)} seconds.")
+            QMessageBox.warning(self, APP_NAME, trn("Too many wrong PINs. Try again in {n} second.",
+                                                             "Too many wrong PINs. Try again in {n} seconds.",
+                                                    math.ceil(wait)))
             return False
-        pin = self._ask_pin("Parental control", f"{why}\n\nEnter the PIN:")
+        pin = self._ask_pin(tr("Parental control"), tr("{why}\n\nEnter the PIN:", why=why))
         if pin is None:
             return False
         if vault.check_pin(pin, stored):
             self._pin_failures = 0
             self.lib.unlocked = True
-            self.statusBar().showMessage("Unlocked until StreamPilot closes (right-click a category › Lock again now)",
+            self.statusBar().showMessage(tr("Unlocked until StreamPilot closes (right-click a category › Lock again "
+                                            "now)"),
                                          10000)
             return True
         self._pin_failures += 1
         if self._pin_failures >= PIN_TRIES:
             self._pin_failures = 0
             self._pin_wait_until = time.monotonic() + PIN_PAUSE
-        QMessageBox.warning(self, APP_NAME, "Wrong PIN.")
+        QMessageBox.warning(self, APP_NAME, tr("Wrong PIN."))
         return False
 
     def _new_pin(self):
-        pin = self._ask_pin("Parental control", f"Choose a PIN of at least {PIN_MIN_DIGITS} digits:")
+        pin = self._ask_pin(tr("Parental control"), tr("Choose a PIN of at least {n} digits:", n=PIN_MIN_DIGITS))
         if pin is None:
             return None
         if len(pin) < PIN_MIN_DIGITS or not pin.isdigit():
-            QMessageBox.warning(self, APP_NAME, f"The PIN needs at least {PIN_MIN_DIGITS} digits, and only digits.")
+            QMessageBox.warning(self, APP_NAME, tr("The PIN needs at least {n} digits, and only digits.",
+                                                   n=PIN_MIN_DIGITS))
             return None
-        if self._ask_pin("Parental control", "Enter the same PIN again:") != pin:
-            QMessageBox.warning(self, APP_NAME, "The two PINs weren't the same. Nothing was changed.")
+        if self._ask_pin(tr("Parental control"), tr("Enter the same PIN again:")) != pin:
+            QMessageBox.warning(self, APP_NAME, tr("The two PINs weren't the same. Nothing was changed."))
             return None
         return pin
 
     def set_pin(self):
         if self._pin_hash():
             self.lib.unlocked = False
-            if not self._unlock("To change the PIN, enter the current one."):
+            if not self._unlock(tr("To change the PIN, enter the current one.")):
                 return False
         pin = self._new_pin()
         if pin is None:
             return bool(self._pin_hash())
         self.settings.setValue("parental/pin", vault.hash_pin(pin))
         self.lib.unlocked = True
-        self.statusBar().showMessage("PIN saved. Right-click a category › Lock category to protect it.", 10000)
+        self.statusBar().showMessage(tr("PIN saved. Right-click a category › Lock category to protect it."), 10000)
         return True
 
     def remove_pin(self):
         if not self._pin_hash():
             return
         self.lib.unlocked = False
-        if not self._unlock("To remove the PIN, enter it."):
+        if not self._unlock(tr("To remove the PIN, enter it.")):
             self._reload_categories(load=False)
             return
         self.settings.remove("parental/pin")
         with self.lib.conn:
             self.lib.conn.execute("UPDATE group_prefs SET locked=0")
-        self.statusBar().showMessage("PIN removed: no categories are locked", 8000)
+        self.statusBar().showMessage(tr("PIN removed: no categories are locked"), 8000)
         self._reload_categories()
 
     def _lock_groups(self, groups, lock):
         if lock and not self._pin_hash() and not self.set_pin():
             return
-        if not lock and not self._unlock("Removing the lock needs the PIN."):
+        if not lock and not self._unlock(tr("Removing the lock needs the PIN.")):
             return
         self.lib.set_groups_locked(self.source_id, self.tab, groups, lock)
         self._reload_categories(load=False)
         if lock:
-            self.statusBar().showMessage(f"Locked “{groups[0]}”. It stays open until StreamPilot closes, or "
-                                         "right-click › Lock again now", 10000)
+            self.statusBar().showMessage(tr("Locked “{name}”. It stays open until StreamPilot closes, or "
+                                         "right-click › Lock again now", name=groups[0]), 10000)
 
     def _lock_now(self):
         self.lib.unlocked = False
@@ -2699,20 +2769,20 @@ class MainWindow(QMainWindow):
                                                                                .get("grp")) in self._locked_names:
             self._stop_playback()
         self._reload_categories()
-        self.statusBar().showMessage("Locked categories are locked again", 6000)
+        self.statusBar().showMessage(tr("Locked categories are locked again"), 6000)
 
     def _open_locked(self, key):
-        if self._unlock(f"“{key}” is locked."):
+        if self._unlock(tr("“{name}” is locked.", name=key)):
             self.groups[self.tab] = key
         self._reload_categories()
 
     def _add_hidden_actions(self, menu):
         count = len(self.lib.hidden_groups(self.source_id, self.tab)) if self.source_id is not None else 0
-        action = menu.addAction(f"Show hidden categories ({count})", self._toggle_show_hidden)
+        action = menu.addAction(tr("Show hidden categories ({n})", n=count), self._toggle_show_hidden)
         action.setCheckable(True)
         action.setChecked(self.lib.show_hidden)
         if count:
-            menu.addAction("Unhide all categories", lambda: self._hide_groups(
+            menu.addAction(tr("Unhide all categories"), lambda: self._hide_groups(
                 self.lib.hidden_groups(self.source_id, self.tab), False))
 
     def _hide_groups(self, groups, hidden):
@@ -2723,7 +2793,7 @@ class MainWindow(QMainWindow):
         self._reload_categories()
         if hidden:
             self.statusBar().showMessage(
-                f"Hidden “{groups[0]}”. Bring it back with right-click › Show hidden categories", 10000)
+                tr("Hidden “{name}”. Bring it back with right-click › Show hidden categories", name=groups[0]), 10000)
 
     def _toggle_show_hidden(self):
         self.lib.show_hidden = not self.lib.show_hidden
@@ -2735,12 +2805,12 @@ class MainWindow(QMainWindow):
         return next((i for i, k in enumerate(kinds) if k == "group"), len(kinds))
 
     def _ask_folder_name(self, title, text=""):
-        name, ok = QInputDialog.getText(self, title, "Folder name:", QLineEdit.Normal, text)
+        name, ok = QInputDialog.getText(self, title, tr("Folder name:"), QLineEdit.Normal, text)
         name = " ".join(name.split())
         return name if ok and name else None
 
     def _new_folder(self, group=None):
-        name = self._ask_folder_name("New folder")
+        name = self._ask_folder_name(tr("New folder"))
         if name is None:
             return
         self.lib.add_folder(self.source_id, self.tab, name)
@@ -2748,15 +2818,16 @@ class MainWindow(QMainWindow):
         if group is not None:
             self.lib.move_to_folder(self.source_id, self.tab, group, name)
         self._reload_categories(load=False)
-        self.statusBar().showMessage(f"Folder “{name}” created" + (f" with “{group}” in it" if group else
-                                     ": right-click a category › Move to folder to add it"), 10000)
+        self.statusBar().showMessage(
+            tr("Folder “{name}” created with “{group}” in it", name=name, group=group) if group else
+            tr("Folder “{name}” created: right-click a category › Move to folder to add it", name=name), 10000)
 
     def _rename_folder(self, name):
-        new = self._ask_folder_name("Rename folder", name)
+        new = self._ask_folder_name(tr("Rename folder"), name)
         if new is None or new == name:
             return
         if new in [f["name"] for f in self.lib.folders(self.source_id, self.tab)]:
-            QMessageBox.warning(self, APP_NAME, rich_safe(f"There is already a folder called “{new}”."))
+            QMessageBox.warning(self, APP_NAME, rich_safe(tr("There is already a folder called “{name}”.", name=new)))
             return
         self.lib.rename_folder(self.source_id, self.tab, name, new)
         if self.groups[self.tab] == db.FOLDER + name:
@@ -2764,8 +2835,8 @@ class MainWindow(QMainWindow):
         self._reload_categories(load=False)
 
     def _delete_folder(self, name):
-        if QMessageBox.question(self, APP_NAME, rich_safe(f"Delete the folder “{name}”?\n\n"
-                                                          "Its categories go back to the category list.")) \
+        if QMessageBox.question(self, APP_NAME, rich_safe(tr("Delete the folder “{name}”?\n\n"
+                                                          "Its categories go back to the category list.", name=name))) \
                 != QMessageBox.Yes:
             return
         self.lib.delete_folder(self.source_id, self.tab, name)
@@ -2798,8 +2869,8 @@ class MainWindow(QMainWindow):
             self.lib.set_folder_open(self.source_id, self.tab, folder, True)
         load = self.groups[self.tab].startswith(db.FOLDER)
         self._reload_categories(load=load)
-        self.statusBar().showMessage(f"Moved “{group}” to “{folder}”" if folder else
-                                     f"“{group}” is back in the category list", 6000)
+        self.statusBar().showMessage(tr("Moved “{group}” to “{folder}”", group=group, folder=folder) if folder else
+                                     tr("“{group}” is back in the category list", group=group), 6000)
 
     def _on_category_double_clicked(self, item):
         if item.data(KIND_ROLE) in FOLDER_KINDS:
@@ -2831,7 +2902,7 @@ class MainWindow(QMainWindow):
             self.sorts[self.tab]["groups"] = "custom"
             self.settings.setValue(f"sort/{self.tab}/groups", "custom")
             self._update_sort_button()
-            self.statusBar().showMessage("Categories are now in your custom order (Sort › Custom order)", 10000)
+            self.statusBar().showMessage(tr("Categories are now in your custom order (Sort › Custom order)"), 10000)
 
     def _history(self):
         value = self.settings.value("search_history/all")
@@ -2991,42 +3062,47 @@ class MainWindow(QMainWindow):
         menu = QMenu(self)
         if kind in GUIDE_KINDS:
             if db.catchup_ok(row, row):
-                menu.addAction(icons.icon("catchup"), "Watch from start", lambda: self._play_catchup(row, row))
+                menu.addAction(icons.icon("catchup"), tr("Watch from start"), lambda: self._play_catchup(row, row))
             if row["start"] > time.time():
                 reminded = (row["epg_key"], row["start"]) in self.lib.reminder_keys(self.source_id)
-                menu.addAction(icons.icon("bell"), "Cancel reminder" if reminded else "Remind me", lambda: self._toggle_reminder(row, row))
+                menu.addAction(icons.icon("bell"), tr("Cancel reminder") if reminded else tr("Remind me"),
+                               lambda: self._toggle_reminder(row, row))
             self._add_record_actions(menu, row, row)
-            menu.addAction(icons.icon("play"), "Play", lambda: self._play_channel_of(row))
-            menu.addAction(icons.icon("fullscreen"), "Play fullscreen", lambda: (self._play_channel_of(row), self.set_fullscreen(True)))
+            menu.addAction(icons.icon("play"), tr("Play"), lambda: self._play_channel_of(row))
+            menu.addAction(icons.icon("fullscreen"), tr("Play fullscreen"), lambda: (self._play_channel_of(row),
+                                                                                     self.set_fullscreen(True)))
             fav = row["name"] in self.lib.favorite_names(self.source_id)
-            menu.addAction(icons.icon("star"), "Remove from favorites" if fav else "Add to favorites",
+            menu.addAction(icons.icon("star"), tr("Remove from favorites") if fav else tr("Add to favorites"),
                            lambda: self._toggle_favorite(row))
         elif kind == LIVE:
             rows = self.search_page.sections[LIVE][3].rows
             i = next((i for i, r in enumerate(rows) if r["id"] == row["id"]), 0)
-            menu.addAction(icons.icon("play"), "Play", lambda: self.play_row(row, list(rows), i))
-            menu.addAction(icons.icon("fullscreen"), "Play fullscreen", lambda: (self.play_row(row, list(rows), i), self.set_fullscreen(True)))
+            menu.addAction(icons.icon("play"), tr("Play"), lambda: self.play_row(row, list(rows), i))
+            menu.addAction(icons.icon("fullscreen"), tr("Play fullscreen"), lambda: (self.play_row(row, list(rows), i),
+                                                                                     self.set_fullscreen(True)))
             fav = row["name"] in self.lib.favorite_names(self.source_id)
-            menu.addAction(icons.icon("star"), "Remove from favorites" if fav else "Add to favorites", lambda: self._toggle_favorite(row))
+            menu.addAction(icons.icon("star"), tr("Remove from favorites") if fav else tr("Add to favorites"),
+                           lambda: self._toggle_favorite(row))
             menu.addSeparator()
             self._add_channel_record_actions(menu, row)
         else:
             if kind == db.MOVIE:
-                menu.addAction(icons.icon("play"), "Play", lambda: self._play_movie(row))
-                menu.addAction(icons.icon("play"), "Play from the beginning", lambda: self._play_movie(row, start_over=True))
-                menu.addAction(icons.icon("download"), "Download", lambda: self._download(db.MOVIE, row))
+                menu.addAction(icons.icon("play"), tr("Play"), lambda: self._play_movie(row))
+                menu.addAction(icons.icon("play"), tr("Play from the beginning"), lambda: self._play_movie(row,
+                                                                                                           start_over=True))
+                menu.addAction(icons.icon("download"), tr("Download"), lambda: self._download(db.MOVIE, row))
             else:
                 if db.up_next(self.lib.episodes(self.source_id, row["xid"])):
-                    menu.addAction(icons.icon("continue"), "Continue watching", lambda: self._continue_series(row))
-                menu.addAction(icons.icon("series"), "Episodes", lambda: self._open_series(row))
+                    menu.addAction(icons.icon("continue"), tr("Continue watching"), lambda: self._continue_series(row))
+                menu.addAction(icons.icon("series"), tr("Episodes"), lambda: self._open_series(row))
             fav = row["xid"] in self.lib.vod_favorites(self.source_id, kind)
-            menu.addAction(icons.icon("star"), "Remove from favorites" if fav else "Add to favorites",
+            menu.addAction(icons.icon("star"), tr("Remove from favorites") if fav else tr("Add to favorites"),
                            lambda: self._toggle_vod_favorite(kind, row["xid"], row["name"]))
         menu.exec(pos)
 
     def _on_imdb_done(self, message):
         if message:
-            self.statusBar().showMessage(message, 60000 if "failed" in message else 15000)
+            self.statusBar().showMessage(message, 60000 if i18n.is_failure(message) else 15000)
         if self.tab != LIVE and not self.fullscreen:
             self._load_current()
 
@@ -3037,8 +3113,8 @@ class MainWindow(QMainWindow):
 
     def _update_refresh_tip(self):
         name = db.PART_NAMES[self._current_part()]
-        self.update_button.setToolTip(f"Update {name} now  (F5)\nThe arrow: other parts, everything (Shift+F5), "
-                                      "and when updates happen by themselves")
+        self.update_button.setToolTip(tr("Update {name} now  (F5)\nThe arrow: other parts, everything (Shift+F5), "
+                                      "and when updates happen by themselves", name=name))
 
     def _update_policies(self):
         return {part: self.prefs[f"update_{part}"] for part in db.PARTS}
@@ -3052,7 +3128,7 @@ class MainWindow(QMainWindow):
         if self.source_id is None:
             self.open_sources()
             return
-        self.statusBar().showMessage(f"Updating {db.PART_NAMES[part]}…", 5000)
+        self.statusBar().showMessage(tr("Updating {part}…", part=db.PART_NAMES[part]), 5000)
         self.refresh({self.source_id: {part}})
 
     def refresh_all(self):
@@ -3081,9 +3157,9 @@ class MainWindow(QMainWindow):
         if self.closing:  # this would start the IMDb worker or a queued refresh again, and exit with them running
             return
         self.busy.setVisible(bool(self.queued_refresh))
-        messages += [w for w in (expiry_warning(s) for s in self.lib.sources() if s["kind"] == "xtream") if w]
-        text = "   ·   ".join(messages)
-        self.statusBar().showMessage(text, 60000 if "failed" in text or "expire" in text else 15000)
+        warnings = [w for w in (expiry_warning(s) for s in self.lib.sources() if s["kind"] == "xtream") if w]
+        text = "   ·   ".join(messages + warnings)
+        self.statusBar().showMessage(text, 60000 if warnings or i18n.is_failure(text) else 15000)
         self.guide_view.refresh()
         self._reload_sources()
         if self.settings_dialog:
@@ -3182,7 +3258,7 @@ class MainWindow(QMainWindow):
         for i in range(self.categories.count()):
             item = self.categories.item(i)
             if item.data(Qt.UserRole) == db.RECENT:
-                item.setText(f"Recently watched   {self.lib.recent_count(self.source_id):,}")
+                item.setText(tr("Recently watched") + f"   {self.lib.recent_count(self.source_id):,}")
                 break
 
     def _follow_playing(self):
@@ -3223,7 +3299,7 @@ class MainWindow(QMainWindow):
                 self._play_vod_entry(self.play_list[i], self.play_list, i, fullscreen=self.fullscreen,
                                      sid=self.play_source)
             else:
-                self.video.osd("No more episodes" if step > 0 else "First episode", 1500)
+                self.video.osd(tr("No more episodes") if step > 0 else tr("First episode"), 1500)
             return
         i %= len(self.play_list)
         self.play_row(self.play_list[i], self.play_list, i, sid=self.play_source)
@@ -3245,14 +3321,14 @@ class MainWindow(QMainWindow):
             cur = next((i for i in items if i["start"] <= now < i["stop"]), None)
             later = [i for i in items if i["start"] > now]
             if cur:
-                now_block, title = (cur["start"], cur["stop"]), cur["title"] or "No information"
+                now_block, title = (cur["start"], cur["stop"]), cur["title"] or tr("No information")
             else:
                 hour = int(datetime.now().replace(minute=0, second=0, microsecond=0).timestamp())
-                now_block, title = (hour, hour + 3600), "No information"
+                now_block, title = (hour, hour + 3600), tr("No information")
             if later:
                 nxt = (later[0]["start"], later[0]["stop"], later[0]["title"])
             else:
-                nxt = (now_block[1], now_block[1] + 3600, "No information")
+                nxt = (now_block[1], now_block[1] + 3600, tr("No information"))
             return {"live": True, "logo": p["logo"], "name": p["name"], "number": p["num"],
                     "title": title, "now": now_block, "next": nxt, "paused": self.video.paused,
                     "volume": self.video.volume, "muted": self.video.muted, **self._track_names()}
@@ -3271,8 +3347,8 @@ class MainWindow(QMainWindow):
         audio, subs = self.video.tracks("audio"), self.video.tracks("sub")
         current_audio, current_sub = self.video.current_track("audio"), self.video.current_track("sub")
         return {
-            "audio": (track_name(current_audio) if current_audio else "Off") if len(audio) > 1 else None,
-            "subs": (track_name(current_sub) if current_sub else "Off") if subs else None,
+            "audio": (track_name(current_audio) if current_audio else tr("Off")) if len(audio) > 1 else None,
+            "subs": (track_name(current_sub) if current_sub else tr("Off")) if subs else None,
         }
 
     def _on_tracks_changed(self):
@@ -3305,12 +3381,12 @@ class MainWindow(QMainWindow):
     def _track_menu(self, kind):
         menu = self._menu()
         tracks = self.video.tracks(kind)
-        self._menu_header(menu, "Audio" if kind == "audio" else "Subtitles")
+        self._menu_header(menu, tr("Audio") if kind == "audio" else tr("Subtitles"))
         if kind == "sub":
-            menu.addAction(icons.icon("settings"), "Subtitle settings…", self.open_subtitle_settings)
-            menu.addAction(icons.icon("plus"), "Load subtitle file…", self._load_subtitle_file)
+            menu.addAction(icons.icon("settings"), tr("Subtitle settings…"), self.open_subtitle_settings)
+            menu.addAction(icons.icon("plus"), tr("Load subtitle file…"), self._load_subtitle_file)
             menu.addSeparator()
-            off = menu.addAction("Off", lambda: self._select_track("sub", None))
+            off = menu.addAction(tr("Off"), lambda: self._select_track("sub", None))
             off.setCheckable(True)
             off.setChecked(not any(t["selected"] for t in tracks))
         for t in tracks:
@@ -3318,13 +3394,13 @@ class MainWindow(QMainWindow):
             action.setCheckable(True)
             action.setChecked(t["selected"])
         if not tracks:
-            menu.addAction("None in this stream").setEnabled(False)
+            menu.addAction(tr("None in this stream")).setEnabled(False)
         return menu
 
     def _track_menu_at_button(self, kind, button):
         menu = self._track_menu(kind)
         size = menu.sizeHint()
-        pos = button.mapToGlobal(QPoint(button.width() - size.width(), -size.height()))
+        pos = button.mapToGlobal(QPoint(0 if rtl.mirrored() else button.width() - size.width(), -size.height()))
         menu.exec(pos)
 
     def _track_menu_on_banner(self, kind, key):
@@ -3333,7 +3409,8 @@ class MainWindow(QMainWindow):
         if rect is not None:
             dpr = self.video.devicePixelRatioF()
             size = menu.sizeHint()
-            anchor = QPoint(int(rect.right() / dpr) - size.width(), int(rect.top() / dpr) - size.height() - 8)
+            left = rect.left() / dpr if rtl.mirrored() else rect.right() / dpr - size.width()
+            anchor = QPoint(int(left), int(rect.top() / dpr) - size.height() - 8)
             menu.exec(self.video.mapToGlobal(anchor))
         else:
             menu.exec(self.video.mapToGlobal(self.video.rect().center()))
@@ -3342,13 +3419,13 @@ class MainWindow(QMainWindow):
     def _select_track(self, kind, track_id):
         self.video.select_track(kind, track_id)
         track = next((t for t in self.video.tracks(kind) if t["id"] == track_id), None)
-        what = "Audio" if kind == "audio" else "Subtitles"
-        self.video.osd(f"{what}: {track_label(track) if track else 'Off'}", 2000)
+        what = tr("Audio") if kind == "audio" else tr("Subtitles")
+        self.video.osd(i18n.join([what, track_label(track) if track else tr("Off")], ": "), 2000)
 
     def _cycle_track(self, kind):
         tracks = self.video.tracks(kind)
         if not self.playing or not tracks or (kind == "audio" and len(tracks) < 2):
-            self.video.osd("No other audio tracks" if kind == "audio" else "No subtitles in this stream", 1500)
+            self.video.osd(tr("No other audio tracks") if kind == "audio" else tr("No subtitles in this stream"), 1500)
             return
         ids = [t["id"] for t in tracks] + ([None] if kind == "sub" else [])
         current = self.video.current_track(kind)
@@ -3359,39 +3436,41 @@ class MainWindow(QMainWindow):
         if not self.playing:
             return
         menu = self._menu()
-        menu.addAction("Play" if self.video.paused else "Pause", self._toggle_pause)
+        menu.addAction(tr("Play") if self.video.paused else tr("Pause"), self._toggle_pause)
         audio = self._track_menu("audio")
-        audio.setTitle("Audio")
+        audio.setTitle(tr("Audio"))
         menu.addMenu(audio)
         subs = self._track_menu("sub")
-        subs.setTitle("Subtitles")
+        subs.setTitle(tr("Subtitles"))
         menu.addMenu(subs)
         menu.addSeparator()
         if self.fullscreen:
-            menu.addAction(icons.icon("fullscreen"), "Exit fullscreen", lambda: self.set_fullscreen(False))
+            menu.addAction(icons.icon("fullscreen"), tr("Exit fullscreen"), lambda: self.set_fullscreen(False))
         else:
-            menu.addAction(icons.icon("fullscreen"), "Fullscreen", lambda: self.set_fullscreen(True))
+            menu.addAction(icons.icon("fullscreen"), tr("Fullscreen"), lambda: self.set_fullscreen(True))
         if self._playing_vod():
-            menu.addAction("Start over", lambda: self._seek(0, absolute=True))
-            speed = menu.addMenu(f"Speed  ·  {speed_text(self.video.speed)}")
+            menu.addAction(tr("Start over"), lambda: self._seek(0, absolute=True))
+            speed = menu.addMenu(i18n.join([tr("Speed"), speed_text(self.video.speed)], "  ·  "))
             for s in SPEEDS:
-                action = speed.addAction(speed_text(s) + ("  (normal)" if s == 1 else ""),
+                action = speed.addAction(speed_text(s) + ("  " + tr("(normal)") if s == 1 else ""),
                                          lambda s=s: self._set_speed(s))
                 action.setCheckable(True)
                 action.setChecked(abs(self.video.speed - s) < 0.01)
-        picture = menu.addMenu(f"Picture  ·  {PICTURE_MODES[self.video.picture][0].split('  ')[0]}")
+        picture = menu.addMenu(i18n.join([tr("Picture"),
+                                          i18n.plain(PICTURE_MODES[self.video.picture][0]).split("  ")[0]], "  ·  "))
         for key, (label, _props) in PICTURE_MODES.items():
             action = picture.addAction(label, lambda k=key: self._set_picture(k))
             action.setCheckable(True)
             action.setChecked(self.video.picture == key)
         self._add_playing_record_actions(menu)
         if self._playing_kind() == CATCHUP:
-            menu.addAction("Previous program", lambda: self.zap(-1))
-            menu.addAction("Next program", lambda: self.zap(1))
-            menu.addAction(icons.icon("live"), "Go live", self._go_live)
-        menu.addAction(icons.icon("info"), "Playback info", lambda: self.video.osd("\n".join(self.video.playback_info()), 8000))
+            menu.addAction(tr("Previous program"), lambda: self.zap(-1))
+            menu.addAction(tr("Next program"), lambda: self.zap(1))
+            menu.addAction(icons.icon("live"), tr("Go live"), self._go_live)
+        menu.addAction(icons.icon("info"), tr("Playback info"),
+                       lambda: self.video.osd("\n".join(self.video.playback_info()), 8000))
         self._sleep_menu(menu)
-        menu.addAction(icons.icon("stop"), "Stop", lambda: (self.set_fullscreen(False), self._stop_playback()))
+        menu.addAction(icons.icon("stop"), tr("Stop"), lambda: (self.set_fullscreen(False), self._stop_playback()))
         menu.exec(QCursor.pos())
 
     def _external(self, live=False):
@@ -3408,15 +3487,17 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(str(e), 8000)
             return True
         except OSError as e:
-            QMessageBox.warning(self, APP_NAME, f"The other player couldn't be opened, so StreamPilot plays it.\n\n{e}")
+            QMessageBox.warning(self, APP_NAME, tr("The other player couldn't be opened, so StreamPilot plays it.") +
+                                f"\n\n{e}")
             return False
         if self.playing:
             self._stop_playback()  # not both at once: each is one of the provider's connections
         self.set_fullscreen(False)
         name = externals.PLAYERS[key][0] if key in externals.PLAYERS else os.path.splitext(
             os.path.basename(program or ""))[0]
-        self.statusBar().showMessage(f"Opened “{title}” in {name}" + (f" from {duration_text(start)}" if start >= 1
-                                                                      else ""), 8000)
+        self.statusBar().showMessage(tr("Opened “{title}” in {player} from {time}", title=title, player=name,
+                                        time=duration_text(start)) if start >= 1 else
+                                     tr("Opened “{title}” in {player}", title=title, player=name), 8000)
         return True
 
     def _transport_record(self):
@@ -3425,9 +3506,10 @@ class MainWindow(QMainWindow):
         menu = self._menu()
         self._add_playing_record_actions(menu)
         if not menu.actions():
-            menu.addAction("This program can't be recorded").setEnabled(False)
+            menu.addAction(tr("This program can't be recorded")).setEnabled(False)
         button = self.transport.record_button
-        menu.exec(button.mapToGlobal(QPoint(0, -menu.sizeHint().height())))
+        left = button.width() - menu.sizeHint().width() if rtl.mirrored() else 0
+        menu.exec(button.mapToGlobal(QPoint(left, -menu.sizeHint().height())))
 
     def _update_transport_record(self):
         p, kind = self.playing, self._playing_kind()
@@ -3451,8 +3533,8 @@ class MainWindow(QMainWindow):
             return
         running = self.lib.running_recording(sid, channel["name"])
         if running is not None:
-            if not any(a.text() == "Stop recording" for a in menu.actions()):
-                menu.addAction(icons.icon("stop"), "Stop recording", lambda: self._stop_recording(running["id"]))
+            if not any(a.text() == tr("Stop recording") for a in menu.actions()):
+                menu.addAction(icons.icon("stop"), tr("Stop recording"), lambda: self._stop_recording(running["id"]))
             return
         now = int(time.time())
         epg_key = field(channel, "epg_key")
@@ -3460,12 +3542,12 @@ class MainWindow(QMainWindow):
                        None) if epg_key else None
         if current is not None and with_current:
             self._add_record_actions(menu, channel, current, sid=sid)
-        record = menu.addMenu(icons.icon("record", RECORD_RED), "Record this channel for")
+        record = menu.addMenu(icons.icon("record", RECORD_RED), tr("Record this channel for"))
         for minutes in RECORD_NOW_CHOICES:
-            record.addAction(f"{minutes} minutes" if minutes < 60 else f"{minutes // 60} hour{'s' * (minutes > 60)}",
+            record.addAction(length_text(minutes),
                              lambda m=minutes: self._record_for(channel, m, sid))
         record.addSeparator()
-        record.addAction("Custom time…", lambda: self._record_for_custom(channel, sid))
+        record.addAction(tr("Custom time…"), lambda: self._record_for_custom(channel, sid))
 
     def _record_for_custom(self, channel, sid=None):
         if self.fullscreen:
@@ -3476,10 +3558,10 @@ class MainWindow(QMainWindow):
 
     def _set_speed(self, speed):
         self.video.set_speed(speed)
-        self.video.osd(f"Speed {speed_text(self.video.speed)}", 1500)
+        self.video.osd(tr("Speed {speed}", speed=speed_text(self.video.speed)), 1500)
 
     def _step_speed(self, step):
-        self.video.osd(f"Speed {speed_text(self.video.step_speed(step))}", 1500)
+        self.video.osd(tr("Speed {speed}", speed=speed_text(self.video.step_speed(step))), 1500)
 
     def _set_picture(self, mode):
         self.video.set_picture(mode)
@@ -3489,17 +3571,18 @@ class MainWindow(QMainWindow):
         if not self.playing:
             return
         folder = str(self.settings.value("subtitles/folder", "") or "")
-        path, _ = QFileDialog.getOpenFileName(self, "Load subtitle file", folder, SUBTITLE_FILES)
+        path, _ = QFileDialog.getOpenFileName(self, tr("Load subtitle file"), folder, SUBTITLE_FILES)
         if not path:
             return
         self.settings.setValue("subtitles/folder", os.path.dirname(path))
         name = os.path.basename(path)
         if self.video.add_subtitle(path):
-            self.video.osd(f"Subtitles: {name}", 2500)
-            self.statusBar().showMessage(f"Subtitles loaded from {name}", 5000)
+            self.video.osd(tr("Subtitles: {name}", name=name), 2500)
+            self.statusBar().showMessage(tr("Subtitles loaded from {name}", name=name), 5000)
         else:
-            self.video.osd(f"Couldn't read {name}", 3000)
-            self.statusBar().showMessage(f"Couldn't read {name}: it isn't a subtitle file mpv understands", 8000)
+            self.video.osd(tr("Couldn't read {name}", name=name), 3000)
+            self.statusBar().showMessage(tr("Couldn't read {name}: it isn't a subtitle file mpv understands",
+                                            name=name), 8000)
 
     def _show_programme(self, p):
         """A program picked in the schedule, the guide or a search opens in the schedule under the player (its
@@ -3542,15 +3625,16 @@ class MainWindow(QMainWindow):
         if p is not None and row is not None and self.source_id is not None:
             if p["stop"] > time.time():
                 active = self.lib.find_recording(self.source_id, row["name"], p["start"])
-                label = ("Record" if active is None else
-                         "Stop recording" if active["status"] == "recording" else "Cancel recording")
+                label = (tr("Record") if active is None else
+                         tr("Stop recording") if active["status"] == "recording" else tr("Cancel recording"))
             elif db.catchup_ok(row, p):
-                label = "Download"
+                label = tr("Download")
         button.setVisible(label is not None)
         if label:
             button.setText(GAP + label)
-            button.setToolTip({"Download": "Save this program from the archive to your recordings"}.get(
-                label, "Record this program  ·  Recordings at the top lists them"))
+            button.setToolTip(tr("Save this program from the archive to your recordings") if label == tr("Download")
+                              else
+                              tr("Record this program  ·  Recordings at the top lists them"))
 
     def _resume_download(self, rec_id):
         self.lib.update_recording(rec_id, status="scheduled", error="")
@@ -3599,11 +3683,11 @@ class MainWindow(QMainWindow):
             return
         days = row["archive_days"]
         clean, tags = name_and_tags(row["name"])
-        number = (f'<span style="font-family:{css_family("num")}; color:{THEME.dim.name()}">'
+        number = (f'<span dir="ltr" style="font-family:{css_family("num")}; color:{THEME.dim.name()}">'
                   f'{html.escape(str(row["num"]))}</span>&nbsp;&nbsp;&nbsp;')
-        self.info_title.setText(number + html.escape(clean))
-        meta = list(tags) + ([f"Catch-up, {days} day{'s' * (days != 1)}"] if days else [])
-        self.info_meta.setText("   ·   ".join(meta))
+        self.info_title.setText(i18n.rich(number + i18n.iso(html.escape(clean))))
+        meta = list(tags) + ([trn("Catch-up, {n} day", "Catch-up, {n} days", days)] if days else [])
+        self.info_meta.setText(i18n.join(meta))
         self.info_meta.setVisible(bool(meta))
         self.info_logo.set_channel(row["logo"], clean)
         now = int(time.time())
@@ -3632,13 +3716,13 @@ class MainWindow(QMainWindow):
         current = next((p for p in self.lib.schedule(self.source_id, row["epg_key"], now, now + 1)
                         if p["start"] <= now < p["stop"]), None) if row["epg_key"] else None
         if current:
-            self.info_kicker.setText("On now")
+            self.info_kicker.setText(tr("On now"))
             self.info_kicker.color_key = "accent_text"
             self.info_kicker.update()
-            self.info_now.setText(current["title"] or "No title")
+            self.info_now.setText(i18n.shown(current["title"]) or tr("No title"))
             self.info_when.set_times(current["start"], current["stop"])
             descr = (current["descr"] or "").strip()
-            self.info_desc.setText(descr)
+            self.info_desc.setText(i18n.shown(descr))
             for w in (self.info_kicker, self.info_now, self.info_when):
                 w.show()
             self.info_desc.setVisible(bool(descr))
@@ -3646,7 +3730,7 @@ class MainWindow(QMainWindow):
         elif not has_guide:
             for w in (self.info_kicker, self.info_now, self.info_when):
                 w.hide()
-            self.info_desc.setText("No guide information for this channel")
+            self.info_desc.setText(tr("No guide information for this channel"))
             self.info_desc.show()
             self.now_box.show()
         else:
@@ -3663,9 +3747,9 @@ class MainWindow(QMainWindow):
             item = self.schedule.item(i)
             p = item.data(Qt.UserRole)
             if (row["epg_key"], p["start"]) in reminded:
-                mark, tip = "bell", "Reminder set: double-click to cancel it"
+                mark, tip = "bell", tr("Reminder set: double-click to cancel it")
             elif db.catchup_ok(row, p, now):
-                mark, tip = "catchup", "In the provider's archive: double-click to watch from the start"
+                mark, tip = "catchup", tr("In the provider's archive: double-click to watch from the start")
             else:
                 mark, tip = "", ""
             item.setData(MARK_ROLE, mark)
@@ -3681,11 +3765,12 @@ class MainWindow(QMainWindow):
         self.search_page.set_favorites(LIVE, self.model.favorites)
         fav_item = self.categories.item(0)
         if fav_item and self.tab == LIVE:
-            fav_item.setText(f"Favorites   {len(self.model.favorites):,}")
+            fav_item.setText(tr("Favorites") + f"   {len(self.model.favorites):,}")
         self._favorite_message(added, row["name"])
 
     def _favorite_message(self, added, name):
-        message = f"{'Added to' if added else 'Removed from'} favorites: {name}"
+        message = (tr("Added to favorites: {name}", name=name) if added else
+                   tr("Removed from favorites: {name}", name=name))
         self.statusBar().showMessage(message, 4000)
         if self.fullscreen:
             self.video.osd(message, 2000)
@@ -3696,21 +3781,22 @@ class MainWindow(QMainWindow):
         if row is None:
             return
         menu = QMenu(self)
-        menu.addAction(icons.icon("play"), "Play", lambda: self._play_index_in_model(index.row()))
-        menu.addAction(icons.icon("fullscreen"), "Play fullscreen", lambda: (self._play_index_in_model(index.row()), self.set_fullscreen(True)))
-        fav = "Remove from favorites" if row["name"] in self.model.favorites else "Add to favorites"
+        menu.addAction(icons.icon("play"), tr("Play"), lambda: self._play_index_in_model(index.row()))
+        menu.addAction(icons.icon("fullscreen"), tr("Play fullscreen"), lambda: (self._play_index_in_model(index.row()),
+                                                                                 self.set_fullscreen(True)))
+        fav = tr("Remove from favorites") if row["name"] in self.model.favorites else tr("Add to favorites")
         menu.addAction(icons.icon("star"), fav, lambda: self._toggle_favorite(row))
         menu.addSeparator()
         self._add_channel_record_actions(menu, row)
         menu.addSeparator()
-        menu.addAction("Copy stream URL", lambda: self._copy_url(row["url"]))
+        menu.addAction(tr("Copy stream URL"), lambda: self._copy_url(row["url"]))
         menu.exec(self.channels_view.viewport().mapToGlobal(pos))
 
     def _copy_url(self, url):
         address = sources.stream_address(self.lib.source(self.source_id), url)
         QGuiApplication.clipboard().setText(address)
         if address != url:
-            self.statusBar().showMessage("Copied. The address includes your login: share it with care.", 8000)
+            self.statusBar().showMessage(tr("Copied. The address includes your login: share it with care."), 8000)
 
     def _on_guide_current(self, row, programme):
         if row is None:
@@ -3736,7 +3822,8 @@ class MainWindow(QMainWindow):
             if db.catchup_ok(row, programme):
                 self._play_catchup(row, programme)
             else:
-                self.statusBar().showMessage(f"“{programme['title']}” isn't in the provider's archive", 6000)
+                self.statusBar().showMessage(tr("“{title}” isn't in the provider's archive", title=programme['title']),
+                                             6000)
         elif programme is not None and programme["start"] > now:
             self._toggle_reminder(row, programme)
         elif self._playing_kind() == LIVE and self.playing["id"] == row["id"]:
@@ -3749,15 +3836,17 @@ class MainWindow(QMainWindow):
             return
         menu = QMenu(self)
         now = time.time()
-        menu.addAction(icons.icon("play"), "Play", lambda: self._play_channel_of(row))
-        menu.addAction(icons.icon("fullscreen"), "Play fullscreen", lambda: (self._play_channel_of(row), self.set_fullscreen(True)))
+        menu.addAction(icons.icon("play"), tr("Play"), lambda: self._play_channel_of(row))
+        menu.addAction(icons.icon("fullscreen"), tr("Play fullscreen"), lambda: (self._play_channel_of(row),
+                                                                                 self.set_fullscreen(True)))
         if programme is not None:
             menu.addSeparator()
             if db.catchup_ok(row, programme):
-                menu.addAction(icons.icon("catchup"), "Watch from start", lambda: self._play_catchup(row, programme))
+                menu.addAction(icons.icon("catchup"), tr("Watch from start"), lambda: self._play_catchup(row,
+                                                                                                         programme))
             if programme["start"] > now:
                 reminded = (row["epg_key"], programme["start"]) in self.guide_view.reminders
-                menu.addAction(icons.icon("bell"), "Cancel reminder" if reminded else "Remind me",
+                menu.addAction(icons.icon("bell"), tr("Cancel reminder") if reminded else tr("Remind me"),
                                lambda: self._toggle_reminder(row, programme))
             self._add_record_actions(menu, row, programme)
         if programme is None or programme["start"] <= now < programme["stop"]:
@@ -3765,8 +3854,9 @@ class MainWindow(QMainWindow):
             self._add_channel_record_actions(menu, row, with_current=programme is None)
         menu.addSeparator()
         fav = row["name"] in self.model.favorites
-        menu.addAction(icons.icon("star"), "Remove from favorites" if fav else "Add to favorites", lambda: self._toggle_favorite(row))
-        menu.addAction(icons.icon("recent"), "Go to now  (Home)", self.guide_view.go_now)
+        menu.addAction(icons.icon("star"), tr("Remove from favorites") if fav else tr("Add to favorites"),
+                       lambda: self._toggle_favorite(row))
+        menu.addAction(icons.icon("recent"), tr("Go to now  (Home)"), self.guide_view.go_now)
         menu.exec(pos)
 
     def _schedule_menu(self, pos):
@@ -3777,13 +3867,13 @@ class MainWindow(QMainWindow):
         programme = item.data(Qt.UserRole)
         menu = QMenu(self)
         if db.catchup_ok(row, programme):
-            menu.addAction(icons.icon("catchup"), "Watch from start", lambda: self._play_catchup(row, programme))
+            menu.addAction(icons.icon("catchup"), tr("Watch from start"), lambda: self._play_catchup(row, programme))
         if programme["start"] > time.time():
             reminded = (row["epg_key"], programme["start"]) in self.lib.reminder_keys(self.source_id)
-            menu.addAction(icons.icon("bell"), "Cancel reminder" if reminded else "Remind me",
+            menu.addAction(icons.icon("bell"), tr("Cancel reminder") if reminded else tr("Remind me"),
                            lambda: self._toggle_reminder(row, programme))
         self._add_record_actions(menu, row, programme)
-        menu.addAction(icons.icon("play"), "Play", lambda: self._play_channel_of(row))
+        menu.addAction(icons.icon("play"), tr("Play"), lambda: self._play_channel_of(row))
         menu.exec(self.schedule.viewport().mapToGlobal(pos))
 
     def _freeze_context(self):
@@ -3799,7 +3889,7 @@ class MainWindow(QMainWindow):
             if r["status"] == "recording":
                 size = os.path.getsize(r["path"]) if r["path"] and os.path.isfile(r["path"]) else 0
                 self.lib.update_recording(r["id"], status="stopped" if size else "failed", size=size,
-                                          error="StreamPilot was closed")
+                                          error=tr("StreamPilot was closed"))
 
     def _add_record_actions(self, menu, channel, programme, sid=None):
         sid = self.source_id if sid is None else sid
@@ -3809,13 +3899,13 @@ class MainWindow(QMainWindow):
         if programme["stop"] > now:
             active = self.lib.find_recording(sid, channel["name"], programme["start"])
             if active is not None:
-                label = "Stop recording" if active["status"] == "recording" else "Cancel recording"
+                label = tr("Stop recording") if active["status"] == "recording" else tr("Cancel recording")
                 menu.addAction(icons.icon("stop"), label, lambda: self._stop_recording(active["id"]))
             else:
-                label = "Record" if programme["start"] > now else "Record  (from now to the end)"
+                label = tr("Record") if programme["start"] > now else tr("Record  (from now to the end)")
                 menu.addAction(icons.icon("record", RECORD_RED), label, lambda: self._record(channel, programme, sid=sid))
         elif db.catchup_ok(channel, programme):
-            menu.addAction(icons.icon("record", RECORD_RED), "Download from the archive",
+            menu.addAction(icons.icon("record", RECORD_RED), tr("Download from the archive"),
                            lambda: self._record(channel, programme, "catchup", sid=sid))
 
     def _record(self, channel, programme, kind="live", sid=None):
@@ -3824,41 +3914,43 @@ class MainWindow(QMainWindow):
             return
         title = field(programme, "title") or channel["name"]
         if kind == "catchup" and not db.catchup_ok(channel, programme):
-            self.statusBar().showMessage(f"“{title}” isn't in the provider's archive", 6000)
+            self.statusBar().showMessage(tr("“{title}” isn't in the provider's archive", title=title), 6000)
             return
         if kind == "live" and programme["stop"] <= time.time():
-            self.statusBar().showMessage(f"“{title}” has already ended", 6000)
+            self.statusBar().showMessage(tr("“{title}” has already ended", title=title), 6000)
             return
         prog = {"epg_key": field(channel, "epg_key") or "", "start": int(programme["start"]),
                 "stop": int(programme["stop"]), "title": title}
         if self.lib.add_recording(sid, kind, channel["name"], prog) is None:
-            self.statusBar().showMessage(f"“{title}” is already in the recordings", 6000)
+            self.statusBar().showMessage(tr("“{title}” is already in the recordings", title=title), 6000)
             return
         if kind == "catchup":
-            message = f"Downloading “{title}” from the archive  ·  Recordings to follow it"
+            message = tr("Downloading “{title}” from the archive  ·  Recordings to follow it", title=title)
         elif programme["start"] > time.time():
-            message = f"Will record “{title}” on {channel['name']}, {when_text(prog['start'], prog['stop'])}"
+            message = tr("Will record “{title}” on {channel}, {when}", title=title, channel=channel["name"],
+                         when=when_text(prog["start"], prog["stop"]))
         else:
-            message = f"Recording “{title}” on {channel['name']} until {hhmm(prog['stop'])}"
+            message = tr("Recording “{title}” on {name} until {time}",
+                         title=title, name=channel['name'], time=hhmm(prog['stop']))
         self._record_notice(message)
         self._tick_recordings()
 
     def _record_for(self, channel, minutes, sid=None):
         now = int(time.time())
         self._record(channel, {"start": now, "stop": now + minutes * 60,
-                               "title": f"{channel['name']} {datetime.now():%d %b %H%M}"},
+                               "title": f"{channel['name']} {i18n.plain(i18n.date(datetime.now(), '%d %b %H%M'))}"},
                      sid=self.source_id if sid is None else sid)
 
     def _stop_recording(self, rec_id):
         rec = self.recorders.get(rec_id)
         if rec is not None:
             rec.stop()
-            self._record_notice("Recording stopped; what was saved is kept")
+            self._record_notice(tr("Recording stopped; what was saved is kept"))
         else:
             row = self.lib.recording(rec_id)
             if row is not None and row["status"] == "scheduled":
                 self.lib.delete_recording(rec_id)
-                self._record_notice(f"Recording canceled: “{row['title']}”")
+                self._record_notice(tr("Recording canceled: “{title}”", title=row['title']))
         self._tick_recordings()
 
     def _tick_recordings(self):
@@ -3885,14 +3977,20 @@ class MainWindow(QMainWindow):
             kind = self._recording_kinds.pop(rec_id, None)
             self.lib.update_recording(rec_id, status=rec.state, size=rec.size, error=rec.error)
             row = self.lib.recording(rec_id)
-            title = row["title"] if row else "Recording"
+            title = row["title"] if row else tr("Recording")
             if kind in DOWNLOAD_KINDS:
-                self._record_notice({"done": f"Downloaded: “{title}”", "stopped": f"Download stopped: “{title}”"}.get(
-                    rec.state, f"Download failed: “{title}”{': ' + rec.error if rec.error else ''}"))
+                self._record_notice({
+                    "done": tr("Downloaded: “{title}”", title=title),
+                    "stopped": tr("Download stopped: “{title}”", title=title),
+                }.get(rec.state, tr("Download failed: “{title}”", title=title) + (f": {rec.error}" if rec.error
+                                                                                  else "")))
                 QTimer.singleShot(0, self._tick_recordings)
             else:
-                self._record_notice({"done": f"Recorded: “{title}”", "stopped": f"Recording stopped: “{title}”"}.get(
-                    rec.state, f"Recording failed: “{title}”{': ' + rec.error if rec.error else ''}"))
+                self._record_notice({
+                    "done": tr("Recorded: “{title}”", title=title),
+                    "stopped": tr("Recording stopped: “{title}”", title=title),
+                }.get(rec.state, tr("Recording failed: “{title}”", title=title) + (f": {rec.error}" if rec.error
+                                                                                   else "")))
         waiting = bool(self.lib.scheduled_recordings())
         self.keep_awake.set(bool(self.recorders) or (waiting and self.prefs["record_keep_awake"]))
         self._update_recordings_button()
@@ -3911,7 +4009,7 @@ class MainWindow(QMainWindow):
         source = self.lib.source(r["source_id"])
         channel = self.lib.channel_by_name(r["source_id"], r["channel"]) if source else None
         if channel is None:
-            self.lib.update_recording(r["id"], status="failed", error="The channel isn't in the playlist any more")
+            self.lib.update_recording(r["id"], status="failed", error=tr("The channel isn't in the playlist any more"))
             return
         try:
             if r["kind"] == "catchup":
@@ -3928,14 +4026,14 @@ class MainWindow(QMainWindow):
             rec = Recorder(url, source["user_agent"], path, until=until, deadline=deadline)
         except (sources.SourceError, RecordingError, OSError) as e:
             self.lib.update_recording(r["id"], status="failed", error=str(e))
-            self._record_notice(f"Couldn't record “{r['title']}”: {e}")
+            self._record_notice(tr("Couldn't record “{title}”: {error}", title=r['title'], error=e))
             return
         rec.start()
         self.recorders[r["id"]] = rec
         self._recording_kinds[r["id"]] = r["kind"]
         self.lib.update_recording(r["id"], status="recording", path=path)
-        self._record_notice(f"Downloading “{r['title']}”" if r["kind"] == "catchup"
-                            else f"Recording “{r['title']}” on {r['channel']}")
+        self._record_notice(tr("Downloading “{title}”", title=r['title']) if r["kind"] == "catchup"
+                            else tr("Recording “{title}” on {channel}", title=r['title'], channel=r['channel']))
 
     def _download(self, kind, row, sid=None, quiet=False):
         sid = self.source_id if sid is None else sid
@@ -3944,7 +4042,8 @@ class MainWindow(QMainWindow):
         done = self.lib.downloaded(sid, kind, row["xid"])
         if done is not None and done["path"] and os.path.isfile(done["path"]):
             if not quiet:
-                self.statusBar().showMessage(f"Already downloaded: “{done['title']}”  ·  Recordings to play it", 8000)
+                self.statusBar().showMessage(tr("Already downloaded: “{title}”  ·  Recordings to play it",
+                                                title=done['title']), 8000)
             return False
         if kind == EPISODE:
             series = field(row, "series") or (self.series["name"] if self.series else "") or "Series"
@@ -3958,19 +4057,22 @@ class MainWindow(QMainWindow):
                                        xid=str(row["xid"]))
         if added is None:
             if not quiet:
-                self.statusBar().showMessage(f"“{title}” is already in the downloads", 6000)
+                self.statusBar().showMessage(tr("“{title}” is already in the downloads", title=title), 6000)
             return False
         if not quiet:
             waiting = sum(1 for r in self.lib.scheduled_recordings() if r["kind"] in DOWNLOAD_KINDS) - 1
-            self._record_notice(f"Downloading “{title}”" + (f"  ·  after {waiting} more in the queue" if waiting > 0
-                                                            else "") + "  ·  Recordings to follow it")
+            self._record_notice("  ·  ".join(x for x in (
+                tr("Downloading “{title}”", title=title),
+                tr("after {n} more in the queue", n=waiting) if waiting > 0 else "", tr("Recordings to follow it"))
+                                             if x))
         self._tick_recordings()
         return True
 
     def _download_episodes(self, episodes, series_name, sid=None):
         added = sum(self._download(EPISODE, dict(e) | {"series": series_name}, sid=sid, quiet=True) for e in episodes)
-        self._record_notice(f"Downloading {added} episode{'s' * (added != 1)} of {series_name}, one after another"
-                            if added else "Those episodes are already downloaded or in the queue")
+        self._record_notice(trn("Downloading {n} episode of {series}, one after another",
+                                "Downloading {n} episodes of {series}, one after another", added, series=series_name)
+                            if added else tr("Those episodes are already downloaded or in the queue"))
 
     def _start_download(self, r):
         sid = r["source_id"]
@@ -3979,7 +4081,7 @@ class MainWindow(QMainWindow):
         if source is not None:
             item = self.lib.vod_item(sid, db.MOVIE, r["xid"]) if r["kind"] == db.MOVIE else self.lib.episode(sid, r["xid"])
         if item is None or not item["url"]:
-            self.lib.update_recording(r["id"], status="failed", error="It isn't in the playlist any more")
+            self.lib.update_recording(r["id"], status="failed", error=tr("It isn't in the playlist any more"))
             return
         try:
             url = sources.stream_address(source, item["url"])
@@ -3991,7 +4093,7 @@ class MainWindow(QMainWindow):
             rec = Recorder(url, source["user_agent"], path, resumable=True)
         except (RecordingError, OSError) as e:
             self.lib.update_recording(r["id"], status="failed", error=str(e))
-            self._record_notice(f"Couldn't download “{r['title']}”: {e}")
+            self._record_notice(tr("Couldn't download “{title}”: {error}", title=r['title'], error=e))
             return
         rec.start()
         self.recorders[r["id"]] = rec
@@ -4007,12 +4109,13 @@ class MainWindow(QMainWindow):
 
     def _update_recordings_button(self):
         n = len(self.recorders)
-        self.recordings_button.setText(GAP + (f"Recording ({n})" if n else "Recordings"))
+        self.recordings_button.setText(GAP + (tr("Recording ({n})", n=n) if n else tr("Recordings")))
         self.recordings_button.setStyleSheet(f"color: {RECORD_RED.name()}; font-weight: 600;" if n else "")
         waiting = len(self.lib.scheduled_recordings())
         self.recordings_button.setToolTip(
-            "Recordings: waiting, recording now, and done"
-            + (f"\n{n} recording now" if n else "") + (f"\n{waiting} waiting to record" if waiting else ""))
+            tr("Recordings: waiting, recording now, and done")
+            + (("\n" + tr("{n} recording now", n=n)) if n else "") + (("\n" + tr("{n} waiting to record", n=waiting))
+                                                                      if waiting else ""))
 
     def open_recordings(self):
         if self.fullscreen:
@@ -4029,16 +4132,18 @@ class MainWindow(QMainWindow):
         self._save_resume()
         self.seek_timer.stop()
         chosen = self._external(live=r["kind"] not in DOWNLOAD_KINDS)
-        if chosen and self._play_external(chosen, r["path"], r["title"] or "Recording", local=True):
+        if chosen and self._play_external(chosen, r["path"], r["title"] or tr("Recording"), local=True):
             return
         key = f"recording:{r['id']}"
         start = self.lib.resume_position(r["source_id"], key)
-        when = f"{day_name(r['start'])}  {hhmm(r['start'])}"
+        when = day_and_time(r["start"])
         self.playing = {"kind": RECORDING, "id": None, "xid": None, "key": key, "source_id": r["source_id"],
-                        "title": r["title"] or "Recording", "name": r["channel"], "poster": "",
-                        "subtitle": (f"{r['channel']}  ·  downloaded" if r["kind"] in DOWNLOAD_KINDS else
-                                     f"{r['channel']}  ·  {when}" + ("  ·  from the archive" if r["kind"] == "catchup"
-                                                                     else "  ·  recorded")),
+                        "title": r["title"] or tr("Recording"), "name": r["channel"], "poster": "",
+                        "subtitle": i18n.join(
+                            [tr("Movie") if r["kind"] == db.MOVIE else r["channel"], tr("downloaded")]
+                            if r["kind"] in DOWNLOAD_KINDS else
+                            [r["channel"], when, tr("from the archive") if r["kind"] == "catchup" else tr("recorded")],
+                            "  ·  "),
                         "pos": start, "dur": 0.0}
         self.play_list, self.play_index = [], 0
         self.play_source = r["source_id"]
@@ -4053,7 +4158,7 @@ class MainWindow(QMainWindow):
         self.transport.update_position(start, 0, False)
         self.transport.setVisible(not self.fullscreen)
         if start:
-            self.video.osd(f"Resuming from {duration_text(start)}   ·   Home to start over", 3500)
+            self.video.osd(tr("Resuming from {time}   ·   Home to start over", time=duration_text(start)), 3500)
         self._update_idle()
 
     def _ensure_tray(self):
@@ -4061,11 +4166,11 @@ class MainWindow(QMainWindow):
             self.tray = QSystemTrayIcon(QApplication.windowIcon(), self)
             self.tray.setToolTip(APP_NAME)
             menu = QMenu(self)
-            menu.addAction("Open StreamPilot", self._from_tray)
-            menu.addAction(icons.icon("record", RECORD_RED), "Recordings…", lambda: (self._from_tray(),
+            menu.addAction(tr("Open StreamPilot"), self._from_tray)
+            menu.addAction(icons.icon("record", RECORD_RED), tr("Recordings…"), lambda: (self._from_tray(),
                                                                                       self.open_recordings()))
             menu.addSeparator()
-            menu.addAction("Quit StreamPilot", self._quit_from_tray)
+            menu.addAction(tr("Quit StreamPilot"), self._quit_from_tray)
             self.tray.setContextMenu(menu)
             self.tray.activated.connect(lambda reason: self._from_tray() if reason in (
                 QSystemTrayIcon.Trigger, QSystemTrayIcon.DoubleClick) else None)
@@ -4081,8 +4186,8 @@ class MainWindow(QMainWindow):
         self.hide()
         if str(self.settings.value("tray/told", "")) != "1":
             self.settings.setValue("tray/told", "1")
-            self.tray.showMessage(APP_NAME, "StreamPilot is still running here, so recordings happen. Right-click "
-                                  "this icon › Quit to close it.", QSystemTrayIcon.Information, 8000)
+            self.tray.showMessage(APP_NAME, tr("StreamPilot is still running here, so recordings happen. Right-click "
+                                     "this icon › Quit to close it."), QSystemTrayIcon.Information, 8000)
 
     def _from_tray(self):
         self.showNormal()
@@ -4101,22 +4206,23 @@ class MainWindow(QMainWindow):
         lines = []
         if self.recorders:
             n = len(self.recorders)
-            lines.append(f"{n} recording{'s are' if n != 1 else ' is'} running now. Quitting stops "
-                         f"{'them' if n != 1 else 'it'}; what's saved so far is kept.")
+            lines.append(trn("{n} recording is running now. Quitting stops it; what's saved so far is kept.",
+                             "{n} recordings are running now. Quitting stops them; what's saved so far is kept.", n))
         if waiting:
             nxt = waiting[0]
-            lines.append(f"{len(waiting)} scheduled recording{'s' if len(waiting) != 1 else ''} won't happen while "
-                         f"StreamPilot is closed. The next: “{nxt['title']}” on {nxt['channel']}, "
-                         f"{day_name(nxt['start'])} {hhmm(nxt['start'])}.")
+            lines.append(trn("{n} scheduled recording won't happen while StreamPilot is closed.",
+                             "{n} scheduled recordings won't happen while StreamPilot is closed.", len(waiting)) + " " +
+                         tr("The next: “{title}” on {channel}, {when}.", title=nxt["title"], channel=nxt["channel"],
+                            when=day_and_time(nxt["start"])))
         box = QMessageBox(self)
         box.setIcon(QMessageBox.Warning)
         box.setWindowTitle(APP_NAME)
-        box.setText("Quit StreamPilot? Recordings won't happen while it's closed.")
+        box.setText(tr("Quit StreamPilot? Recordings won't happen while it's closed."))
         box.setInformativeText(rich_safe("\n\n".join(lines)))
         tray = None
         if offer_tray and QSystemTrayIcon.isSystemTrayAvailable():
-            tray = box.addButton("Keep running in the tray", QMessageBox.AcceptRole)
-        quit_button = box.addButton("Quit anyway", QMessageBox.DestructiveRole)
+            tray = box.addButton(tr("Keep running in the tray"), QMessageBox.AcceptRole)
+        quit_button = box.addButton(tr("Quit anyway"), QMessageBox.DestructiveRole)
         cancel = box.addButton(QMessageBox.Cancel)
         box.setDefaultButton(tray or cancel)
         box.exec()
@@ -4129,15 +4235,16 @@ class MainWindow(QMainWindow):
         if self.source_id is None or not field(channel, "epg_key"):
             return
         if programme["start"] <= time.time():
-            self.statusBar().showMessage("That program has already started", 5000)
+            self.statusBar().showMessage(tr("That program has already started"), 5000)
             return
         prog = {"epg_key": channel["epg_key"], "start": programme["start"], "stop": programme["stop"],
                 "title": programme["title"]}
         added = self.lib.toggle_reminder(self.source_id, channel["name"], prog)
         when = when_text(prog["start"], prog["stop"])
         self.statusBar().showMessage(
-            f"Reminder set: “{prog['title']}” on {channel['name']}, {when}" if added
-            else f"Reminder canceled: “{prog['title']}”", 8000)
+            tr("Reminder set: “{title}” on {name}, {when}", title=prog['title'], name=channel['name'], when=when)
+                                     if added
+            else tr("Reminder canceled: “{title}”", title=prog['title']), 8000)
         self.guide_view.reminders = self.lib.reminder_keys(self.source_id)
         self.guide_view.viewport().update()
         if self.info_row is not None and self.info_row["epg_key"] == prog["epg_key"]:
@@ -4150,13 +4257,16 @@ class MainWindow(QMainWindow):
             return
         r = due[-1]
         self._pending_reminder = dict(r)
-        starts = "starts now" if r["start"] <= time.time() else f"starts at {hhmm(r['start'])}"
-        others = f"  ·  and {len(due) - 1} more" if len(due) > 1 else ""
+        starts = tr("starts now") if r["start"] <= time.time() else tr("starts at {time}", time=hhmm(r['start']))
+        others = tr("and {n} more", n=len(due) - 1) if len(due) > 1 else ""
         screen = self.screen().availableGeometry() if self.screen() else self.frameGeometry()
-        self.toast.show_reminder(r["title"] or "Program", f"{r['channel']}  ·  {starts}{others}", screen)
+        self.toast.show_reminder(r["title"] or tr("Program"), i18n.join([r["channel"], starts, others], "  ·  "),
+                                 screen)
         if self.playing:
-            self.video.osd(f"Reminder: {r['title']}  {starts} on {r['channel']}   ·   W to watch", 8000)
-        self.statusBar().showMessage(f"Reminder: “{r['title']}” {starts} on {r['channel']}", 30000)
+            self.video.osd(tr("Reminder: {title}  {starts} on {channel}   ·   W to watch",
+                              title=r['title'], starts=starts, channel=r['channel']), 8000)
+        self.statusBar().showMessage(tr("Reminder: “{title}” {starts} on {channel}",
+                                        title=r['title'], starts=starts, channel=r['channel']), 30000)
         if self.guide_view.isVisible():
             self.guide_view.reminders = self.lib.reminder_keys(self.source_id)
 
@@ -4173,21 +4283,22 @@ class MainWindow(QMainWindow):
             self.source_combo.setCurrentIndex(i)
         channel = self.lib.channel_by_name(sid, r["channel"])
         if channel is None:
-            self.statusBar().showMessage(f"{r['channel']} isn't in the playlist any more", 8000)
+            self.statusBar().showMessage(tr("{channel} isn't in the playlist any more", channel=r['channel']), 8000)
             return
-        if channel["grp"] in self.lib.locked_groups(sid, LIVE) and not self._unlock(f"{r['channel']} is locked."):
+        if channel["grp"] in self.lib.locked_groups(sid, LIVE) and not self._unlock(tr("{channel} is locked.",
+                                                                                       channel=r['channel'])):
             return
         self._play_channel_of(dict(channel))
 
     def _sleep_menu(self, parent):
-        left = f" ({max(1, math.ceil((self._sleep_at - time.time()) / 60))} min left)" if self._sleep_at else ""
-        menu = parent.addMenu(icons.icon("moon"), f"Sleep timer{left}")
-        off = menu.addAction("Off", lambda: self._set_sleep(0))
+        title = (tr("Sleep timer ({n} min left)", n=max(1, math.ceil((self._sleep_at - time.time()) / 60)))
+                 if self._sleep_at else tr("Sleep timer"))
+        menu = parent.addMenu(icons.icon("moon"), title)
+        off = menu.addAction(tr("Off"), lambda: self._set_sleep(0))
         off.setCheckable(True)
         off.setChecked(self._sleep_at is None)
         for minutes in SLEEP_CHOICES:
-            label = f"{minutes} minutes" if minutes < 60 else f"{minutes / 60:g} hour{'s' * (minutes > 60)}"
-            menu.addAction(label, lambda m=minutes: self._set_sleep(m))
+            menu.addAction(length_text(minutes), lambda m=minutes: self._set_sleep(m))
         return menu
 
     def _set_sleep(self, minutes):
@@ -4195,13 +4306,13 @@ class MainWindow(QMainWindow):
         self.sleep_warn_timer.stop()
         if not minutes:
             self._sleep_at = None
-            self.video.osd("Sleep timer off", 1500)
-            self.statusBar().showMessage("Sleep timer off", 4000)
+            self.video.osd(tr("Sleep timer off"), 1500)
+            self.statusBar().showMessage(tr("Sleep timer off"), 4000)
             return
         self._sleep_at = time.time() + minutes * 60
         self.sleep_timer.start(minutes * 60_000)
         self.sleep_warn_timer.start((minutes - 1) * 60_000)
-        message = f"Sleep timer: playback stops at {hhmm(self._sleep_at)}"
+        message = tr("Sleep timer: playback stops at {time}", time=hhmm(self._sleep_at))
         self.video.osd(message, 2500)
         self.statusBar().showMessage(message, 8000)
 
@@ -4209,7 +4320,7 @@ class MainWindow(QMainWindow):
         self._sleep_at = None
         self.set_fullscreen(False)
         self._stop_playback()
-        self.statusBar().showMessage("Sleep timer: playback stopped", 0)
+        self.statusBar().showMessage(tr("Sleep timer: playback stopped"), 0)
 
     def _source_is_xtream(self):
         source = self.lib.source(self.source_id) if self.source_id is not None else None
@@ -4244,7 +4355,7 @@ class MainWindow(QMainWindow):
             self.vod_model.favorites = self.lib.vod_favorites(self.source_id, tab)
         self.vod_model.playing_id = self.playing.get("xid") if self._playing_kind() == db.MOVIE else None
         self.grid.set_hint(*VOD_HINTS.get(self.groups[tab], (
-            TAB_ICONS[tab], "Nothing here yet", "This category is empty, or the playlist is still loading.")))
+            TAB_ICONS[tab], tr("Nothing here yet"), tr("This category is empty, or the playlist is still loading."))))
         self.vod_model.set_rows(rows)
         if rows:
             i = max(0, self.vod_model.index_of_key(keep) if keep else -1)
@@ -4256,8 +4367,8 @@ class MainWindow(QMainWindow):
         else:
             self.detail.clear()
             if self.source_id is not None and self.groups[tab] == db.ALL:
-                what = "movies" if tab == db.MOVIE else "series"
-                self.statusBar().showMessage(f"No {what} in this playlist yet", 5000)
+                self.statusBar().showMessage(tr("No movies in this playlist yet") if tab == db.MOVIE else
+                                             tr("No series in this playlist yet"), 5000)
 
     def _on_vod_selected(self, current, _previous):
         row = current.data(ROW_ROLE) if current.isValid() else None
@@ -4298,10 +4409,12 @@ class MainWindow(QMainWindow):
         item = self.lib.vod_item(sid, kind, xid)
         name = item["name"] if item else xid
         if error:
-            what = "episodes" if kind == db.SERIES else "movie details"
-            self.statusBar().showMessage(f"Couldn't load {what} for {name}: {error}", 30000)
+            self.statusBar().showMessage(tr("Couldn't load episodes for {name}: {error}", name=name, error=error)
+                                         if kind == db.SERIES else
+                                         tr("Couldn't load movie details for {name}: {error}", name=name, error=error),
+                                         30000)
             if self.series is not None and kind == db.SERIES and self.series["xid"] == xid:
-                self.episodes_status.setText(f"Couldn't load episodes: {error}")
+                self.episodes_status.setText(tr("Couldn't load episodes: {error}", error=error))
         if sid != self.source_id:
             return
         if not error and kind == db.SERIES and self.series is not None and self.series["xid"] == xid:
@@ -4352,8 +4465,8 @@ class MainWindow(QMainWindow):
     def _update_vod_counts(self):
         if self.tab == LIVE or self.source_id is None:
             return
-        counts = {db.CONTINUE: ("Continue watching", len(self.lib.continue_watching(self.source_id, self.tab))),
-                  db.FAVORITES: ("Favorites", len(self.lib.vod_favorites(self.source_id, self.tab)))}
+        counts = {db.CONTINUE: (tr("Continue watching"), len(self.lib.continue_watching(self.source_id, self.tab))),
+                  db.FAVORITES: (tr("Favorites"), len(self.lib.vod_favorites(self.source_id, self.tab)))}
         for i in range(self.categories.count()):
             item = self.categories.item(i)
             if item.data(Qt.UserRole) in counts:
@@ -4371,7 +4484,7 @@ class MainWindow(QMainWindow):
             return
         info = json.loads(item["info"]) if item["info"] else {}
         parts = [item["year"], info.get("genre", ""), item["cat"]]
-        subtitle = "   ·   ".join(dict.fromkeys(x for x in parts if x))
+        subtitle = i18n.join(dict.fromkeys(x for x in parts if x))
         entry = {"kind": db.MOVIE, "xid": item["xid"], "url": item["url"], "title": item["name"],
                  "subtitle": subtitle, "poster": item["poster"]}
         self._play_vod_entry(entry, [entry], 0, start_over)
@@ -4383,7 +4496,7 @@ class MainWindow(QMainWindow):
         if self.series is None:
             return
         self.season = None
-        self.series_title.setText(self.series["name"])
+        self.series_title.setText(i18n.shown(self.series["name"]))
         self.middle.setCurrentWidget(self.episodes_page)
         self._load_episodes(initial=True)
         if self._source_is_xtream() and (needs_info(self.series) or not self.episode_model.rows):
@@ -4417,8 +4530,7 @@ class MainWindow(QMainWindow):
         self.season_combo.blockSignals(True)
         self.season_combo.clear()
         for s in seasons:
-            label = names.get(str(s)) or f"Season {s}"
-            self.season_combo.addItem(label, s)
+            self.season_combo.addItem(season_name(names.get(str(s)), s), s)
         self.season_combo.setCurrentIndex(max(0, self.season_combo.findData(self.season)))
         self.season_combo.blockSignals(False)
         self.season_combo.setVisible(bool(seasons))
@@ -4440,9 +4552,9 @@ class MainWindow(QMainWindow):
             self.episodes_view.scrollTo(self.episode_model.index(i), QAbstractItemView.PositionAtCenter)
             self.episodes_status.setText("")
         elif self._source_is_xtream():
-            self.episodes_status.setText("Loading episodes…")
+            self.episodes_status.setText(tr("Loading episodes…"))
         else:
-            self.episodes_status.setText("No episodes found")
+            self.episodes_status.setText(tr("No episodes found"))
         self._show_vod_detail(self.series)
 
     def _on_season_changed(self):
@@ -4456,7 +4568,7 @@ class MainWindow(QMainWindow):
         show, chosen = self.series, self.episode_model.rows[i]["xid"]
         entries = [
             {"kind": EPISODE, "xid": e["xid"], "url": e["url"], "season": e["season"], "episode": e["episode"],
-             "title": f"{show['name']}  ·  S{e['season']} E{e['episode']}",
+             "title": i18n.join([show["name"], i18n.episode_code(e["season"], e["episode"])], "  ·  "),
              "subtitle": e["title"], "poster": show["poster"] or e["still"], "series_xid": show["xid"]}
             for e in self.lib.episodes(self.source_id, show["xid"])
         ]
@@ -4477,7 +4589,7 @@ class MainWindow(QMainWindow):
             try:
                 url = sources.catchup_url(source, channel, begin, minutes)
             except sources.SourceError as e:
-                self.statusBar().showMessage(f"Catch-up: {e}", 8000)
+                self.statusBar().showMessage(tr("Catch-up: {error}", error=e), 8000)
                 return
             if self._play_external(chosen, url, programme["title"] or channel["name"], source["user_agent"]):
                 return
@@ -4485,7 +4597,8 @@ class MainWindow(QMainWindow):
         self.playing = {
             "kind": CATCHUP, "channel": dict(channel), "id": channel["id"], "epg_key": channel["epg_key"],
             "name": channel["name"], "poster": channel["logo"],
-            "title": programme["title"], "subtitle": f"{channel['name']}  ·  {day_name(start)}  {hhmm(start)}",
+            "title": programme["title"], "subtitle": i18n.join([channel["name"], day_and_time(start)],
+                                                               "  ·  "),
             "start": start, "stop": stop, "dur": float(stop - start), "pos": float(offset), "base": 0.0,
         }
         self._open_catchup(offset)
@@ -4499,7 +4612,7 @@ class MainWindow(QMainWindow):
         self.transport.setVisible(not self.fullscreen)
         if self.fullscreen:
             self.banner.show()
-        self.video.osd("Catch-up   ·   L for live", 2500)
+        self.video.osd(tr("Catch-up   ·   L for live"), 2500)
         self._update_idle()
 
     def _open_catchup(self, offset, retries=0):
@@ -4535,7 +4648,7 @@ class MainWindow(QMainWindow):
         elif step > 0:
             self._go_live()
         else:
-            self.video.osd("Nothing earlier in the archive", 2000)
+            self.video.osd(tr("Nothing earlier in the archive"), 2000)
 
     def _go_live(self):
         if self._playing_kind() == CATCHUP:
@@ -4558,14 +4671,15 @@ class MainWindow(QMainWindow):
         else:
             self._stop_playback()
             self.set_fullscreen(False)
-            self.statusBar().showMessage(f"Finished: {p['title']}", 5000)
+            self.statusBar().showMessage(tr("Finished: {title}", title=p['title']), 5000)
 
     def _on_catchup_failed(self):
         p = self.playing
         if self._playing_kind() == CATCHUP:
             self._stop_playback()
             self.set_fullscreen(False)
-            self.statusBar().showMessage(f"Couldn't play “{p['title']}”: it may have left the provider's archive", 15000)
+            self.statusBar().showMessage(tr("Couldn't play “{title}”: it may have left the provider's archive",
+                                            title=p['title']), 15000)
 
     def _play_vod_entry(self, entry, play_list, index, start_over=False, fullscreen=True, sid=None):
         """Play a movie or episode; fullscreen=False keeps a windowed player windowed (Next, autoplay). `sid` is the
@@ -4611,7 +4725,7 @@ class MainWindow(QMainWindow):
         elif fullscreen:
             self.set_fullscreen(True)
         if start:
-            self.video.osd(f"Resuming from {duration_text(start)}   ·   Home to start over", 3500)
+            self.video.osd(tr("Resuming from {time}   ·   Home to start over", time=duration_text(start)), 3500)
         self._update_idle()
 
     def _on_position(self, pos, dur):
@@ -4654,12 +4768,12 @@ class MainWindow(QMainWindow):
             nxt = self.play_list[self.play_index + 1]
             self._play_vod_entry(nxt, self.play_list, self.play_index + 1, start_over=True, fullscreen=self.fullscreen,
                                  sid=self.play_source)
-            where = f"S{nxt['season']} E{nxt['episode']}" if nxt.get("season") is not None else ""
-            self.video.osd("  ·  ".join(x for x in (f"Next: {where}".strip(), nxt["subtitle"]) if x), 3000)
+            where = i18n.episode_code(nxt["season"], nxt["episode"]) if nxt.get("season") is not None else ""
+            self.video.osd(i18n.join([tr("Next: {episode}", episode=where).strip(), nxt["subtitle"]], "  ·  "), 3000)
             return
         self._stop_playback()
         self.set_fullscreen(False)
-        self.statusBar().showMessage(f"Finished: {p['title']}", 5000)
+        self.statusBar().showMessage(tr("Finished: {title}", title=p['title']), 5000)
 
     def _update_idle(self):
         self.player_stack.setCurrentWidget(self.video if self.playing else self.idle_panel)
@@ -4672,13 +4786,13 @@ class MainWindow(QMainWindow):
         self.detail.set_tall(False)
 
     def _player_margins(self):
-        return THEME.px(6), THEME.px(14), THEME.px(18), THEME.px(12)
+        return rtl.margins(THEME.px(6), THEME.px(14), THEME.px(18), THEME.px(12))
 
     def _on_handed_back(self):
         title = (self.playing or {}).get("title") or (self.playing or {}).get("name") or ""
         self._stop_playback()
         self.set_fullscreen(False)
-        self.statusBar().showMessage(f"Stopped: {title}" if title else "Stopped", 5000)
+        self.statusBar().showMessage(tr("Stopped: {title}", title=title) if title else tr("Stopped"), 5000)
 
     def _stop_playback(self):
         self._save_resume()
@@ -4784,7 +4898,7 @@ class MainWindow(QMainWindow):
             elif p["kind"] == db.MOVIE:
                 self._toggle_vod_favorite(db.MOVIE, p["xid"], p["title"])
             else:
-                self._toggle_vod_favorite(db.SERIES, p["series_xid"], p["title"].split("  ·  ")[0])
+                self._toggle_vod_favorite(db.SERIES, p["series_xid"], i18n.plain(p["title"].split("  ·  ")[0]))
         elif self.searching and self.middle.currentWidget() is self.search_page:
             kind, row = self.search_page.current()
             if kind in (LIVE, *GUIDE_KINDS) and row is not None:
@@ -4805,17 +4919,19 @@ class MainWindow(QMainWindow):
         season = [e for e in self.episode_model.rows if e["season"] == row["season"]]
         everything = self.lib.episodes(self.source_id, self.series["xid"])
         menu = QMenu(self)
-        menu.addAction(icons.icon("play"), "Play", lambda: self._play_episode(index.row()))
+        menu.addAction(icons.icon("play"), tr("Play"), lambda: self._play_episode(index.row()))
         watched = self._episode_watched(row)
-        menu.addAction(icons.icon("check"), "Mark as not watched" if watched else "Mark as watched",
+        menu.addAction(icons.icon("check"), tr("Mark as not watched") if watched else tr("Mark as watched"),
                        lambda: self._toggle_episode_watched(row))
         menu.addSeparator()
-        menu.addAction(icons.icon("download"), "Download", lambda: self._download(EPISODE, dict(row) | {"series": series}))
+        menu.addAction(icons.icon("download"), tr("Download"), lambda: self._download(EPISODE,
+                                                                                      dict(row) | {"series": series}))
         if len(season) > 1:
-            menu.addAction(icons.icon("download"), f"Download season {row['season']}  ({len(season)} episodes)",
+            menu.addAction(icons.icon("download"), tr("Download season {season}  ({n} episodes)", season=row["season"],
+                                                      n=len(season)),
                            lambda: self._download_episodes(season, series))
         if len(everything) > len(season):
-            menu.addAction(icons.icon("download"), f"Download every season  ({len(everything)} episodes)",
+            menu.addAction(icons.icon("download"), tr("Download every season  ({n} episodes)", n=len(everything)),
                            lambda: self._download_episodes(everything, series))
         menu.exec(self.episodes_view.viewport().mapToGlobal(pos))
 
@@ -4833,9 +4949,10 @@ class MainWindow(QMainWindow):
         if i is None:
             return
         row = everything[i]
+        code = lambda e: i18n.episode_code(e["season"], e["episode"])
         if self._episode_watched(row):
             self.lib.set_episodes_watched(self.source_id, [row], False)
-            self._after_marking(row, f"Marked as not watched: S{row['season']} E{row['episode']}")
+            self._after_marking(row, tr("Marked as not watched: {episode}", episode=code(row)))
             return
         # Specials (season 0) only count before another special.
         earlier = [e for e in everything[:i] if not self._episode_watched(e)
@@ -4851,23 +4968,26 @@ class MainWindow(QMainWindow):
                 targets = earlier + [row]
         self.lib.set_episodes_watched(self.source_id, targets, True)
         more = len(targets) - 1
-        self._after_marking(row, f"Marked as watched: S{row['season']} E{row['episode']}"
-                            + (f", and the {more} episode{'s' * (more != 1)} before it" if more else ""))
+        self._after_marking(row, trn("Marked as watched: {episode}, and the {n} episode before it",
+                                     "Marked as watched: {episode}, and the {n} episodes before it", more,
+                                     episode=code(row)) if more else
+                            tr("Marked as watched: {episode}", episode=code(row)))
 
     def _ask_mark_earlier(self, row, earlier):
         first, last = earlier[0], earlier[-1]
-        span = (f"S{first['season']} E{first['episode']}" if len(earlier) == 1 else
-                f"S{first['season']} E{first['episode']} to S{last['season']} E{last['episode']}")
+        code = lambda e: i18n.episode_code(e["season"], e["episode"])
+        span = code(first) if len(earlier) == 1 else tr("{first} to {last}", first=code(first), last=code(last))
         box = QMessageBox(self)
-        box.setWindowTitle("Mark earlier episodes too?")
-        box.setText(f"{len(earlier)} episode{'s' * (len(earlier) != 1)} before S{row['season']} E{row['episode']} "
-                    f"{'aren’t' if len(earlier) != 1 else 'isn’t'} marked as watched ({span}).")
-        box.setInformativeText("Mark them as watched too?")
-        every = box.addButton(f"Mark all {len(earlier) + 1}", QMessageBox.AcceptRole)
-        only = box.addButton("Only this episode", QMessageBox.NoRole)
+        box.setWindowTitle(tr("Mark earlier episodes too?"))
+        box.setText(trn("{n} episode before {episode} isn’t marked as watched ({span}).",
+                        "{n} episodes before {episode} aren’t marked as watched ({span}).", len(earlier),
+                        episode=code(row), span=span))
+        box.setInformativeText(tr("Mark them as watched too?"))
+        every = box.addButton(tr("Mark all {n}", n=len(earlier) + 1), QMessageBox.AcceptRole)
+        only = box.addButton(tr("Only this episode"), QMessageBox.NoRole)
         box.addButton(QMessageBox.Cancel)
         box.setDefaultButton(every)
-        remember = QCheckBox("Remember my choice  (Settings › Player can change it)")
+        remember = QCheckBox(tr("Remember my choice  (Settings › Player can change it)"))
         box.setCheckBox(remember)
         box.exec()
         clicked = box.clickedButton()
@@ -4889,23 +5009,24 @@ class MainWindow(QMainWindow):
             return
         menu = QMenu(self)
         if row["kind"] == db.MOVIE:
-            menu.addAction(icons.icon("play"), "Play", lambda: self._play_movie(row))
-            menu.addAction(icons.icon("play"), "Play from the beginning", lambda: self._play_movie(row, start_over=True))
-            menu.addAction(icons.icon("download"), "Download", lambda: self._download(db.MOVIE, row))
+            menu.addAction(icons.icon("play"), tr("Play"), lambda: self._play_movie(row))
+            menu.addAction(icons.icon("play"), tr("Play from the beginning"), lambda: self._play_movie(row,
+                                                                                                       start_over=True))
+            menu.addAction(icons.icon("download"), tr("Download"), lambda: self._download(db.MOVIE, row))
         else:
             episodes = self.lib.episodes(self.source_id, row["xid"])
             if db.up_next(episodes):
-                menu.addAction(icons.icon("continue"), "Continue watching", lambda: self._continue_series(row))
-            menu.addAction(icons.icon("series"), "Episodes", lambda: self._open_series(row))
+                menu.addAction(icons.icon("continue"), tr("Continue watching"), lambda: self._continue_series(row))
+            menu.addAction(icons.icon("series"), tr("Episodes"), lambda: self._open_series(row))
             if episodes:
-                menu.addAction(icons.icon("download"), f"Download all {len(episodes)} episodes",
+                menu.addAction(icons.icon("download"), tr("Download all {n} episodes", n=len(episodes)),
                                lambda: self._download_episodes(episodes, row["name"]))
         if field(row, "note"):
-            menu.addAction("Remove from Continue watching", lambda: self._hide_from_continue(row))
-        fav = "Remove from favorites" if row["xid"] in self.vod_model.favorites else "Add to favorites"
+            menu.addAction(tr("Remove from Continue watching"), lambda: self._hide_from_continue(row))
+        fav = tr("Remove from favorites") if row["xid"] in self.vod_model.favorites else tr("Add to favorites")
         menu.addAction(icons.icon("star"), fav, lambda: self._toggle_vod_favorite(row["kind"], row["xid"], row["name"]))
         if row["url"]:
-            menu.addAction("Copy stream URL", lambda: self._copy_url(row["url"]))
+            menu.addAction(tr("Copy stream URL"), lambda: self._copy_url(row["url"]))
         menu.exec(self.grid.viewport().mapToGlobal(pos))
 
     def set_fullscreen(self, on):
@@ -4935,8 +5056,9 @@ class MainWindow(QMainWindow):
     def _restart_with_buffer(self):
         if self._playing_kind() == LIVE:
             n = self.video.live_buffer
-            self.statusBar().showMessage(f"Live TV now plays {n} seconds behind, to ride out a slow connection"
-                                         if n else "Live TV now plays as close to live as the stream allows", 8000)
+            self.statusBar().showMessage(trn("Live TV now plays {n} second behind, to ride out a slow connection",
+                                             "Live TV now plays {n} seconds behind, to ride out a slow connection", n)
+                                         if n else tr("Live TV now plays as close to live as the stream allows"), 8000)
             self.video.restart_live()
 
     def _catch_up_after_fullscreen(self):
@@ -4994,7 +5116,7 @@ class MainWindow(QMainWindow):
             self.digits = (self.digits + name)[-4:]
             if self.playing or self.fullscreen:
                 self.video.osd(self.digits, 1500)
-            self.statusBar().showMessage(f"Channel {self.digits}", 1500)
+            self.statusBar().showMessage(tr("Channel {number}", number=self.digits), 1500)
             self.digit_timer.start()
             return True
         leave = lambda: self.set_fullscreen(False)
@@ -5097,9 +5219,8 @@ class MainWindow(QMainWindow):
             self._focus_middle()
 
     def _on_video_started(self, t):
-        speed = f"  ·  {t['speed']:.1f} MB/s" if t.get("speed") else ""
-        self.statusBar().showMessage(f"Started in {t['first']:.1f} s (the server took {t['opened']:.1f} s to open "
-                                     f"it){speed}  ·  {t['decoder']}", 15000)
+        speed = tr("{n:.1f} MB/s", n=t["speed"]) if t.get("speed") else ""
+        self.statusBar().showMessage("  ·  ".join(x for x in (started_text(t), speed, t["decoder"]) if x), 15000)
 
     def _on_video_status(self, message):
         self.statusBar().showMessage(message, 5000)
@@ -5107,7 +5228,11 @@ class MainWindow(QMainWindow):
 
     def _grid_first_column(self):
         index = self.grid.currentIndex()
-        return not index.isValid() or self.grid.visualRect(index).left() < THEME.cell.width() // 2
+        if not index.isValid():
+            return True
+        cell = self.grid.visualRect(index)
+        edge = self.grid.viewport().width() - cell.right() if rtl.mirrored() else cell.left()
+        return edge < THEME.cell.width() // 2
 
     def eventFilter(self, obj, event):
         if obj is self.search:
@@ -5142,8 +5267,9 @@ class MainWindow(QMainWindow):
                                                                   QEvent.MouseButtonDblClick):
             item = self.categories.itemAt(event.position().toPoint())
             if event.button() == Qt.LeftButton and item is not None and item.data(KIND_ROLE) in FOLDER_KINDS:
-                arrow = self.categories.visualItemRect(item).left() + THEME.px(20) + self.categories.iconSize().width() + 4
-                if event.position().x() <= arrow:
+                cell = self.categories.visualItemRect(item)
+                arrow = cell.left() + THEME.px(20) + self.categories.iconSize().width() + 4
+                if rtl.unflip(event.position(), cell).x() <= arrow:
                     if event.type() == QEvent.MouseButtonPress:
                         name = item.data(Qt.UserRole)[len(db.FOLDER):]
                         QTimer.singleShot(0, lambda: self._toggle_folder(name))
@@ -5172,16 +5298,16 @@ class MainWindow(QMainWindow):
                     self._focus_middle()
                     return True
                 return False
-            if obj is self.channels_view and name == "LEFT":
+            if obj is self.channels_view and name == rtl.flip("LEFT"):
                 self.categories.setFocus()
                 return True
-            if obj is self.grid and name == "LEFT" and self._grid_first_column():
+            if obj is self.grid and name == rtl.flip("LEFT") and self._grid_first_column():
                 self.categories.setFocus()
                 return True
-            if obj is self.episodes_view and name in ("ESC", "BS", "LEFT"):
+            if obj is self.episodes_view and name in ("ESC", "BS", rtl.flip("LEFT")):
                 self._close_series()
                 return True
-            if obj is self.categories and name in ("RIGHT", "ENTER"):
+            if obj is self.categories and name in (rtl.flip("RIGHT"), "ENTER"):
                 self._focus_middle()
                 return True
             if name not in NAV_KEYS and self.handle_key(name):
@@ -5214,7 +5340,7 @@ class MainWindow(QMainWindow):
         num, self.digits = int(self.digits), ""
         target = self.lib.channel_by_num(self.source_id, num)
         if target is not None and target["grp"] in self.lib.locked_groups(self.source_id, LIVE) \
-                and not self._unlock(f"Channel {num} is in a locked category."):
+                and not self._unlock(tr("Channel {n} is in a locked category.", n=num)):
             return
         i = self.model.row_of(lambda r: r["num"] == num)
         if i >= 0:
@@ -5232,7 +5358,7 @@ class MainWindow(QMainWindow):
             if i >= 0:
                 self.play_row(rows[i], list(rows), i)
                 return
-        self.video.osd(f"No channel {num}", 1500)
+        self.video.osd(tr("No channel {n}", n=num), 1500)
 
     def _set_volume(self, value):
         if value is None:
@@ -5243,10 +5369,10 @@ class MainWindow(QMainWindow):
 
     def _change_volume(self, delta):
         self._set_volume(self.video.volume + delta)
-        self.video.osd(f"Volume {self.video.volume}%", 1000)
+        self.video.osd(tr("Volume {volume}%", volume=self.video.volume), 1000)
 
     def _toggle_mute(self):
-        self.video.osd("Muted" if self.video.toggle_mute() else "Sound on", 1000)
+        self.video.osd(tr("Muted") if self.video.toggle_mute() else tr("Sound on"), 1000)
 
     def _on_volume_changed(self, volume, muted):
         self.transport.set_volume(volume, muted)
@@ -5256,7 +5382,7 @@ class MainWindow(QMainWindow):
     def _toggle_pause(self):
         if self.playing:
             paused = self.video.toggle_pause()
-            self.video.osd("Paused" if paused else "Playing", 1000)
+            self.video.osd(tr("Paused") if paused else tr("Playing"), 1000)
             self.transport.set_paused(paused)
             if self.fullscreen:
                 self.banner.show()
@@ -5304,6 +5430,18 @@ class MainWindow(QMainWindow):
         self.settings_dialog = None
         if not self._restored:  # a restore wrote the backup's settings: keep them
             save_prefs(self.settings, self.prefs)
+            if rtl.would_change(self.prefs["language"], self.prefs["layout_direction"]):
+                self._offer_restart()
+
+    def _offer_restart(self):
+        if self.recorders:
+            QMessageBox.information(self, APP_NAME,
+                                    tr("The change shows the next time StreamPilot starts. A recording "
+                                       "is running, so it isn't restarted now."))
+        elif QMessageBox.question(self, APP_NAME,
+                                  tr("Restart StreamPilot now to show the change?")) == QMessageBox.Yes:
+            self._quitting = True
+            self._restart()
 
     def save_backup(self, parent):
         ask = BackupPasswordDialog(parent, saving=True)
@@ -5311,8 +5449,8 @@ class MainWindow(QMainWindow):
             return
         name = f"StreamPilot backup {datetime.now():%Y-%m-%d}{backup.EXTENSION}"
         start = os.path.join(QStandardPaths.writableLocation(QStandardPaths.DocumentsLocation), name)
-        path, _ = QFileDialog.getSaveFileName(parent, "Save backup", start,
-                                              f"StreamPilot backup (*{backup.EXTENSION})")
+        path, _ = QFileDialog.getSaveFileName(parent, tr("Save backup"), start,
+                                              tr("StreamPilot backup") + f" (*{backup.EXTENSION})")
         if not path:
             return
         if not path.lower().endswith(backup.EXTENSION):
@@ -5325,16 +5463,19 @@ class MainWindow(QMainWindow):
             data = backup.make_backup(self.lib, settings, ask.password.text())
             backup.write(path, data)
         except (backup.BackupError, OSError) as e:
-            QMessageBox.warning(parent, APP_NAME, f"The backup wasn't saved.\n\n{e}")
+            QMessageBox.warning(parent, APP_NAME, tr("The backup wasn't saved.\n\n{error}", error=e))
             return
         count = len(data["playlists"])
-        QMessageBox.information(parent, APP_NAME, f"Backed up {count} playlist{'s' * (count != 1)} and your settings "
-                                f"to:\n{path}\n\nKeep the password: you need it to restore.")
+        QMessageBox.information(parent, APP_NAME, trn(
+            "Backed up {n} playlist and your settings to:\n{path}\n\nKeep the password: you need it to restore.",
+            "Backed up {n} playlists and your settings to:\n{path}\n\nKeep the password: you need it to restore.",
+            count, path=path))
 
     def restore_backup(self, parent):
         folder = QStandardPaths.writableLocation(QStandardPaths.DocumentsLocation)
-        path, _ = QFileDialog.getOpenFileName(parent, "Restore backup", folder,
-                                              f"StreamPilot backup (*{backup.EXTENSION});;All files (*)")
+        path, _ = QFileDialog.getOpenFileName(parent, tr("Restore backup"), folder,
+                                              tr("StreamPilot backup") + f" (*{backup.EXTENSION});;" +
+                                              tr("All files (*)"))
         if not path:
             return
         try:
@@ -5343,15 +5484,15 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(parent, APP_NAME, str(e))
             return
         info = backup.summary(data)
-        made = date_text(info["created"], "%d %b %Y, %H:%M") if info["created"] else "an unknown date"
-        names = "\n".join(f"  •  {n}" for n in info["playlists"][:12]) or "  (no playlists)"
+        made = date_text(info["created"], "%d %b %Y, %H:%M") if info["created"] else tr("an unknown date")
+        names = "\n".join(f"  •  {i18n.iso(n)}" for n in info["playlists"][:12]) or (GAP + tr("(no playlists)"))
         if len(info["playlists"]) > 12:
-            names += f"\n  …and {len(info['playlists']) - 12} more"
+            names += ("\n  " + tr("…and {n} more", n=len(info['playlists']) - 12))
         if QMessageBox.question(
                 parent, APP_NAME, rich_safe(
-                    f"Restore this backup from {made}?\n\nPlaylists:\n{names}\n\nThey're added to the playlists "
+                    tr("Restore this backup from {made}?\n\nPlaylists:\n{names}\n\nThey're added to the playlists "
                     "here, with their favorites, folders, resume points and the like. Your settings are replaced by "
-                    "the backup's. StreamPilot then restarts.")) != QMessageBox.Yes:
+                    "the backup's. StreamPilot then restarts.", made=made, names=names))) != QMessageBox.Yes:
             return
         error = ""
         while True:
@@ -5364,21 +5505,23 @@ class MainWindow(QMainWindow):
             except backup.WrongPassword as e:
                 error = str(e)
             except backup.BackupError as e:
-                QMessageBox.warning(parent, APP_NAME, f"Nothing was restored.\n\n{e}")
+                QMessageBox.warning(parent, APP_NAME, tr("Nothing was restored.\n\n{error}", error=e))
                 return
         for key, value in settings.items():
             self.settings.setValue(key, value)
         self.settings.sync()
         self._restored = True
         self.prefs = load_prefs(self.settings)
-        skipped = ("\n\nNot restored, because the address points to a shared folder on another computer (add it "
-                   "again in Playlists if you trust it):\n" + "\n".join(f"  •  {n}" for n in left_out[:12])
+        skipped = (("\n\n" +
+                    tr("Not restored, because the address points to a shared folder on another computer (add it again "
+                       "in Playlists if you trust it):") + "\n") + "\n".join(f"  •  {n}" for n in left_out[:12])
                    if left_out else "")
         QMessageBox.information(
             parent, APP_NAME, rich_safe(
-                f"Restored: {added} playlist{'s' * (added != 1)} added"
-                + (f", {merged} already here filled in" if merged else "") + ".\n\nStreamPilot restarts now. New "
-                "playlists load their channels, movies and guide from the provider after the restart." + skipped))
+                trn("Restored: {n} playlist added", "Restored: {n} playlists added", added)
+                + (tr(", {n} already here filled in", n=merged) if merged else "") + ".\n\n" + tr(
+                    "StreamPilot restarts now. New playlists load their channels, movies and guide from the provider "
+                    "after the restart.") + skipped))
         parent.reject()
         QTimer.singleShot(0, self._restart)
 
@@ -5392,17 +5535,19 @@ class MainWindow(QMainWindow):
 
     def _guide_summary(self):
         count, oldest = self.lib.guide_stats()
-        since = f", back to {date_text(oldest, '%d %b')}" if oldest and local_dt(oldest) else ""
-        return f"Stored now: {count:,} programs{since}. The whole library is {db.DB_PATH.stat().st_size / 1e6:,.0f} MB."
+        stored = (tr("Stored now: {programs}, back to {date}.", programs=sources.count_text(db.GUIDE, count),
+                     date=date_text(oldest, "%d %b")) if oldest and local_dt(oldest) else
+                  tr("Stored now: {programs}.", programs=sources.count_text(db.GUIDE, count)))
+        return stored + " " + tr("The whole library is {n:,.0f} MB.", n=db.DB_PATH.stat().st_size / 1e6)
 
     def _clear_guide(self, dialog):
-        if QMessageBox.question(dialog, APP_NAME, "Clear the TV guide?\n\nPast programs kept on this PC are deleted "
-                                "and can't be downloaded again. The current guide reloads right away.") != QMessageBox.Yes:
+        if QMessageBox.question(dialog, APP_NAME, tr("Clear the TV guide?\n\nPast programs kept on this PC are deleted "
+                                   "and can't be downloaded again. The current guide reloads right away.")) != QMessageBox.Yes:
             return
         self.lib.clear_guide()
         self.guide_view.refresh()
-        dialog.set_guide_info("TV guide cleared. Downloading the current guide…")
-        self.statusBar().showMessage("TV guide cleared. Downloading the current guide…")
+        dialog.set_guide_info(tr("TV guide cleared. Downloading the current guide…"))
+        self.statusBar().showMessage(tr("TV guide cleared. Downloading the current guide…"))
         self._load_current()
         self.refresh({s["id"]: {db.GUIDE} for s in self.lib.sources()})
 
@@ -5410,7 +5555,7 @@ class MainWindow(QMainWindow):
         if self.source_id is None:
             return {}
         times = db.part_times(self.lib.conn, self.source_id)
-        return {part: datetime.fromtimestamp(t).strftime("%a %d %b, %H:%M") if t else "not yet"
+        return {part: date_text(t, "%a %d %b, %H:%M") if t else tr("not yet")
                 for part, t in times.items()}
 
     def _default_splitter_sizes(self, layout):
@@ -5444,11 +5589,11 @@ class MainWindow(QMainWindow):
             button.setIcon(icons.icon(name, selected_color=None))
             button.setIconSize(icons.icon_size(17 if button.objectName() == "IconButton" else 16))
         self.search_icon.setIcon(icons.icon("search", THEME.dim, selected_color=None))
-        self.series_back.setIcon(icons.icon("chevron_left", THEME.dim, selected_color=None))
+        self.series_back.setIcon(icons.icon(rtl.flip("chevron_left"), THEME.dim, selected_color=None))
         self.search_clear.setIcon(icons.icon("close", THEME.dim, selected_color=None))
         self.search_clear.setIconSize(QSize(THEME.px(14), THEME.px(14)))
         self.search_clear.setFixedSize(THEME.px(30), THEME.px(30))
-        self.search.setTextMargins(0, 0, THEME.px(30), 0)
+        self.search.setTextMargins(*rtl.margins(0, 0, THEME.px(30), 0))
         for button, name in self._icon_buttons:
             if button.objectName() == "IconButton":
                 button.setMinimumSize(THEME.px(36), THEME.px(36))
@@ -5491,7 +5636,7 @@ class MainWindow(QMainWindow):
                 QTimer.singleShot(IMDB_START_DELAY_MS, lambda: self.imdb_worker.request(download=True))
             else:
                 self.imdb_worker.request(download=True)
-                self.statusBar().showMessage("IMDb: starting the download in the background…", 10000)
+                self.statusBar().showMessage(tr("IMDb: starting the download in the background…"), 10000)
         if not initial and old.get("imdb") != prefs["imdb"]:
             if not prefs["imdb"]:
                 self.imdb_worker.stop()
@@ -5528,7 +5673,7 @@ class MainWindow(QMainWindow):
         for rec_id, rec in self.recorders.items():
             rec.join(3)
             self.lib.update_recording(rec_id, status="stopped" if rec.size else "failed", size=rec.size,
-                                      error="StreamPilot was closed")
+                                      error=tr("StreamPilot was closed"))
         self.recorders.clear()
         self.keep_awake.set(False)
         if self.tray is not None:

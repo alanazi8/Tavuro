@@ -36,7 +36,7 @@ foreach ($portable in $false, $true) {
 $mac = "release\StreamPilot-$version-macos.zip"
 if (Test-Path $mac) { Remove-Item $mac }
 git archive --format=zip --prefix=StreamPilot/ -o $mac HEAD `
-    LICENSE README.md THIRD-PARTY-NOTICES.md assets main.py requirements.txt run-macos.sh streampilot
+    LICENSE README.md README.ar.md THIRD-PARTY-NOTICES.md assets main.py requirements.txt run-macos.sh streampilot
 if ($LASTEXITCODE -ne 0) { throw "git archive failed" }
 Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
 $archive = [IO.Compression.ZipFile]::Open((Resolve-Path $mac), "Update")

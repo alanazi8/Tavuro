@@ -31,6 +31,7 @@ VSVersionInfo(
     --version-file build\version_info.txt `
     --add-binary "vendor\libmpv-2.dll;." `
     --add-data "assets\streampilot.ico;assets" `
+    --add-data "streampilot\translations;streampilot\translations" `
     --collect-data tzdata `
     --exclude-module tkinter `
     main.py

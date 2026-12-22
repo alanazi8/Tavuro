@@ -5,11 +5,13 @@ rows beyond what shows, so scrolling stays smooth on playlists with thousands of
 """
 import time
 
-from PySide6.QtCore import QPointF, QRect, QRectF, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QPointF, QRect, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QAbstractScrollArea
 
-from . import db, icons
+from . import db, icons, rtl
+from .banner import time_range
+from .i18n import tr
 from .common import (THEME, date_text, day_bounds, day_name, day_offset, draw_tags, hhmm, name_and_tags, paint_logo,
                      paint_playing, tag_font, tags_width)
 
@@ -18,6 +20,9 @@ PX_PER_MIN = 6
 CHANNEL_W = 270
 HEADER_H = 46
 ROW_H = 64
+ARROW = 34
+NOW, EARLIER, LATER = "now", "earlier", "later"
+HOLD_MS, REPEAT_MS = 400, 200
 FUTURE = 4 * 86400
 LOAD_MARGIN = 6 * 3600
 ROW_MARGIN = 20
@@ -46,8 +51,9 @@ class GuideView(QAbstractScrollArea):
         self.cur_time = time.time()
         self.origin = self.end = 0
         self._placed = False
-        self._now_pill = None
-        self._pill_hover = False
+        self._controls = {}
+        self._hover = self._held = None
+        self._repeat = QTimer(self, singleShot=True, timeout=self._on_held)
         self.setFocusPolicy(Qt.StrongFocus)
         self.setFrameShape(QAbstractScrollArea.NoFrame)
         self.viewport().setMouseTracking(True)
@@ -249,10 +255,8 @@ class GuideView(QAbstractScrollArea):
         moves = {Qt.Key_Up: -1, Qt.Key_Down: 1, Qt.Key_PageUp: -page, Qt.Key_PageDown: page}
         if key in moves and not event.modifiers() & (Qt.ControlModifier | Qt.AltModifier):
             self.select(self.cur_row + moves[key])
-        elif key == Qt.Key_Left:
-            self._step(-1)
-        elif key == Qt.Key_Right:
-            self._step(1)
+        elif key in (Qt.Key_Left, Qt.Key_Right):  # time runs right to left in Arabic
+            self._step(-1 if (key == Qt.Key_Left) != rtl.mirrored() else 1)
         elif key == Qt.Key_Home:
             self.go_now()
         elif key in (Qt.Key_Return, Qt.Key_Enter):
@@ -263,6 +267,7 @@ class GuideView(QAbstractScrollArea):
             super().keyPressEvent(event)
 
     def hit(self, pos):
+        pos = rtl.unflip(pos, self.viewport().rect())
         if pos.y() < self.header_h:
             return None
         i = (pos.y() - self.header_h + self.verticalScrollBar().value()) // self.row_h
@@ -270,22 +275,60 @@ class GuideView(QAbstractScrollArea):
             return None
         return i, self.t_of(pos.x()), pos.x() < self.channel_w
 
-    def _on_pill(self, pos):
-        return self._now_pill is not None and self._now_pill.contains(QPointF(pos))
+    def _control_at(self, pos):
+        """NOW, EARLIER or LATER: the buttons in the header."""
+        pos = rtl.unflip(QPointF(pos), self.viewport().rect())
+        return next((name for name, area in self._controls.items() if area.contains(pos)), None)
+
+    def _set_hover(self, control):
+        if control == self._hover:
+            return
+        self._hover = control
+        self.viewport().setCursor(Qt.PointingHandCursor if control else Qt.ArrowCursor)
+        self.viewport().setToolTip({NOW: tr("Back to the time now  (Home)"), EARLIER: tr("An hour earlier"),
+                                    LATER: tr("An hour later")}.get(control, ""))
+        self.viewport().update()
+
+    def move_hours(self, hours):
+        self.scroll_to_time(self.visible_span()[0] + hours * 3600)
+
+    def _press(self, control):
+        self.setFocus()
+        if control == NOW:
+            self.go_now()
+            return
+        self._held = control
+        self.move_hours(1 if control == LATER else -1)
+        self._repeat.start(HOLD_MS)
+
+    def _on_held(self):
+        if self._held is None or not self.isVisible():
+            self._release()
+            return
+        self.move_hours(1 if self._held == LATER else -1)
+        self._repeat.start(REPEAT_MS)
+
+    def _release(self):
+        self._held = None
+        self._repeat.stop()
+
+    def mouseReleaseEvent(self, event):
+        self._release()
+        super().mouseReleaseEvent(event)
+
+    def viewportEvent(self, event):
+        if event.type() == QEvent.Leave:
+            self._set_hover(None)
+        return super().viewportEvent(event)
 
     def mouseMoveEvent(self, event):
-        hover = self._on_pill(event.position().toPoint())
-        if hover != self._pill_hover:
-            self._pill_hover = hover
-            self.viewport().setCursor(Qt.PointingHandCursor if hover else Qt.ArrowCursor)
-            self.viewport().setToolTip("Back to the time now  (Home)" if hover else "")
-            self.viewport().update()
+        self._set_hover(self._control_at(event.position().toPoint()))
         super().mouseMoveEvent(event)
 
     def mousePressEvent(self, event):
-        if event.button() == Qt.LeftButton and self._on_pill(event.position().toPoint()):
-            self.go_now()
-            self.setFocus()
+        control = self._control_at(event.position().toPoint()) if event.button() == Qt.LeftButton else None
+        if control:
+            self._press(control)
             return
         found = self.hit(event.position().toPoint())
         if found is None:
@@ -302,6 +345,10 @@ class GuideView(QAbstractScrollArea):
             self.menuRequested.emit(row, None if on_channel else p, event.globalPosition().toPoint())
 
     def mouseDoubleClickEvent(self, event):
+        control = self._control_at(event.position().toPoint()) if event.button() == Qt.LeftButton else None
+        if control:  # the second of two quick clicks
+            self._press(control)
+            return
         found = self.hit(event.position().toPoint())
         if found is None or event.button() != Qt.LeftButton:
             return
@@ -311,7 +358,7 @@ class GuideView(QAbstractScrollArea):
     def wheelEvent(self, event):
         delta = event.angleDelta()
         if event.modifiers() & Qt.ShiftModifier or abs(delta.x()) > abs(delta.y()):
-            amount = delta.x() or delta.y()
+            amount = (-delta.x() if rtl.mirrored() else delta.x()) or delta.y()
             h = self.horizontalScrollBar()
             h.setValue(h.value() - int(amount / 120 * SLOT / 60 * self.ppm))
         else:
@@ -338,17 +385,17 @@ class GuideView(QAbstractScrollArea):
 
     def paintEvent(self, _event):
         t = THEME
-        p = QPainter(self.viewport())
+        p = rtl.mirror(QPainter(self.viewport()), self.viewport().rect())
         p.setRenderHint(QPainter.Antialiasing)
         p.setRenderHint(QPainter.SmoothPixmapTransform)
         w, h = self.viewport().width(), self.viewport().height()
         cw, hh, rh = self.channel_w, self.header_h, self.row_h
         p.fillRect(0, 0, w, h, t.bg)
         if not self.rows:
-            self._now_pill = None
+            self._controls = {}
             p.setPen(t.dim)
             p.setFont(t.font(11))
-            p.drawText(QRect(0, 0, w, h), Qt.AlignCenter, "No channels in this category")
+            p.drawText(QRect(0, 0, w, h), Qt.AlignCenter, tr("No channels in this category"))
             return
         t0, t1 = self.visible_span()
         first, last = self.visible_rows()
@@ -385,7 +432,8 @@ class GuideView(QAbstractScrollArea):
                 p.drawRoundedRect(box, radius, radius)
                 p.setPen(t.spot_dim if spot else t.faint)
                 p.setFont(t.font(9))
-                p.drawText(box.adjusted(t.px(14), 0, -t.px(14), 0), Qt.AlignVCenter | Qt.AlignLeft, "No information")
+                p.drawText(box.adjusted(t.px(14), 0, -t.px(14), 0), Qt.AlignVCenter | Qt.AlignLeft,
+                           tr("No information"))
                 continue
             current = self.at(progs, self.cur_time) if selected_row else None
             for q in shown:
@@ -434,11 +482,11 @@ class GuideView(QAbstractScrollArea):
                 p.setPen(ink)
                 p.setFont(title_font)
                 p.drawText(QRect(title_x, top, title_w, title_h), Qt.AlignLeft | Qt.AlignVCenter,
-                           QFontMetrics(title_font).elidedText(q["title"] or "No title", Qt.ElideRight, title_w))
+                           QFontMetrics(title_font).elidedText(q["title"] or tr("No title"), Qt.ElideRight, title_w))
                 p.setFont(small_font)
                 p.setPen(sub)
                 p.drawText(QRect(int(text_x), top + title_h, text_w, small_h), Qt.AlignLeft | Qt.AlignVCenter,
-                           QFontMetrics(small_font).elidedText(f"{hhmm(q['start'])} – {hhmm(q['stop'])}",
+                           QFontMetrics(small_font).elidedText(time_range(q["start"], q["stop"]),
                                                                Qt.ElideRight, text_w))
 
         x_now = self.x_of(now)
@@ -502,7 +550,7 @@ class GuideView(QAbstractScrollArea):
         p.fillRect(0, 0, w, hh, t.bg)
         day_t = max(t0, self.origin)
         offset = day_offset(day_t)
-        named = {-1: "Yesterday", 0: "Today", 1: "Tomorrow"}.get(offset)
+        named = {-1: tr("Yesterday"), 0: tr("Today"), 1: tr("Tomorrow")}.get(offset)
         day_font, date_font = t.font(12.5, QFont.DemiBold, "display"), t.font(8.5, QFont.Normal, "num")
         dh, sh = QFontMetrics(day_font).height(), QFontMetrics(date_font).height()
         top = (hh - dh - sh) // 2
@@ -522,6 +570,9 @@ class GuideView(QAbstractScrollArea):
             text = hhmm(now)
             tw, th = fm.horizontalAdvance(text) + t.px(14), fm.height() + t.px(4)
             tag = QRectF(x_now - tw / 2, hh - th - t.px(5), tw, th)
+        size = t.px(ARROW)
+        self._controls = {EARLIER: QRectF(cw + t.px(6), (hh - size) / 2, size, size),
+                          LATER: QRectF(w - t.px(6) - size, (hh - size) / 2, size, size)}
         label_font = t.font(9.5, QFont.DemiBold, "num")
         label_fm = QFontMetrics(label_font)
         p.setFont(label_font)
@@ -536,11 +587,14 @@ class GuideView(QAbstractScrollArea):
                 label = f"{day_name(tick)}  {label}"
             box = QRect(x + t.px(8), 0, int(SLOT / 60 * self.ppm) - t.px(10), hh)
             ink = label_fm.boundingRect(box, Qt.AlignVCenter | Qt.AlignLeft, label)
-            if box.left() >= cw and not (tag is not None and tag.adjusted(-t.px(6), -hh, t.px(6), 0).intersects(
-                    QRectF(ink))):
+            taken = [area.adjusted(-t.px(4), -hh, t.px(4), hh) for area in self._controls.values()]
+            if tag is not None:
+                taken.append(tag.adjusted(-t.px(6), -hh, t.px(6), 0))
+            if box.left() >= cw and not any(area.intersects(QRectF(ink)) for area in taken):
                 p.setPen(t.text if local.tm_min == 0 else t.dim)
                 p.drawText(box, Qt.AlignVCenter | Qt.AlignLeft, label)
             tick += SLOT
+        self._paint_arrows(p)
         if tag is not None:
             p.setPen(Qt.NoPen)
             p.setBrush(NOW_RED)
@@ -549,45 +603,58 @@ class GuideView(QAbstractScrollArea):
             p.setPen(QColor("#ffffff"))
             p.setFont(font)
             p.drawText(tag, Qt.AlignCenter, text)
-            self._now_pill = None
         else:
             self._paint_now_pill(p, now, x_now < cw, cw, w, hh)
         p.setClipping(False)
         p.setPen(QPen(t.border, 1))
         p.drawLine(0, hh, w, hh)
 
+    def _paint_arrows(self, p):
+        t, bar = THEME, self.horizontalScrollBar()
+        for name, room in ((EARLIER, bar.value() > bar.minimum()), (LATER, bar.value() < bar.maximum())):
+            area = self._controls[name]
+            hot = room and self._hover == name
+            p.setPen(Qt.NoPen)
+            p.setBrush(t.selected if hot else t.hover2)
+            p.drawEllipse(area)
+            size = area.width() * 0.46
+            self._chevron(p, area.center().x() - size / 2, area.center().y(), size, name == EARLIER,
+                          t.text if room else t.faint)
+
+    @staticmethod
+    def _chevron(p, x, cy, size, back, color):
+        """Points to the past or to the future, whichever side of the screen that is."""
+        p.setPen(QPen(color, max(1.8, THEME.px(2)), Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        d = size * 0.64
+        base, tip = (0.62, 0.2) if back != rtl.mirrored() else (0.38, 0.8)
+        p.drawPolyline([QPointF(x + size * base, cy - d), QPointF(x + size * tip, cy), QPointF(x + size * base, cy +
+                                                                                               d)])
+
     def _paint_now_pill(self, p, now, left, cw, w, hh):
         t = THEME
         font, time_font = t.font(9, QFont.DemiBold), t.font(9, QFont.Bold, "num")
         fm, tfm = QFontMetrics(font), QFontMetrics(time_font)
-        words, clock = "Back to now", hhmm(now)
+        words, clock = tr("Back to now"), hhmm(now)
         arrow = t.px(12)
         pad, gap = t.px(14), t.px(8)
         width = pad + arrow + gap + fm.horizontalAdvance(words) + t.px(10) + tfm.horizontalAdvance(clock) + pad
         height = max(fm.height(), tfm.height()) + t.px(12)
-        x = cw + t.px(10) if left else w - width - t.px(14)
+        beside = t.px(ARROW) + t.px(14)
+        x = cw + beside if left else w - width - beside
         pill = QRectF(x, (hh - height) / 2, width, height)
-        self._now_pill = pill
+        self._controls[NOW] = pill
         p.save()
         p.setClipping(False)
-        color = QColor(NOW_RED).lighter(112) if self._pill_hover else QColor(NOW_RED)
+        color = QColor(NOW_RED).lighter(112) if self._hover == NOW else QColor(NOW_RED)
         p.setPen(Qt.NoPen)
         p.setBrush(QColor(0, 0, 0, 90))
         p.drawRoundedRect(pill.translated(0, 2), height / 2, height / 2)
         p.setBrush(color)
         p.drawRoundedRect(pill, height / 2, height / 2)
         white = QColor("#ffffff")
-        cy = pill.center().y()
         ax = pill.left() + pad if left else pill.right() - pad - arrow
         tx = pill.left() + pad + (arrow + gap if left else 0)
-        p.setPen(QPen(white, max(1.8, t.px(2)), Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
-        d = arrow * 0.32
-        if left:
-            p.drawPolyline([QPointF(ax + arrow * 0.62, cy - 2 * d), QPointF(ax + arrow * 0.2, cy),
-                            QPointF(ax + arrow * 0.62, cy + 2 * d)])
-        else:
-            p.drawPolyline([QPointF(ax + arrow * 0.38, cy - 2 * d), QPointF(ax + arrow * 0.8, cy),
-                            QPointF(ax + arrow * 0.38, cy + 2 * d)])
+        self._chevron(p, ax, pill.center().y(), arrow, left, white)
         p.setPen(white)
         p.setFont(font)
         ww = fm.horizontalAdvance(words)

@@ -16,6 +16,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from .i18n import tr
+
 DEFAULT_UA = "Mozilla/5.0"
 CHUNK = 1 << 16
 READ_TIMEOUT = 15
@@ -83,7 +85,7 @@ class Recorder(threading.Thread):
     def __init__(self, url, user_agent, path, until=None, deadline=None, resumable=False):
         super().__init__(daemon=True)
         if not url.lower().startswith(("http://", "https://")):
-            raise RecordingError("This stream's address isn't http or https")
+            raise RecordingError(tr("This stream's address isn't http or https"))
         self.url, self.user_agent, self.path = url, user_agent or DEFAULT_UA, path
         self.until, self.deadline = until, deadline
         self.live = until is not None
@@ -109,7 +111,7 @@ class Recorder(threading.Thread):
 
     def _open(self, url, start=0):
         if not url.lower().startswith(WEB_SCHEMES):
-            raise RecordingError("The stream's playlist points somewhere that isn't a web address")
+            raise RecordingError(tr("The stream's playlist points somewhere that isn't a web address"))
         headers = {"User-Agent": self.user_agent}
         if start:
             headers["Range"] = f"bytes={start}-"
@@ -129,7 +131,7 @@ class Recorder(threading.Thread):
         self.size += len(data)
         self._last_data = time.monotonic()
         if self.size % (64 << 20) < len(data) and shutil.disk_usage(os.path.dirname(self.path)).free < MIN_FREE:
-            raise RecordingError("The disk is almost full")
+            raise RecordingError(tr("The disk is almost full"))
 
     def run(self):
         try:
@@ -139,14 +141,14 @@ class Recorder(threading.Thread):
             if self._stop.is_set():
                 self.state = "stopped"
             elif self.size == 0:
-                self.state, self.error = "failed", self.error or "The provider sent nothing"
+                self.state, self.error = "failed", self.error or tr("The provider sent nothing")
             else:
                 self.state = "done"
         except RecordingError as e:
             self.error = str(e)
             self.state = "stopped" if self.size else "failed"
         except OSError as e:
-            self.error = f"Couldn't save the file: {e.strerror or e}"
+            self.error = tr("Couldn't save the file: {error}", error=e.strerror or e)
             self.state = "stopped" if self.size else "failed"
         if self.state == "failed" and self.size == 0:
             try:
@@ -178,22 +180,23 @@ class Recorder(threading.Thread):
                 failures = 0
                 if not self.live:
                     if self.resumable and self.total and self.size < self.total:
-                        raise ConnectionError("the download ended early")
+                        raise ConnectionError(tr("the download ended early"))
                     return
             except RecordingError:
                 raise
             except (OSError, urllib.error.URLError, ValueError) as e:
                 failures += 1
-                self.error = f"Reconnecting: {getattr(e, 'reason', None) or e}"
+                self.error = tr("Reconnecting: {error}", error=getattr(e, 'reason', None) or e)
                 if not self.live:
                     if failures >= (8 if self.resumable else 4):
-                        raise RecordingError(f"The server stopped sending: {getattr(e, 'reason', None) or e}")
+                        raise RecordingError(tr("The server stopped sending: {error}",
+                                                error=getattr(e, 'reason', None) or e))
                     if not self.resumable:
                         out.truncate(0)  # an archive download starts again from its beginning: no repeated part
                         self.size = 0
                         self._done.clear()
             if self.live and time.monotonic() - self._last_data > MAX_SILENT:
-                raise RecordingError("The channel sent nothing for two minutes")
+                raise RecordingError(tr("The channel sent nothing for two minutes"))
             self._stop.wait(RETRY_PAUSE)
         self.error = "" if self.size else self.error
 
@@ -217,7 +220,7 @@ class Recorder(threading.Thread):
                     if nxt and (int(m.group(1)) if m else 0) > bandwidth:
                         best, bandwidth = urllib.parse.urljoin(url, nxt), int(m.group(1)) if m else 0
             if not best:
-                raise RecordingError("The stream's playlist lists no video")
+                raise RecordingError(tr("The stream's playlist lists no video"))
             url, lines = best, None
         done = self._done
         while not self._over():
@@ -230,7 +233,7 @@ class Recorder(threading.Thread):
                 if line.startswith("#EXT-X-TARGETDURATION:"):
                     target = float(line.split(":", 1)[1] or 6)
                 elif line.startswith("#EXT-X-KEY") and "METHOD=NONE" not in line:
-                    raise RecordingError("This stream is encrypted, so it can't be recorded")
+                    raise RecordingError(tr("This stream is encrypted, so it can't be recorded"))
                 elif line.startswith("#EXT-X-ENDLIST"):
                     ended = True
                 elif line and not line.startswith("#"):

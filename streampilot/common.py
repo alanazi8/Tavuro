@@ -10,9 +10,10 @@ from PySide6.QtCore import QAbstractListModel, QModelIndex, QPointF, QRectF, QSi
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QImage, QPainter, QPen
 from PySide6.QtWidgets import QLabel, QStyle
 
-from . import fonts
+from . import fonts, i18n, rtl
 from .banner import clock_text
 from .db import data_dir
+from .i18n import tr
 
 ROW_ROLE = Qt.UserRole + 1
 
@@ -20,47 +21,48 @@ ROW_ROLE = Qt.UserRole + 1
 def rich_safe(text):
     """Qt guesses HTML from the text: a channel named '<img src=…>' would load that image."""
     text = str(text or "")
-    return f'<p style="white-space:pre-wrap">{html.escape(text, quote=False)}</p>' if text else ""
+    side = ' dir="rtl"' if rtl.mirrored() else ""
+    return f'<p{side} style="white-space:pre-wrap">{html.escape(text, quote=False)}</p>' if text else ""
 
 # The looks. Warm neutrals rather than blue-gray: the pictures (logos, posters, the video) bring the color.
 # spot / spot_ink: the focus spotlight, the row the keyboard is on, drawn like a TV box's highlight (light on the dark
 #   themes, ink on Light). tile: the dark plate every channel logo sits on, in every theme, so white logos never vanish.
 # faint: tertiary text (counts, past times). raise: tonal buttons.
 THEMES = {
-    "dark": dict(label="Dark", bg="#0e0e0f", panel="#131314", input="#1b1b1d", border="#262628",
+    "dark": dict(label=tr("Dark"), bg="#0e0e0f", panel="#131314", input="#1b1b1d", border="#262628",
                  hover="#19191b", hover2="#232326", selected="#2c2c30", text="#f2f0eb", dim="#a29e96",
                  faint="#77736c", status="#0e0e0f", ph1="#29282c", ph2="#151517", outline="#5a5751",
                  hover_outline="#3c3b3f", spot="#f2f0eb", spot_ink="#141414", tile="#1f1f22", raise_="#262629"),
-    "cinema": dict(label="Cinema (warm)", bg="#110d0a", panel="#16110d", input="#201914", border="#2e251e",
+    "cinema": dict(label=tr("Cinema (warm)"), bg="#110d0a", panel="#16110d", input="#201914", border="#2e251e",
                    hover="#1b1510", hover2="#261e18", selected="#31271f", text="#f4ece1", dim="#b0a291",
                    faint="#85786a", status="#110d0a", ph1="#2d241d", ph2="#18130f", outline="#6b5d4f",
                    hover_outline="#47392d", spot="#f4ece1", spot_ink="#17120e", tile="#221b16", raise_="#2a221b"),
-    "graphite": dict(label="Graphite (softer)", bg="#1e1d1b", panel="#242321", input="#2c2b29", border="#393735",
+    "graphite": dict(label=tr("Graphite (softer)"), bg="#1e1d1b", panel="#242321", input="#2c2b29", border="#393735",
                      hover="#292826", hover2="#33312e", selected="#3d3b38", text="#f2f0eb", dim="#b3aea5",
                      faint="#8e8981", status="#1e1d1b", ph1="#3a3835", ph2="#262523", outline="#77726a",
                      hover_outline="#514e4a", spot="#f2f0eb", spot_ink="#1c1b19", tile="#2a2927", raise_="#34322f"),
-    "midnight": dict(label="Midnight (black)", bg="#000000", panel="#070706", input="#121211", border="#1f1e1d",
+    "midnight": dict(label=tr("Midnight (black)"), bg="#000000", panel="#070706", input="#121211", border="#1f1e1d",
                      hover="#10100f", hover2="#1a1918", selected="#252423", text="#f3f1ec", dim="#9d9a94",
                      faint="#6d6a65", status="#000000", ph1="#1d1c1b", ph2="#0b0b0a", outline="#585651",
                      hover_outline="#363533", spot="#f3f1ec", spot_ink="#000000", tile="#161615", raise_="#1c1b1a"),
-    "slate": dict(label="Slate", bg="#15181d", panel="#1a1e24", input="#222730", border="#2d333c",
+    "slate": dict(label=tr("Slate"), bg="#15181d", panel="#1a1e24", input="#222730", border="#2d333c",
                   hover="#1f242b", hover2="#282e37", selected="#323945", text="#eef1f5", dim="#9ca5b2",
                   faint="#727b88", status="#15181d", ph1="#323946", ph2="#1f242c", outline="#69727f",
                   hover_outline="#465061", spot="#eef1f5", spot_ink="#15181d", tile="#252b34", raise_="#2a303a"),
-    "light": dict(label="Light", bg="#f3f1ec", panel="#faf9f6", input="#ffffff", border="#e0dcd4",
+    "light": dict(label=tr("Light"), bg="#f3f1ec", panel="#faf9f6", input="#ffffff", border="#e0dcd4",
                   hover="#ebe8e1", hover2="#e3dfd7", selected="#dad5cb", text="#1b1a17", dim="#5f5b54",
                   faint="#87827a", status="#f3f1ec", ph1="#e3dfd7", ph2="#cfc9be", outline="#8c877e",
                   hover_outline="#bcb6aa", spot="#1b1a17", spot_ink="#faf9f6", tile="#25252a", raise_="#e6e2da"),
 }
 ACCENTS = {
-    "amber": ("Amber", "#f2a93b"), "blue": ("Blue", "#5b9dff"), "teal": ("Teal", "#35c6b3"),
-    "green": ("Green", "#4fcf75"), "orange": ("Orange", "#ff8143"), "red": ("Red", "#f2575d"),
-    "pink": ("Pink", "#f2679f"), "purple": ("Purple", "#9f86f7"),
+    "amber": (tr("Amber"), "#f2a93b"), "blue": (tr("Blue"), "#5b9dff"), "teal": (tr("Teal"), "#35c6b3"),
+    "green": (tr("Green"), "#4fcf75"), "orange": (tr("Orange"), "#ff8143"), "red": (tr("Red"), "#f2575d"),
+    "pink": (tr("Pink"), "#f2679f"), "purple": (tr("Purple"), "#9f86f7"),
 }
 TEXT_SIZES = [85, 100, 115, 130, 150]
-POSTER_SIZES = {"small": ("Small", QSize(120, 180)), "medium": ("Medium", QSize(150, 225)),
-                "large": ("Large", QSize(190, 285))}
-DENSITIES = {"comfortable": "Comfortable", "compact": "Compact"}
+POSTER_SIZES = {"small": (tr("Small"), QSize(120, 180)), "medium": (tr("Medium"), QSize(150, 225)),
+                "large": (tr("Large"), QSize(190, 285))}
+DENSITIES = {"comfortable": tr("Comfortable"), "compact": tr("Compact")}
 
 
 def check_image(color="#ffffff"):
@@ -200,7 +202,7 @@ class Theme:
         if f is None:
             f = fonts.make(kind, weight)
             f.setPointSizeF(points * self.scale)
-            if kind == "display" and points >= 13:
+            if kind == "display" and points >= 13 and not i18n.rtl():
                 f.setLetterSpacing(QFont.PercentageSpacing, 98.5)
             self._fonts[key] = f
         return QFont(f)
@@ -209,9 +211,11 @@ class Theme:
         key = ("label", points, self.scale)
         f = self._fonts.get(key)
         if f is None:
-            f = self.font(points, QFont.DemiBold, "num")
+            # The number font has no Arabic, and Arabic has no capitals to make small labels stand out.
+            f = self.font(points * 1.15, QFont.DemiBold) if i18n.rtl() else self.font(points, QFont.DemiBold, "num")
             f.setCapitalization(QFont.AllUppercase)
-            f.setLetterSpacing(QFont.AbsoluteSpacing, 1.4 * self.scale)
+            if not i18n.rtl():  # Arabic letters join: spaced out, they come apart
+                f.setLetterSpacing(QFont.AbsoluteSpacing, 1.4 * self.scale)
             self._fonts[key] = f
         return QFont(f)
 
@@ -225,6 +229,7 @@ class Theme:
         on_accent = c["on_accent"]
         box, check = px(17), check_image(on_accent)
         font = fonts.css
+        tick, side = rtl.flip("left"), rtl.flip("right")
         return f"""
 QWidget {{ background: {c['bg']}; color: {c['text']}; {font('ui', 400)} font-size: {pt(10)}; }}
 QToolTip {{ background: {c['input']}; color: {c['text']}; border: 1px solid {c['control']}; padding: 6px 9px; }}
@@ -277,7 +282,7 @@ QPushButton#IconButton, QToolButton#IconButton {{ background: transparent; borde
     border-radius: {px(10)}px; padding: {px(7)}px; }}
 QPushButton#IconButton:hover, QToolButton#IconButton:hover {{ background: {c['hover2']}; }}
 QPushButton#IconButton:pressed, QToolButton#IconButton:pressed {{ background: {c['selected']}; }}
-QToolButton#IconButton {{ padding-right: {px(18)}px; }}
+QToolButton#IconButton {{ padding-{side}: {px(18)}px; }}
 QToolButton#IconButton::menu-button {{ border: none; width: {px(16)}px; }}
 QToolButton#IconButton::menu-arrow {{ width: {px(8)}px; height: {px(8)}px; }}
 QToolButton#ClearButton {{ background: transparent; border: none; border-radius: {px(15)}px; }}
@@ -295,9 +300,9 @@ QProgressBar#Busy::chunk {{ background: {c['accent']}; border-radius: 2px; }}
 #Hero {{ {font('display', 700)} font-size: {pt(26)}; }}
 #Lead {{ font-size: {pt(12)}; color: {c['dim']}; }}
 QListWidget#SettingsNav {{ background: {c['panel']}; border-radius: {px(14)}px; padding: {px(8)}px; }}
-QListWidget#SettingsNav::item {{ padding: {px(10)}px {px(12)}px; border-left: 3px solid transparent; }}
+QListWidget#SettingsNav::item {{ padding: {px(10)}px {px(12)}px; border-{tick}: 3px solid transparent; }}
 QListWidget#SettingsNav::item:hover {{ background: {c['hover']}; }}
-QListWidget#SettingsNav::item:selected {{ background: {c['hover2']}; color: {c['text']}; border-left-color: {c['accent']}; }}
+QListWidget#SettingsNav::item:selected {{ background: {c['hover2']}; color: {c['text']}; border-{tick}-color: {c['accent']}; }}
 #Toast {{ background: {c['input']}; border-radius: {px(14)}px; }}
 QFrame#Card {{ background: {c['panel']}; border: 1px solid {c['border']}; border-radius: {px(14)}px; }}
 QFrame#Card QLabel, QFrame#Card QWidget {{ background: transparent; }}
@@ -394,7 +399,7 @@ def local_dt(ts):
 
 def date_text(ts, fmt, default=""):
     dt = local_dt(ts)
-    return f"{dt:{fmt}}" if dt else default
+    return i18n.date(dt, fmt) if dt else default
 
 
 def day_offset(ts):
@@ -410,14 +415,18 @@ def day_bounds(offset):
 def day_name(ts):
     if local_dt(ts) is None:
         return ""
-    named = {-1: "Yesterday", 0: "Today", 1: "Tomorrow"}.get(day_offset(ts))
+    named = {-1: tr("Yesterday"), 0: tr("Today"), 1: tr("Tomorrow")}.get(day_offset(ts))
     return named or date_text(ts, "%a %d %b")
+
+
+def day_and_time(ts):
+    return i18n.shown(f"{day_name(ts)}  {hhmm(ts)}")
 
 
 def when_text(start, stop):
     if start <= time.time() < stop:
-        return f"Now, until {hhmm(stop)}"
-    return f"{day_name(start)}  {hhmm(start)}"
+        return tr("Now, until {time}", time=hhmm(stop))
+    return day_and_time(start)
 
 
 def _is_tag_char(ch):
@@ -499,7 +508,7 @@ class SectionLabel(QLabel):
         return QSize(0, self.sizeHint().height())
 
     def paintEvent(self, _event):
-        p = QPainter(self)
+        p = rtl.mirror(QPainter(self), self.rect())
         p.setFont(THEME.label_font())
         p.setPen(getattr(THEME, self.color_key))
         p.drawText(self.rect(), Qt.AlignVCenter | (self.alignment() & Qt.AlignHorizontal_Mask), self.text())
@@ -532,7 +541,8 @@ def row_look(p, rect, state, focused, radius=None, tick=True):
 
 
 def initials(name):
-    return "".join(w[0] for w in name.split()[:2] if w).upper() or "?"
+    letters = [w[0] for w in name.split()[:2] if w]
+    return (" " if i18n.ARABIC_RE.search(name) else "").join(letters).upper() or "?"
 
 
 def paint_logo(p, box, pixmap, name, radius=None, fit=True):
@@ -558,7 +568,8 @@ def paint_logo(p, box, pixmap, name, radius=None, fit=True):
 
 
 def paint_progress(p, rect, frac, color, track=None):
-    rect = QRectF(rect)
+    """Fills from the left in every language, like the player's own bar."""
+    p, rect = rtl.glyph(p, QRectF(rect))
     p.save()
     p.setPen(Qt.NoPen)
     p.setBrush(track if track is not None else QColor(128, 128, 128, 60))
@@ -588,8 +599,8 @@ def paint_playing(p, x, center_y, color, height=None):
 def minutes_left(stop, now=None):
     left = max(0, int((stop - (now or time.time())) // 60))
     if left >= 60:
-        return f"{left // 60} h {left % 60:02d}"
-    return f"{max(1, left)} min"
+        return tr("{h} h {m:02d}", h=left // 60, m=left % 60)
+    return tr("{n} min", n=max(1, left))
 
 
 def field(row, key, default=None):

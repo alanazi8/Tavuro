@@ -6,6 +6,8 @@ import os
 import sys
 from pathlib import Path
 
+from .i18n import tr
+
 WINDOWS = sys.platform == "win32"
 MACOS = sys.platform == "darwin"
 LINUX = sys.platform.startswith("linux")
@@ -67,4 +69,4 @@ def data_dir() -> Path:
 
 
 def secret_store_name():
-    return "your Windows account" if WINDOWS else "your login keychain" if MACOS else "your login keyring"
+    return tr("your Windows account") if WINDOWS else tr("your login keychain") if MACOS else tr("your login keyring")

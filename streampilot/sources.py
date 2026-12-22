@@ -19,7 +19,8 @@ import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
-from . import APP_NAME, APP_VERSION
+from . import APP_NAME, APP_VERSION, i18n
+from .i18n import tr, trn
 from .db import (DEFAULT_PAST_DAYS, GUIDE, MOVIE, PARTS, SERIES, get_state, load_source, mark_updated, purge_guide,
                  save_server, search_key, set_state)
 
@@ -101,9 +102,10 @@ def chunks(resp, label, deadline, stopped=lambda: False):
     read = resp.read1 if hasattr(resp, "read1") else resp.read
     while chunk := read(1 << 20):
         if stopped():
-            raise SourceError(f"{label}: stopped")
+            raise SourceError(tr("{label}: stopped", label=label))
         if time.monotonic() > end:
-            raise SourceError(f"{label}: the server took longer than {deadline // 60} minutes, try again later")
+            raise SourceError(tr("{label}: the server took longer than {n} minutes, try again later", label=label,
+                                 n=deadline // 60))
         yield chunk
 
 
@@ -122,9 +124,9 @@ def download(url, user_agent, progress, label, stopped=lambda: False):
                 out.write(chunk)
                 done += len(chunk)
                 if done > MAX_DOWNLOAD:
-                    raise SourceError(f"{label}: download is larger than {MAX_DOWNLOAD >> 30} GB")
+                    raise SourceError(tr("{label}: download is larger than {n} GB", label=label, n=MAX_DOWNLOAD >> 30))
                 if time.monotonic() - last > 0.3:
-                    progress(f"{label}: downloaded {done / 1e6:.1f} MB")
+                    progress(tr("{label}: downloaded {n:.1f} MB", label=label, n=done / 1e6))
                     last = time.monotonic()
         return tmp
     except Exception:
@@ -147,7 +149,7 @@ class SizeLimited:
     def _counted(self, data):
         self.left -= len(data)
         if self.left < 0:
-            raise SourceError(f"file is larger than {MAX_UNPACKED >> 30} GB when unpacked")
+            raise SourceError(tr("file is larger than {n} GB when unpacked", n=MAX_UNPACKED >> 30))
         return data
 
     def read(self, size=1 << 20):
@@ -168,7 +170,7 @@ def read_limited(resp, label, deadline=API_DEADLINE, stopped=lambda: False):
     for chunk in chunks(resp, label, deadline, stopped):
         body += chunk
         if len(body) > MAX_API_RESPONSE:
-            raise SourceError(f"{label}: response is larger than {MAX_API_RESPONSE >> 20} MB")
+            raise SourceError(tr("{label}: response is larger than {n} MB", label=label, n=MAX_API_RESPONSE >> 20))
     return body
 
 
@@ -234,7 +236,7 @@ def parse_m3u(path, stopped=lambda: False):
                 channels.append(current)
                 current = None
                 if len(channels) > MAX_M3U_ENTRIES:
-                    raise SourceError(f"playlist has more than {MAX_M3U_ENTRIES:,} entries")
+                    raise SourceError(tr("playlist has more than {n:,} entries", n=MAX_M3U_ENTRIES))
     return channels, header_epg
 
 
@@ -325,26 +327,27 @@ class Xtream:
             with urllib.request.urlopen(req, timeout=READ_TIMEOUT) as resp:
                 body = read_limited(resp, label, stopped=self.stopped)
         except urllib.error.HTTPError as e:
-            raise SourceError(f"{label}: HTTP {e.code} {e.reason}") from None
+            raise SourceError(tr("{label}: HTTP {code} {reason}", label=label, code=e.code, reason=e.reason)) from None
         except urllib.error.URLError as e:
             raise SourceError(self._redact(f"{label}: {e.reason}")) from None
         except OSError as e:
             raise SourceError(self._redact(f"{label}: {e or type(e).__name__}")) from None
         if body.count(b"{") + body.count(b"[") > MAX_API_OBJECTS:
             # Checked before parsing: json.loads alone builds ~24 bytes of objects per byte of '{},{},...'.
-            raise SourceError(f"{label}: the server sent more than {MAX_API_OBJECTS:,} entries")
+            raise SourceError(tr("{label}: the server sent more than {n:,} entries", label=label, n=MAX_API_OBJECTS))
         text = body.decode("utf-8", "replace").strip()
         del body
         if not text:
-            raise SourceError(f"{label}: empty response from server")
+            raise SourceError(tr("{label}: empty response from server", label=label))
         try:
             data = json.loads(text)
         except ValueError:
             snippet = re.sub(r"\s+", " ", text[:80])
-            raise SourceError(self._redact(f"{label}: server did not return JSON ({snippet!r})")) from None
+            raise SourceError(self._redact(tr("{label}: server did not return JSON ({snippet})",
+                                              label=label, snippet=repr(snippet)))) from None
         if action and isinstance(data, dict) and "user_info" in data and "info" not in data:
             # Panels answer unknown actions with the account info.
-            raise SourceError(f"{label}: not supported by this provider")
+            raise SourceError(tr("{label}: not supported by this provider", label=label))
         return data
 
     def items(self, action, **params):
@@ -358,12 +361,12 @@ class Xtream:
         info = self.call()
         user_info = info.get("user_info") if isinstance(info, dict) else None
         if not isinstance(user_info, dict):
-            raise SourceError("login: unexpected response (is this an Xtream Codes server?)")
+            raise SourceError(tr("login: unexpected response (is this an Xtream Codes server?)"))
         if str(user_info.get("auth")) == "0":
-            raise SourceError("Xtream login rejected (check username/password)")
+            raise SourceError(tr("Xtream login rejected (check username/password)"))
         status = str(user_info.get("status") or "")
         if status and status.lower() not in ("active", "trial"):
-            raise SourceError(f"Xtream account status: {status}")
+            raise SourceError(tr("Xtream account status: {status}", status=status))
         return info
 
     def categories(self, action):
@@ -373,7 +376,7 @@ class Xtream:
         return f"{self.base}/{kind}/{USER_TOKEN}/{PASS_TOKEN}/{stream_id}.{ext or 'mp4'}"
 
 
-PLAIN_HTTP_NOTE = "the server only answers over http, so its login is sent unencrypted"
+PLAIN_HTTP_NOTE = tr("the server only answers over http, so its login is sent unencrypted")
 
 
 def prefer_https(conn, src, stopped=lambda: False):
@@ -453,7 +456,7 @@ def catchup_url(src, channel, start, minutes):
     if mode == "xc":
         m = XTREAM_STREAM_RE.match(url)
         if not m:
-            raise SourceError("this channel's catch-up address isn't one the app understands")
+            raise SourceError(tr("this channel's catch-up address isn't one the app understands"))
         base, user, password, stream_id = m.groups()
         when = server_time(start, src["server_tz"], src["server_offset"])
         return f"{base}/timeshift/{user}/{password}/{minutes}/{when:%Y-%m-%d:%H-%M}/{stream_id}.ts"
@@ -475,9 +478,9 @@ def fetch_xtream(src, progress, account=None):
     clock = server_clock(info)
     if account is not None:
         account.update(account_summary(info))
-    progress(f"{src['name']}: loading categories")
+    progress(tr("{name}: loading categories", name=src['name']))
     names = x.categories("get_live_categories")
-    progress(f"{src['name']}: loading channels")
+    progress(tr("{name}: loading channels", name=src['name']))
     streams = x.items("get_live_streams")
     channels = [
         {
@@ -554,7 +557,8 @@ def fill_gaps(conn, src, progress, keep_days, stopped=lambda: False):
         if stopped():
             return added
         if i % 20 == 1:
-            progress(f"{src['name']}: filling in past programs, {len(channels) - i + 1:,} channels to go")
+            progress(tr("{name}: filling in past programs, {n:,} channels to go",
+                        name=src['name'], n=len(channels) - i + 1))
         try:
             data = x.call("get_simple_data_table", stream_id=channel["stream_id"])
             failures = 0
@@ -583,9 +587,9 @@ def fill_gaps(conn, src, progress, keep_days, stopped=lambda: False):
 
 def fetch_xtream_movies(src, progress):
     x = Xtream(src)
-    progress(f"{src['name']}: loading movie categories")
+    progress(tr("{name}: loading movie categories", name=src['name']))
     names = x.categories("get_vod_categories")
-    progress(f"{src['name']}: loading movies")
+    progress(tr("{name}: loading movies", name=src['name']))
     return [
         {
             "xid": str(m["stream_id"]),
@@ -604,9 +608,9 @@ def fetch_xtream_movies(src, progress):
 
 def fetch_xtream_series(src, progress):
     x = Xtream(src)
-    progress(f"{src['name']}: loading series categories")
+    progress(tr("{name}: loading series categories", name=src['name']))
     names = x.categories("get_series_categories")
-    progress(f"{src['name']}: loading series")
+    progress(tr("{name}: loading series", name=src['name']))
     return [
         {
             "xid": str(s["series_id"]),
@@ -751,20 +755,20 @@ def import_xmltv(conn, source_id, path, progress, label, keep_days=DEFAULT_PAST_
                     if depth > 2:
                         inner += 1
                         if inner > MAX_GUIDE_ITEM:
-                            raise SourceError(f"{label}: guide entry is too large")
+                            raise SourceError(tr("{label}: guide entry is too large", label=label))
                     continue
                 depth -= 1
                 if depth > 1:
                     text += len(el.text or "") + len(el.tail or "")
                     if text > MAX_GUIDE_TEXT:
-                        raise SourceError(f"{label}: guide entry is too large")
+                        raise SourceError(tr("{label}: guide entry is too large", label=label))
                     continue
                 if text + len(el.text or "") > MAX_GUIDE_TEXT:
-                    raise SourceError(f"{label}: guide entry is too large")
+                    raise SourceError(tr("{label}: guide entry is too large", label=label))
                 inner = text = 0
                 seen += 1
                 if seen % 10000 == 0 and stopped():
-                    raise SourceError(f"{label}: stopped")
+                    raise SourceError(tr("{label}: stopped", label=label))
                 if el.tag == "programme":
                     try:
                         start = parse_xmltv_time(el.get("start", ""))
@@ -785,11 +789,12 @@ def import_xmltv(conn, source_id, path, progress, label, keep_days=DEFAULT_PAST_
                             conn.executemany(insert, batch)
                             total += len(batch)
                             batch.clear()
-                            progress(f"{label}: {total:,} programs")
+                            progress(i18n.shown(f"{i18n.iso(label)}: {count_text(GUIDE, total)}"))
                     root.clear()
                 elif el.tag == "channel":
                     if len(xml_ids) >= MAX_GUIDE_CHANNELS:
-                        raise SourceError(f"{label}: guide has more than {MAX_GUIDE_CHANNELS:,} channels")
+                        raise SourceError(tr("{label}: guide has more than {n:,} channels",
+                                             label=label, n=MAX_GUIDE_CHANNELS))
                     cid = el.get("id", "")
                     xml_ids.add(cid)
                     for dn in el.findall("display-name"):
@@ -869,6 +874,16 @@ def store_m3u_episodes(conn, source_id, episodes):
         )
 
 
+def count_text(part, n):
+    if part == GUIDE:
+        return trn("{n} program", "{n:,} programs", n)
+    if part == MOVIE:
+        return trn("{n} movie", "{n:,} movies", n)
+    if part == SERIES:
+        return trn("{n} series", "{n:,} series", n)
+    return trn("{n} channel", "{n:,} channels", n)
+
+
 def refresh_source(conn, source_id, progress, changed=lambda: None, keep_days=DEFAULT_PAST_DAYS, stopped=lambda: False,
                    parts=PARTS):
     """Update some or all of one playlist: "live" (channels), "guide", "movie", "series" (db.PARTS). Each part is
@@ -879,7 +894,7 @@ def refresh_source(conn, source_id, progress, changed=lambda: None, keep_days=DE
     """
     src = load_source(conn, source_id)
     if src is None:
-        return "source removed"
+        return tr("source removed")
     name, parts = src["name"], set(parts)
     lines, failures = [], []
     missed_days = not src["history_at"] or src["history_from"] or time.time() - src["epg_updated_at"] > GAP_AGE
@@ -889,7 +904,7 @@ def refresh_source(conn, source_id, progress, changed=lambda: None, keep_days=DE
             failures.append(note)
         auto_epg = xtream_epg_url(src)
         if "live" in parts:
-            progress(f"{name}: loading channels")
+            progress(tr("{name}: loading channels", name=name))
             account = {}
             channels, _epg, clock = fetch_xtream(src, progress, account)
             store_channels(conn, source_id, channels)
@@ -897,28 +912,29 @@ def refresh_source(conn, source_id, progress, changed=lambda: None, keep_days=DE
             with conn:
                 conn.execute("UPDATE sources SET account=? WHERE id=?", (json.dumps(account), source_id))
             mark_updated(conn, source_id, "live")
-            lines.append(f"{len(channels):,} channels")
+            lines.append(count_text("live", len(channels)))
             changed()
-        for label, kind, fetch in (("movies", MOVIE, fetch_xtream_movies), ("series", SERIES, fetch_xtream_series)):
+        for kind, fetch in ((MOVIE, fetch_xtream_movies), (SERIES, fetch_xtream_series)):
             if kind not in parts or stopped():
                 continue
             try:
                 items = fetch(src, progress)
                 store_vod(conn, source_id, kind, items)
                 mark_updated(conn, source_id, kind)
-                lines.append(f"{len(items):,} {label}")
+                lines.append(count_text(kind, len(items)))
                 changed()
             except Exception as e:  # a VOD failure must not lose live TV
-                failures.append(f"{label} failed: {e}")
+                failures.append(tr("movies failed: {error}", error=str(e)) if kind == MOVIE else
+                                tr("series failed: {error}", error=str(e)))
     elif parts & {"live", MOVIE, SERIES}:
-        progress(f"{name}: loading playlist")
+        progress(tr("{name}: loading playlist", name=name))
         tmp = download(src["url"], src["user_agent"], progress, name, stopped)
         try:
             entries, auto_epg = parse_m3u(tmp, stopped)
         finally:
             os.remove(tmp)
         if not entries:
-            raise SourceError(f"{name}: playlist has no channels")
+            raise SourceError(tr("{name}: playlist has no channels", name=name))
         channels, movies, series, episodes = split_m3u(entries)
         store_clock(conn, source_id, link_xtream_channels(src, channels, stopped))
         store_channels(conn, source_id, channels)
@@ -928,11 +944,11 @@ def refresh_source(conn, source_id, progress, changed=lambda: None, keep_days=DE
         set_state(conn, source_id, "auto_epg", auto_epg)
         for part in ("live", MOVIE, SERIES):
             mark_updated(conn, source_id, part)
-        lines.append(f"{len(channels):,} channels")
+        lines.append(count_text("live", len(channels)))
         if movies:
-            lines.append(f"{len(movies):,} movies")
+            lines.append(count_text(MOVIE, len(movies)))
         if series:
-            lines.append(f"{len(series):,} series")
+            lines.append(count_text(SERIES, len(series)))
         changed()
     else:
         auto_epg = get_state(conn, source_id, "auto_epg")
@@ -943,25 +959,27 @@ def refresh_source(conn, source_id, progress, changed=lambda: None, keep_days=DE
         epg_url = src["epg_url"] or (auto_epg if auto_epg.lower().startswith(WEB_SCHEMES) else "")
         if not epg_url:
             if parts == {GUIDE}:
-                failures.append("no TV guide address: add one in Playlists › Edit…")
+                failures.append(tr("no TV guide address: add one in Playlists › Edit…"))
         elif has_channels:
             try:
-                progress(f"{name}: loading TV guide")
+                progress(tr("{name}: loading TV guide", name=name))
                 tmp = download(epg_url, src["user_agent"], progress, f"{name} guide", stopped)
                 try:
                     count = import_xmltv(conn, source_id, tmp, progress, f"{name} guide", keep_days, stopped)
                 finally:
                     os.remove(tmp)
                 mark_updated(conn, source_id, GUIDE)
-                lines.append(f"{count:,} programs")
+                lines.append(count_text(GUIDE, count))
             except Exception as e:  # guide failure must not lose the channel list
-                failures.append(f"guide failed: {e}")
+                failures.append(tr("guide failed: {error}", error=str(e)))
         if src["kind"] == "xtream" and missed_days and has_channels and not stopped():
             changed()
             try:
                 added = fill_gaps(conn, load_source(conn, source_id), progress, keep_days, stopped)
                 if added:
-                    lines.append(f"{added:,} past programs filled in")
+                    lines.append(trn("{n} past program filled in", "{n:,} past programs filled in", added))
             except Exception as e:
-                failures.append(f"filling in past programs failed: {e}")
-    return f"{name}: " + (", ".join(lines) or "nothing new") + "".join(f"  ·  {f}" for f in failures)
+                failures.append(tr("filling in past programs failed: {error}", error=str(e)))
+    comma = "، " if i18n.rtl() else ", "
+    done = comma.join(lines) or tr("nothing new")
+    return i18n.shown(f"{i18n.iso(name)}: {done}" + "".join(f"  ·  {f}" for f in failures))

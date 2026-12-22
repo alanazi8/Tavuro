@@ -1,9 +1,12 @@
 """Painted into an mpv OSD overlay: Qt widgets can't cover mpv's native window."""
 import time
+from datetime import datetime
 
 from PySide6.QtCore import QDateTime, QLocale, QObject, QPointF, QRect, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QImage, QLinearGradient, QPainter, QPainterPath, QPen, QPolygonF
 
+from . import i18n, rtl
+from .i18n import tr
 from .system import DISPLAY_FONTS, NUMBER_FONTS, UI_FONTS
 
 BANNER_ID, CLOCK_ID, BUFFER_ID = 1, 2, 3
@@ -55,11 +58,11 @@ def badges_for(info):
 
 def clock_text(ts):
     locale = QLocale.system()
-    return locale.toString(QDateTime.fromSecsSinceEpoch(int(ts)).time(), QLocale.ShortFormat)
+    return i18n.clock(locale.toString(QDateTime.fromSecsSinceEpoch(int(ts)).time(), QLocale.ShortFormat))
 
 
 def time_range(start, stop):
-    return f"{clock_text(start)} – {clock_text(stop)}"
+    return i18n.shown(f"{clock_text(start)} – {clock_text(stop)}")
 
 
 def duration_text(seconds):
@@ -77,17 +80,20 @@ def _font(px, weight=QFont.Normal, families=None):
 
 
 def _label_font(px):
-    f = _font(px, QFont.DemiBold, NUMBER_FONTS)
+    f = _font(px * 1.1, QFont.DemiBold) if i18n.rtl() else _font(px, QFont.DemiBold, NUMBER_FONTS)
     f.setCapitalization(QFont.AllUppercase)
-    f.setLetterSpacing(QFont.AbsoluteSpacing, px * 0.13)
+    if not i18n.rtl():
+        f.setLetterSpacing(QFont.AbsoluteSpacing, px * 0.13)
     return f
 
 
 def _initials(name):
-    return "".join(w[0] for w in name.split()[:2]).upper() or "?"
+    letters = [w[0] for w in name.split()[:2]]
+    return (" " if i18n.ARABIC_RE.search(name) else "").join(letters).upper() or "?"
 
 
 def draw_play_pause(p, rect, paused, color):
+    p, rect = rtl.glyph(p, rect)
     p.setPen(Qt.NoPen)
     p.setBrush(color)
     c = rect.center()
@@ -101,6 +107,7 @@ def draw_play_pause(p, rect, paused, color):
 
 
 def draw_fullscreen_icon(p, rect, leave, color, k=0.2):
+    p, rect = rtl.glyph(p, rect)
     c = rect.center()
     size = min(rect.width(), rect.height())
     half, arm = size * k * 1.15, size * k * 0.75
@@ -119,6 +126,7 @@ def draw_fullscreen_icon(p, rect, leave, color, k=0.2):
 
 
 def draw_next_icon(p, rect, color):
+    p, rect = rtl.glyph(p, rect)
     p.setPen(Qt.NoPen)
     p.setBrush(color)
     c = rect.center()
@@ -129,6 +137,7 @@ def draw_next_icon(p, rect, color):
 
 
 def draw_speaker(p, rect, volume, muted, color):
+    p, rect = rtl.glyph(p, rect)
     size = min(rect.width(), rect.height())
     c = rect.center()
     u = lambda dx, dy: QPointF(c.x() + dx * size, c.y() + dy * size)
@@ -151,6 +160,7 @@ def draw_speaker(p, rect, volume, muted, color):
 
 
 def draw_volume_track(p, track, volume, muted, color, knob_r):
+    p, track = rtl.glyph(p, track)
     mid = track.x() + track.width() / 2
     vx = track.x() + track.width() * min(1.0, max(0.0, volume / VOLUME_MAX))
     boost = QLinearGradient(mid, 0, track.right(), 0)
@@ -206,6 +216,7 @@ def render_banner(data, osd_w, osd_h, info, logo):
     grad.setColorAt(0.32, QColor(8, 8, 10, 150))
     grad.setColorAt(1.0, QColor(8, 8, 10, 238))
     p.fillRect(img.rect(), grad)
+    p = rtl.mirror(p, img.rect())
 
     pad = int(64 * s)
     bottom = height - int(36 * s)
@@ -259,7 +270,7 @@ def render_banner(data, osd_w, osd_h, info, logo):
 
     lx = x
     if data.get("paused"):
-        text = "Paused"
+        text = tr("Paused")
         tw = label_fm.horizontalAdvance(text.upper()) + int(22 * s)
         tag = QRectF(lx, label_rect.center().y() - 15 * s, tw, 30 * s)
         p.setPen(Qt.NoPen)
@@ -273,7 +284,7 @@ def render_banner(data, osd_w, osd_h, info, logo):
     tags = ()
     if live:
         name, tags = name_and_tags(data["name"])
-        line = f"{data['number']}     {name}" if data.get("number") else name
+        line = i18n.join([str(data["number"]), name], "     ") if data.get("number") else name
     else:
         line = data.get("subtitle") or ""
     # What the player measured (FHD, 30 FPS, STEREO) is a different kind of fact from what the provider wrote in
@@ -316,18 +327,21 @@ def render_banner(data, osd_w, osd_h, info, logo):
     p.drawText(title_rect, Qt.AlignLeft | Qt.AlignVCenter,
                QFontMetrics(title_font).elidedText(data["title"], Qt.ElideRight, width))
 
+    # The bar runs left to right in every language, like the ← → keys that move along it.
+    mirrored, (p, span) = p, rtl.glyph(p, QRect(x, 0, width, 1))
+    x0, right0 = span.x(), span.x() + span.width()
     p.setFont(num)
     if live:
         if data.get("now"):
             start, stop = data["now"]
             now = time.time()
             a, b = clock_text(start), clock_text(stop)
-            left = f"{max(0, round((stop - now) / 60))} min left"
+            left = tr("{n} min left", n=max(0, round((stop - now) / 60)))
             aw, bw, lw = num_fm.horizontalAdvance(a), num_fm.horizontalAdvance(b), num_fm.horizontalAdvance(left)
-            row = QRect(x, int(progress_cy - 18 * s), width, int(36 * s))
+            row = QRect(x0, int(progress_cy - 18 * s), width, int(36 * s))
             p.setPen(white)
-            p.drawText(row, Qt.AlignLeft | Qt.AlignVCenter, a)
-            bar = QRectF(x + aw + 18 * s, progress_cy - 3 * s, max(10, width - aw - bw - lw - 18 * s * 3 - 30 * s),
+            p.drawText(row, Qt.AlignLeft | Qt.AlignVCenter | Qt.AlignAbsolute, a)
+            bar = QRectF(x0 + aw + 18 * s, progress_cy - 3 * s, max(10, width - aw - bw - lw - 18 * s * 3 - 30 * s),
                          6 * s)
             frac = min(1.0, max(0.0, (now - start) / max(1, stop - start)))
             p.setPen(Qt.NoPen)
@@ -336,23 +350,26 @@ def render_banner(data, osd_w, osd_h, info, logo):
             p.setBrush(ACCENT)
             p.drawRoundedRect(QRectF(bar.x(), bar.y(), max(6 * s, bar.width() * frac), bar.height()), 3 * s, 3 * s)
             p.setPen(white)
-            p.drawText(QRect(int(bar.right() + 18 * s), row.y(), bw + 4, row.height()), Qt.AlignLeft | Qt.AlignVCenter,
-                       b)
+            p.drawText(QRect(int(bar.right() + 18 * s), row.y(), bw + 4, row.height()),
+                       Qt.AlignLeft | Qt.AlignVCenter | Qt.AlignAbsolute, b)
             p.setPen(faint)
-            p.drawText(QRect(right - lw, row.y(), lw, row.height()), Qt.AlignRight | Qt.AlignVCenter, left)
+            p.drawText(QRect(right0 - lw, row.y(), lw, row.height()),
+                       Qt.AlignRight | Qt.AlignVCenter | Qt.AlignAbsolute,
+                       left)
     else:
         pos, dur = data.get("position") or 0, data.get("duration") or 0
         elapsed = duration_text(pos)
         total = duration_text(dur) if dur else "--:--"
         ew = num_fm.horizontalAdvance("0:00:00") + int(14 * s)
-        row = QRect(x, int(progress_cy - 18 * s), width, int(36 * s))
+        row = QRect(x0, int(progress_cy - 18 * s), width, int(36 * s))
         p.setFont(num_bold)
         p.setPen(white)
-        p.drawText(QRect(x, row.y(), ew, row.height()), Qt.AlignLeft | Qt.AlignVCenter, elapsed)
+        p.drawText(QRect(x0, row.y(), ew, row.height()), Qt.AlignLeft | Qt.AlignVCenter | Qt.AlignAbsolute, elapsed)
         p.setFont(num)
         p.setPen(faint)
-        p.drawText(QRect(right - ew, row.y(), ew, row.height()), Qt.AlignRight | Qt.AlignVCenter, total)
-        bar = QRectF(x + ew, progress_cy - 3 * s, max(10, width - 2 * ew), 6 * s)
+        p.drawText(QRect(right0 - ew, row.y(), ew, row.height()), Qt.AlignRight | Qt.AlignVCenter | Qt.AlignAbsolute,
+                   total)
+        bar = QRectF(x0 + ew, progress_cy - 3 * s, max(10, width - 2 * ew), 6 * s)
         frac = min(1.0, max(0.0, pos / dur)) if dur else 0.0
         p.setPen(Qt.NoPen)
         p.setBrush(QColor(255, 255, 255, 60))
@@ -364,7 +381,7 @@ def render_banner(data, osd_w, osd_h, info, logo):
         if run is not None and abs(run) >= 0.5:
             # While ← → skip, the knob becomes how far the skips have moved, at the playhead where the eye is:
             # [+1:20], or [−0:30] going back. It stays on the bar's own row, clear of the title.
-            text = f"{'+' if run > 0 else '−'}{duration_text(abs(run))}"
+            text = f"\u2066{'+' if run > 0 else '−'}{duration_text(abs(run))}\u2069"
             p.setFont(num_bold)
             tw, th = QFontMetrics(num_bold).horizontalAdvance(text) + 26 * s, 34 * s
             left = min(max(head - tw / 2, bar.left() - 6 * s), bar.right() - tw + 6 * s)
@@ -380,6 +397,7 @@ def render_banner(data, osd_w, osd_h, info, logo):
             knob = (12 if hover == SEEK else 9) * s
             p.drawEllipse(QRectF(head - knob, bar.center().y() - knob, 2 * knob, 2 * knob))
         hits[SEEK] = QRect(int(bar.x()), int(bar.y() - 16 * s), int(bar.width()), int(bar.height() + 32 * s))
+    p = mirrored
 
     def round_button(bx, key, draw_icon, enabled=True, filled=False):
         size = 54 * s if filled else 48 * s
@@ -394,22 +412,27 @@ def render_banner(data, osd_w, osd_h, info, logo):
         draw_icon(button, QColor("#121212") if filled else white)
         p.setOpacity(1.0)
         if enabled:
-            hits[key] = button.toAlignedRect()
+            hits[key] = rtl.place(p, button).toAlignedRect()
         return int(button.right() + 14 * s)
 
-    cx = round_button(x, PAUSE, lambda r, ink: draw_play_pause(p, r, data.get("paused"), ink), filled=True)
-    if data.get("has_next") is not None:
-        cx = round_button(cx, NEXT, lambda r, ink: draw_next_icon(p, r, ink), bool(data["has_next"]))
+    def next_button(bx):
+        return round_button(bx, NEXT, lambda r, ink: draw_next_icon(p, r, ink), bool(data["has_next"]))
+
+    has_next = data.get("has_next") is not None
+    cx = next_button(x) if has_next and i18n.mirrored() else x  # Next stays to the right of Pause
+    cx = round_button(cx, PAUSE, lambda r, ink: draw_play_pause(p, r, data.get("paused"), ink), filled=True)
+    if has_next and not i18n.mirrored():
+        cx = next_button(cx)
 
     pill_font = _font(19 * s, QFont.DemiBold)
     pill_fm = QFontMetrics(pill_font)
     pill_h, pill_gap, pill_pad = int(42 * s), int(10 * s), int(18 * s)
     pills = []
     if data.get("audio"):
-        pills.append((AUDIO, f"Audio   {data['audio']}"))
+        pills.append((AUDIO, i18n.join([tr("Audio"), data["audio"]], "   ")))
     if data.get("subs"):
-        pills.append((SUBS, f"Subtitles   {data['subs']}"))
-    pills.append((EXIT, "Exit fullscreen"))
+        pills.append((SUBS, i18n.join([tr("Subtitles"), data["subs"]], "   ")))
+    pills.append((EXIT, tr("Exit fullscreen")))
     icon_w = int(30 * s)
     pill_w = lambda text, key=None: pill_fm.horizontalAdvance(text) + 2 * pill_pad + (icon_w if key == EXIT else 0)
     px = right - sum(pill_w(t, k) for k, t in pills) - pill_gap * (len(pills) - 1)
@@ -419,7 +442,7 @@ def render_banner(data, osd_w, osd_h, info, logo):
     if show_volume:
         speaker_w, track_w = int(44 * s), int(190 * s)
         pct_font = _font(19 * s, QFont.DemiBold, NUMBER_FONTS)
-        pct_w = QFontMetrics(pct_font).horizontalAdvance("Muted") + int(6 * s)
+        pct_w = QFontMetrics(pct_font).horizontalAdvance(tr("Muted")) + int(6 * s)
         vx = px - int(34 * s) - pct_w - int(12 * s) - track_w - int(8 * s) - speaker_w
         speaker = QRectF(vx, controls_cy - speaker_w / 2, speaker_w, speaker_w)
         if hover == MUTE:
@@ -427,14 +450,15 @@ def render_banner(data, osd_w, osd_h, info, logo):
             p.setBrush(QColor(255, 255, 255, 50))
             p.drawEllipse(speaker)
         draw_speaker(p, speaker.adjusted(6 * s, 6 * s, -6 * s, -6 * s), volume, muted, white)
-        hits[MUTE] = speaker.toAlignedRect()
+        hits[MUTE] = rtl.place(p, speaker).toAlignedRect()
         track = QRectF(speaker.right() + 8 * s, controls_cy - 3 * s, track_w, 6 * s)
         draw_volume_track(p, track, volume, muted, white, (11 if hover == VOLUME else 8) * s)
-        hits[VOLUME] = QRect(int(track.x()), int(controls_cy - 18 * s), int(track.width()), int(36 * s))
+        place = rtl.place(p, track)
+        hits[VOLUME] = QRect(int(place.x()), int(controls_cy - 18 * s), int(place.width()), int(36 * s))
         p.setFont(pct_font)
         p.setPen(dim if muted else volume_color(volume, white))
         p.drawText(QRectF(track.right() + 12 * s, controls_cy - 20 * s, pct_w, 40 * s), Qt.AlignLeft | Qt.AlignVCenter,
-                   "Muted" if muted else f"{volume}%")
+                   tr("Muted") if muted else f"{volume}%")
         limit = vx - int(30 * s)
     else:
         limit = px - int(30 * s)
@@ -453,7 +477,7 @@ def render_banner(data, osd_w, osd_h, info, logo):
             p.drawText(r.adjusted(icon_w, 0, 0, 0), Qt.AlignCenter, text)
         else:
             p.drawText(r, Qt.AlignCenter, text)
-        hits[key] = r.toAlignedRect()
+        hits[key] = rtl.place(p, r).toAlignedRect()
         px += w + pill_gap
 
     nxt = data.get("next") if live else None
@@ -462,7 +486,7 @@ def render_banner(data, osd_w, osd_h, info, logo):
         nx = cx + int(18 * s)
         p.setFont(_label_font(16 * s))
         p.setPen(faint)
-        tag = "Next"
+        tag = tr("Next")
         p.drawText(QRect(nx, int(controls_cy - 18 * s), width, int(36 * s)), Qt.AlignLeft | Qt.AlignVCenter, tag)
         nx += QFontMetrics(_label_font(16 * s)).horizontalAdvance(tag.upper()) + int(16 * s)
         when = clock_text(start)
@@ -474,7 +498,7 @@ def render_banner(data, osd_w, osd_h, info, logo):
         p.setPen(white)
         room = max(0, limit - nx)
         p.drawText(QRect(nx, int(controls_cy - 18 * s), room, int(36 * s)), Qt.AlignLeft | Qt.AlignVCenter,
-                   body_fm.elidedText(title or "No information", Qt.ElideRight, room))
+                   body_fm.elidedText(title or tr("No information"), Qt.ElideRight, room))
     p.end()
     return img, hits
 
@@ -484,14 +508,17 @@ def render_buffering(osd_w, osd_h, have, need, live_buffer=False):
     title_font = _font(30 * s, QFont.DemiBold, DISPLAY_FONTS)
     sub_font = _font(19 * s, QFont.Normal, NUMBER_FONTS)
     have = max(0.0, min(have, need))
-    sub = f"{have:.0f} of {need:.0f} s" + ("  ·  Live TV buffer" if live_buffer else "")
+    sub = tr("{have:.0f} of {need:.0f} s", have=have, need=need) + ("  ·  " + tr("Live TV buffer") if live_buffer
+                                                                    else "")
     ring, pad, gap = 54 * s, 24 * s, 20 * s
-    text_w = max(QFontMetrics(title_font).horizontalAdvance("Buffering"), QFontMetrics(sub_font).horizontalAdvance(sub))
+    text_w = max(QFontMetrics(title_font).horizontalAdvance(tr("Buffering")),
+                 QFontMetrics(sub_font).horizontalAdvance(sub))
     w, h = int(pad + ring + gap + text_w + pad + 6 * s), int(ring + 2 * pad)
     img = QImage(w, h, QImage.Format_ARGB32_Premultiplied)
     img.fill(Qt.transparent)
     p = QPainter(img)
     p.setRenderHint(QPainter.Antialiasing)
+    p = rtl.mirror(p, img.rect())
     p.setPen(Qt.NoPen)
     p.setBrush(QColor(12, 12, 12, 205))
     p.drawRoundedRect(QRectF(0, 0, w, h), 18 * s, 18 * s)
@@ -504,12 +531,18 @@ def render_buffering(osd_w, osd_h, have, need, live_buffer=False):
     x = pad + ring + gap
     p.setPen(QColor("#ffffff"))
     p.setFont(title_font)
-    p.drawText(QRectF(x, pad - 2 * s, text_w + 6 * s, ring * 0.58), Qt.AlignLeft | Qt.AlignVCenter, "Buffering")
+    p.drawText(QRectF(x, pad - 2 * s, text_w + 6 * s, ring * 0.58), Qt.AlignLeft | Qt.AlignVCenter, tr("Buffering"))
     p.setPen(QColor(255, 255, 255, 175))
     p.setFont(sub_font)
     p.drawText(QRectF(x, pad + ring * 0.56, text_w + 6 * s, ring * 0.44), Qt.AlignLeft | Qt.AlignVCenter, sub)
     p.end()
     return img
+
+
+def _date_text(locale, now):
+    if i18n.language() == "en":
+        return locale.toString(now, "ddd d MMM")
+    return i18n.date(datetime.now(), "%a %d %b")
 
 
 def render_clock(osd_w, live, ends_at=None):
@@ -528,7 +561,9 @@ def render_clock(osd_w, live, ends_at=None):
     def shadowed(text, font, top, color):
         fm = QFontMetrics(font)
         path = QPainterPath()
-        path.addText(right - fm.horizontalAdvance(text), top + fm.ascent(), font, text)
+        text = i18n.shown(text)
+        x = margin if i18n.mirrored() else right - fm.horizontalAdvance(text)
+        path.addText(x, top + fm.ascent(), font, text)
         p.setPen(Qt.NoPen)
         p.setBrush(QColor(0, 0, 0, 120))
         p.drawPath(path.translated(0, 2 * s))
@@ -537,23 +572,26 @@ def render_clock(osd_w, live, ends_at=None):
         return top + fm.height()
 
     date_font = _label_font(17 * s)
-    y = shadowed(locale.toString(now, "ddd d MMM").upper(), date_font, int(34 * s), QColor(255, 255, 255, 215))
+    y = shadowed(_date_text(locale, now).upper(), date_font, int(34 * s), QColor(255, 255, 255, 215))
     time_font = _font(52 * s, QFont.DemiBold, NUMBER_FONTS)
-    y = shadowed(locale.toString(now.time(), QLocale.ShortFormat), time_font, y - int(2 * s), QColor("#ffffff"))
+    y = shadowed(i18n.clock(locale.toString(now.time(), QLocale.ShortFormat)), time_font, y - int(2 * s),
+                 QColor("#ffffff"))
     if live:
         tag_font = _label_font(15 * s)
-        tw = QFontMetrics(tag_font).horizontalAdvance("LIVE") + int(36 * s)
-        tag = QRectF(right - tw, y + 6 * s, tw, 30 * s)
+        tw = QFontMetrics(tag_font).horizontalAdvance(tr("LIVE")) + int(36 * s)
+        tag = QRectF(margin if i18n.mirrored() else right - tw, y + 6 * s, tw, 30 * s)
+        dot = tag.right() - 14 * s if i18n.mirrored() else tag.x() + 14 * s
         p.setPen(Qt.NoPen)
         p.setBrush(LIVE_RED)
         p.drawRoundedRect(tag, 6 * s, 6 * s)
         p.setBrush(QColor("#ffffff"))
-        p.drawEllipse(QPointF(tag.x() + 14 * s, tag.center().y()), 4 * s, 4 * s)
+        p.drawEllipse(QPointF(dot, tag.center().y()), 4 * s, 4 * s)
         p.setFont(tag_font)
         p.setPen(QColor("#ffffff"))
-        p.drawText(tag.adjusted(20 * s, 0, 0, 0), Qt.AlignCenter, "LIVE")
+        p.drawText(tag.adjusted(0, 0, -20 * s, 0) if i18n.mirrored() else tag.adjusted(20 * s, 0, 0, 0), Qt.AlignCenter,
+                   tr("LIVE"))
     elif ends_at:
-        shadowed(f"Ends at {clock_text(ends_at)}", _font(20 * s, QFont.DemiBold), y + int(6 * s),
+        shadowed(tr("Ends at {time}", time=clock_text(ends_at)), _font(20 * s, QFont.DemiBold), y + int(6 * s),
                  QColor(255, 255, 255, 220))
     p.end()
     return img
@@ -681,6 +719,6 @@ class Banner(QObject):
         self.video.lift_subtitles(img.height() / h * 0.8)
         if self.show_clock and w >= CLOCK_MIN_WIDTH:
             clock = render_clock(w, data["live"], data.get("ends_at"))
-            self.video.set_overlay(CLOCK_ID, clock, w - clock.width(), 0)
+            self.video.set_overlay(CLOCK_ID, clock, 0 if i18n.mirrored() else w - clock.width(), 0)
         else:
             self.video.remove_overlay(CLOCK_ID)

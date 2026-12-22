@@ -7,6 +7,7 @@ import urllib.parse
 import urllib.request
 
 from . import APP_VERSION, vault
+from .i18n import tr
 
 FORMAT = "StreamPilot backup"
 VERSION = 2  # 2: the parental PIN hash is sealed with the logins (1 kept it with the plain settings)
@@ -87,17 +88,17 @@ def _open(box, password):
     from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
     try:
         if box.get("cipher") != "scrypt+aes-256-gcm":
-            raise BackupError("This backup uses a kind of encryption this version doesn't know.")
+            raise BackupError(tr("This backup uses a kind of encryption this version doesn't know."))
         n, r, p = int(box["n"]), int(box["r"]), int(box["p"])
         if not (2 ** 10 <= n and 1 <= r and 128 * r * n <= MAX_SCRYPT_MEMORY and p == 1):
-            raise BackupError("This backup's encryption settings aren't valid.")
+            raise BackupError(tr("This backup's encryption settings aren't valid."))
         salt, nonce, data = (base64.b64decode(box[k]) for k in ("salt", "nonce", "data"))
         key = Scrypt(salt=salt, length=32, n=n, r=r, p=p).derive(password.encode("utf-8"))
         return json.loads(AESGCM(key).decrypt(nonce, data, FORMAT.encode()))
     except InvalidTag as e:
-        raise WrongPassword("That password doesn't open this backup.") from e
+        raise WrongPassword(tr("That password doesn't open this backup.")) from e
     except (KeyError, TypeError, ValueError) as e:
-        raise BackupError("This backup is damaged: its logins can't be read.") from e
+        raise BackupError(tr("This backup is damaged: its logins can't be read.")) from e
 
 
 def _rows(conn, table, source_id):
@@ -108,7 +109,7 @@ def _rows(conn, table, source_id):
 
 def make_backup(lib, settings, password):
     if len(password) < MIN_PASSWORD:
-        raise BackupError(f"Use a password of at least {MIN_PASSWORD} characters.")
+        raise BackupError(tr("Use a password of at least {n} characters.", n=MIN_PASSWORD))
     playlists, logins = [], []
     for src in lib.sources():
         playlists.append({
@@ -136,18 +137,18 @@ def write(path, backup):
 def read(path):
     try:
         if os.path.getsize(path) > MAX_SIZE:
-            raise BackupError("This file is too big to be a StreamPilot backup.")
+            raise BackupError(tr("This file is too big to be a StreamPilot backup."))
         with open(path, encoding="utf-8") as f:
             data = json.load(f)
     except (OSError, UnicodeDecodeError, ValueError) as e:
-        raise BackupError("This file isn't a StreamPilot backup, or it's damaged.") from e
+        raise BackupError(tr("This file isn't a StreamPilot backup, or it's damaged.")) from e
     if not isinstance(data, dict) or data.get("format") != FORMAT:
-        raise BackupError("This file isn't a StreamPilot backup.")
+        raise BackupError(tr("This file isn't a StreamPilot backup."))
     if not isinstance(data.get("version"), int) or data["version"] > VERSION:
-        raise BackupError("This backup was made by a newer StreamPilot. Update StreamPilot first.")
+        raise BackupError(tr("This backup was made by a newer StreamPilot. Update StreamPilot first."))
     if not isinstance(data.get("playlists"), list) or not isinstance(data.get("settings"), dict) \
             or not isinstance(data.get("logins"), dict):
-        raise BackupError("This backup is damaged.")
+        raise BackupError(tr("This backup is damaged."))
     return data
 
 
@@ -163,7 +164,7 @@ def restore(lib, data, password):
     logins, private = (sealed.get("logins"), sealed.get("settings")) if isinstance(sealed, dict) else (sealed, {})
     playlists = data["playlists"]
     if not isinstance(logins, list) or len(logins) != len(playlists):
-        raise BackupError("This backup is damaged: its logins don't match its playlists.")
+        raise BackupError(tr("This backup is damaged: its logins don't match its playlists."))
     existing = {(s["kind"], s["url"], s["username"]): s["id"] for s in lib.sources()}
     added = merged = 0
     left_out = []
@@ -175,13 +176,13 @@ def restore(lib, data, password):
         fields = {k: str(login.get(k) or "") for k in LOGIN_FIELDS}
         if kind is None or not fields["url"]:
             continue
-        name = str(pl.get("name") or "Playlist")[:200]
+        name = str(pl.get("name") or tr("Playlist"))[:200]
         sid = existing.get((kind, fields["url"], fields["username"]))
         if sid is None and _on_network_share(fields["url"]):
             left_out.append(name)
             continue
         if sid is None and _on_network_share(fields["epg_url"]):
-            left_out.append(f"{name} (TV guide)")
+            left_out.append(tr("{name} (TV guide)", name=name))
             fields["epg_url"] = ""
         if sid is None:
             sid = lib.add_source(name, kind, fields["url"], fields["username"],

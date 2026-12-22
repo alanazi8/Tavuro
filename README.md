@@ -1,6 +1,8 @@
+**English** | [العربية](README.ar.md)
+
 # StreamPilot
 
-An IPTV player for Windows, macOS and Linux: M3U playlists and Xtream Codes accounts, a TV guide with catch-up, recording, and movies and series with resume.
+An IPTV player for Windows, macOS and Linux: M3U playlists and Xtream Codes accounts, a TV guide with catch-up, recording, and movies and series with resume. In English and Arabic.
 
 It comes with no channels or content. Add your own playlist or account from a provider you're entitled to use. Press **F1** in the app for the shortcuts.
 
@@ -17,6 +19,12 @@ python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 .venv/bin/python main.py
 ```
+
+## Language
+
+The app starts in your computer's language if that is English or Arabic. To change it: **Settings** › **Appearance** › **Language**. Arabic runs the screens from right to left; **Layout direction**, just below, can keep them left to right with Arabic text.
+
+The Arabic texts are in [streampilot/translations/ar.json](streampilot/translations/ar.json): English first, then the translation. Change only the Arabic, then restart the app.
 
 ## Build on Windows
 

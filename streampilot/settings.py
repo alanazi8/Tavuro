@@ -8,12 +8,15 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QWidget,
 )
 
-from . import externals, icons
+from . import externals, i18n, icons, rtl
+from .i18n import tr, trn
 from .common import ACCENTS, DENSITIES, POSTER_SIZES, THEME, TEXT_SIZES, THEMES
 from .db import DEFAULT_PAST_DAYS, DEFAULT_UPDATE_DAYS, GUIDE_PAST_DAYS, PART_NAMES, PARTS, UPDATE_CHOICES
 
 DEFAULTS = dict(
-    theme="dark", accent="amber", text_size=100, poster="medium", density="comfortable", player_side="right",
+    language="", layout_direction="", theme="dark", accent="amber", text_size=100, poster="medium",
+                density="comfortable",
+                player_side="right",
     hdr_output="auto", smooth_motion=False, picture_quality="standard", super_resolution=False,
     external_player="", external_player_path="", external_live=False,
     banner_secs=5, seek_step=10, show_clock=True, record_folder="", record_keep_awake=True, close_to_tray=False, autoplay_next=True, audio_lang="", subs_lang="", sub_scale=100, sub_offset=0, sub_bg="none", sub_bg_opacity=75, imdb=True,
@@ -25,19 +28,21 @@ DEFAULTS = dict(
 BANNER_SECS = [0, 1, 2, 3, 5, 8, 12, 20]
 SEEK_STEPS = [3, 5, 6, 7, 8, 9, 10, 15, 20, 25, 30]
 LIVE_BUFFERS = [0, 2, 3, 5, 8, 10, 15, 20, 30, 45, 60]
-MARK_EARLIER = [("Ask about the episodes before it  (default)", "ask"), ("Mark the episodes before it too", "all"),
-                ("Mark only that episode", "one")]
+MARK_EARLIER = [(tr("Ask about the episodes before it  (default)"), "ask"), (tr("Mark the episodes before it too"),
+                                                                             "all"),
+                (tr("Mark only that episode"), "one")]
 SUB_SCALES = [75, 90, 100, 115, 130, 150, 175, 200]
 SUB_OFFSETS = [-4, -2, 0, 3, 6, 10, 15, 20, 30]
-SUB_BACKGROUNDS = [("None  (default)", "none"), ("Black box, white text", "black"), ("White box, black text", "white")]
+SUB_BACKGROUNDS = [(tr("None  (default)"), "none"), (tr("Black box, white text"), "black"),
+                   (tr("White box, black text"), "white")]
 SUB_BG_OPACITIES = [25, 50, 75, 90, 100]
 SUB_KEYS = ("sub_scale", "sub_offset", "sub_bg", "sub_bg_opacity")
 # mpv matches these against the stream's tags, which use either ISO 639-1 or 639-2 codes.
 LANGUAGES = [
-    ("Arabic", "ar,ara"), ("English", "en,eng"), ("French", "fr,fre,fra"), ("Spanish", "es,spa"),
-    ("German", "de,ger,deu"), ("Italian", "it,ita"), ("Portuguese", "pt,por"), ("Turkish", "tr,tur"),
-    ("Persian", "fa,per,fas"), ("Urdu", "ur,urd"), ("Hindi", "hi,hin"), ("Russian", "ru,rus"),
-    ("Dutch", "nl,dut,nld"), ("Japanese", "ja,jpn"), ("Korean", "ko,kor"), ("Chinese", "zh,chi,zho"),
+    (tr("Arabic"), "ar,ara"), (tr("English"), "en,eng"), (tr("French"), "fr,fre,fra"), (tr("Spanish"), "es,spa"),
+    (tr("German"), "de,ger,deu"), (tr("Italian"), "it,ita"), (tr("Portuguese"), "pt,por"), (tr("Turkish"), "tr,tur"),
+    (tr("Persian"), "fa,per,fas"), (tr("Urdu"), "ur,urd"), (tr("Hindi"), "hi,hin"), (tr("Russian"), "ru,rus"),
+    (tr("Dutch"), "nl,dut,nld"), (tr("Japanese"), "ja,jpn"), (tr("Korean"), "ko,kor"), (tr("Chinese"), "zh,chi,zho"),
 ]
 SUBS_OFF = "off"
 
@@ -68,8 +73,8 @@ def record_folder(prefs):
 
 def offset_label(n):
     if n == 0:
-        return "Standard  (default)"
-    return f"{abs(n)}% {'higher' if n > 0 else 'lower'}"
+        return tr("Standard  (default)")
+    return tr("{n}% higher", n=n) if n > 0 else tr("{n}% lower", n=-n)
 
 
 def save_prefs(settings, prefs):
@@ -83,8 +88,10 @@ def _swatch(color):
     return QIcon(pixmap)
 
 
-PAGE_ICONS = {"Video": "fullscreen", "Appearance": "all", "Layout": "guide", "Player": "play", "Updates": "refresh", "TV guide": "recent",
-              "Ratings": "star", "Parental control": "lock", "Recording": "record", "Backup": "folder"}
+PAGE_ICONS = {tr("Video"): "fullscreen", tr("Appearance"): "all", tr("Layout"): "guide", tr("Player"): "play",
+              tr("Updates"): "refresh", tr("TV guide"): "recent", tr("Ratings"): "star",
+              tr("Parental control"): "lock", tr("Recording"): "record", tr("Backup"): "folder"}
+DEFAULT_MARK = "  " + tr("(default)")
 PART_ICONS = {"live": "live", "guide": "guide", "movie": "movie", "series": "series"}
 
 
@@ -172,9 +179,10 @@ class WrapCheckBox(QCheckBox):
         iw, ih, spacing = self._metrics()
         line = self.fontMetrics().height()
         box = QStyleOptionButton(opt)
-        box.rect = QRect(0, max(0, (line - ih) // 2) + 1, iw, ih)
+        side = lambda r: QRect(self.width() - r.x() - r.width(), r.y(), r.width(), r.height()) if rtl.mirrored() else r
+        box.rect = side(QRect(0, max(0, (line - ih) // 2) + 1, iw, ih))
         p.drawPrimitive(QStyle.PE_IndicatorCheckBox, box)
-        text = QRect(iw + spacing, max(0, (ih - line) // 2) + 1, self.width() - iw - spacing, self.height())
+        text = side(QRect(iw + spacing, max(0, (ih - line) // 2) + 1, self.width() - iw - spacing, self.height()))
         p.drawItemText(text, Qt.AlignLeft | Qt.AlignTop | Qt.TextWordWrap, opt.palette, self.isEnabled(), self.text(),
                        QPalette.WindowText)
         if opt.state & QStyle.State_HasFocus:
@@ -231,7 +239,7 @@ class PrefsDialog(QDialog):
         box.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         box.setMinimumContentsLength(14)
         for item in items:
-            text, value = item[0], item[1]
+            text, value = i18n.shown(item[0]), item[1]
             if len(item) > 2:
                 box.addItem(item[2], text, value)
             else:
@@ -241,12 +249,12 @@ class PrefsDialog(QDialog):
         self.combos[key] = box
 
     def subtitle_rows(self, form):
-        self.combo(form, "Subtitle size", "sub_scale",
-                   [(f"{n}%" + ("  (default)" if n == 100 else ""), n) for n in SUB_SCALES])
-        self.combo(form, "Subtitle position", "sub_offset", [(offset_label(n), n) for n in SUB_OFFSETS])
-        self.combo(form, "Subtitle background", "sub_bg", SUB_BACKGROUNDS)
-        self.combo(form, "Background opacity", "sub_bg_opacity",
-                   [(f"{n}%" + ("  (default)" if n == 75 else ""), n) for n in SUB_BG_OPACITIES])
+        self.combo(form, tr("Subtitle size"), "sub_scale",
+                   [(f"{n}%" + (DEFAULT_MARK if n == 100 else ""), n) for n in SUB_SCALES])
+        self.combo(form, tr("Subtitle position"), "sub_offset", [(offset_label(n), n) for n in SUB_OFFSETS])
+        self.combo(form, tr("Subtitle background"), "sub_bg", SUB_BACKGROUNDS)
+        self.combo(form, tr("Background opacity"), "sub_bg_opacity",
+                   [(f"{n}%" + (DEFAULT_MARK if n == 75 else ""), n) for n in SUB_BG_OPACITIES])
 
     def _load_combos(self, prefs):
         for key, box in self.combos.items():
@@ -269,18 +277,18 @@ class PrefsDialog(QDialog):
 class SubtitleDialog(PrefsDialog):
     def __init__(self, prefs, parent=None):
         super().__init__(prefs, parent)
-        self.setWindowTitle("Subtitle settings")
+        self.setWindowTitle(tr("Subtitle settings"))
         self.setMinimumWidth(460)
         layout = QVBoxLayout(self)
         body, form = page()
         self.subtitle_rows(form)
-        form.addRow(QLabel("Changes show on the video right away. Subtitles that come with their own styling keep "
-                           "their look.", objectName="Dim", wordWrap=True))
+        form.addRow(QLabel(tr("Changes show on the video right away. Subtitles that come with their own styling keep "
+                              "their look."), objectName="Dim", wordWrap=True))
         layout.addWidget(body)
         buttons = QHBoxLayout()
-        buttons.addWidget(QPushButton("Restore defaults", clicked=self._restore))
+        buttons.addWidget(QPushButton(tr("Restore defaults"), clicked=self._restore))
         buttons.addStretch()
-        close = QPushButton("Close", clicked=self.accept)
+        close = QPushButton(tr("Close"), clicked=self.accept)
         close.setDefault(True)
         buttons.addWidget(close)
         layout.addLayout(buttons)
@@ -307,7 +315,7 @@ class SettingsDialog(PrefsDialog):
 
     def __init__(self, prefs, parent=None):
         super().__init__(prefs, parent)
-        self.setWindowTitle("Settings")
+        self.setWindowTitle(tr("Settings"))
         self.setMinimumSize(THEME.px(820), THEME.px(560))
         layout = QVBoxLayout(self)
         layout.setContentsMargins(14, 14, 14, 14)
@@ -316,97 +324,113 @@ class SettingsDialog(PrefsDialog):
         combo = self.combo
 
         appearance, form = page()
-        combo(form, "Theme", "theme", [(t["label"], k) for k, t in THEMES.items()])
-        combo(form, "Accent color", "accent", [(label, k, _swatch(color)) for k, (label, color) in ACCENTS.items()])
-        combo(form, "Text size", "text_size", [(f"{n}%" + ("  (default)" if n == 100 else ""), n) for n in TEXT_SIZES])
-        tabs.addTab(appearance, "Appearance")
+        combo(form, tr("Language"), "language", [(tr("Same as the computer"), "")] + [
+            (name, code) for code, name in i18n.LANGUAGES.items()])
+        combo(form, tr("Layout direction"), "layout_direction", [
+            (tr("Follow the language"), ""), (tr("Always left to right"), "ltr")])
+        hint(form, tr("Arabic runs the screens from right to left. Always left to right keeps them as they are in "
+                      "English, with "
+                      "Arabic text. A change shows once StreamPilot restarts."))
+        combo(form, tr("Theme"), "theme", [(t["label"], k) for k, t in THEMES.items()])
+        combo(form, tr("Accent color"), "accent", [(label, k, _swatch(color)) for k, (label, color) in ACCENTS.items()])
+        combo(form, tr("Text size"), "text_size", [(f"{n}%" + (DEFAULT_MARK if n == 100 else ""), n)
+                                                   for n in TEXT_SIZES])
+        tabs.addTab(appearance, tr("Appearance"))
 
         layout_page, form = page()
-        combo(form, "Player position", "player_side", [("Right of the lists", "right"), ("Left of the lists", "left")])
-        combo(form, "Poster size", "poster", [(label, k) for k, (label, _size) in POSTER_SIZES.items()])
-        combo(form, "Channel list", "density", [(label, k) for k, label in DENSITIES.items()])
-        tabs.addTab(layout_page, "Layout")
+        combo(form, tr("Player position"), "player_side", [
+            (tr("Left of the lists"), "right"), (tr("Right of the lists"), "left")] if rtl.mirrored() else [
+            (tr("Right of the lists"), "right"), (tr("Left of the lists"), "left")])
+        combo(form, tr("Poster size"), "poster", [(label, k) for k, (label, _size) in POSTER_SIZES.items()])
+        combo(form, tr("Channel list"), "density", [(label, k) for k, label in DENSITIES.items()])
+        tabs.addTab(layout_page, tr("Layout"))
 
         player, form = page()
-        combo(form, "Hide fullscreen info", "banner_secs",
-              [("Instantly when the mouse stops" if n == 0 else f"After {n} second{'s' * (n != 1)}"
-                + ("  (default)" if n == DEFAULTS["banner_secs"] else ""), n) for n in BANNER_SECS])
-        combo(form, "← → skip by", "seek_step",
-              [(f"{n} seconds" + ("  (default)" if n == DEFAULTS["seek_step"] else ""), n) for n in SEEK_STEPS])
-        self.combos["seek_step"].setToolTip("How far one press of the left or right arrow jumps in a movie, episode "
-                                            "or catch-up program. Shift + arrow jumps a minute.")
-        combo(form, "Live TV buffer", "live_buffer",
-              [("Off: as close to live as the stream allows  (default)" if n == 0 else f"{n} seconds behind live", n)
+        combo(form, tr("Hide fullscreen info"), "banner_secs",
+              [(tr("Instantly when the mouse stops") if n == 0 else trn("After {n} second", "After {n} seconds", n)
+                + (DEFAULT_MARK if n == DEFAULTS["banner_secs"] else ""), n) for n in BANNER_SECS])
+        combo(form, tr("← → skip by"), "seek_step",
+              [(trn("{n} second", "{n} seconds", n) + (DEFAULT_MARK if n == DEFAULTS["seek_step"] else ""), n)
+               for n in SEEK_STEPS])
+        self.combos["seek_step"].setToolTip(tr("How far one press of the left or right arrow jumps in a movie, episode "
+                                               "or catch-up program. Shift + arrow jumps a minute."))
+        combo(form, tr("Live TV buffer"), "live_buffer",
+              [(tr("Off: as close to live as the stream allows  (default)") if n == 0 else
+                trn("{n} second behind live", "{n} seconds behind live", n), n)
                for n in LIVE_BUFFERS])
-        self.combos["live_buffer"].setToolTip("Plays live channels this far behind, so a slow or uneven connection "
-                                              "has time to catch up before the picture stops.")
-        self.clock = WrapCheckBox("Show date and time in fullscreen")
+        self.combos["live_buffer"].setToolTip(tr("Plays live channels this far behind, so a slow or uneven connection "
+                                                 "has time to catch up before the picture stops."))
+        self.clock = WrapCheckBox(tr("Show date and time in fullscreen"))
         self.clock.toggled.connect(lambda on: self._set("show_clock", on))
         form.addRow("", self.clock)
-        self.autoplay = WrapCheckBox("Play the next episode automatically")
+        self.autoplay = WrapCheckBox(tr("Play the next episode automatically"))
         self.autoplay.toggled.connect(lambda on: self._set("autoplay_next", on))
         form.addRow("", self.autoplay)
-        combo(form, "Marking an episode watched", "mark_earlier", MARK_EARLIER)
-        self.autoplay_catchup = WrapCheckBox("Play the next catch-up program automatically")
+        combo(form, tr("Marking an episode watched"), "mark_earlier", MARK_EARLIER)
+        self.autoplay_catchup = WrapCheckBox(tr("Play the next catch-up program automatically"))
         self.autoplay_catchup.toggled.connect(lambda on: self._set("autoplay_catchup", on))
         form.addRow("", self.autoplay_catchup)
-        self.play_last = WrapCheckBox("Play the last channel when StreamPilot starts")
+        self.play_last = WrapCheckBox(tr("Play the last channel when StreamPilot starts"))
         self.play_last.toggled.connect(lambda on: self._set("play_last_channel", on))
         form.addRow("", self.play_last)
-        combo(form, "Preferred audio", "audio_lang", [("Stream default", "")] + LANGUAGES)
-        combo(form, "Preferred subtitles", "subs_lang",
-              [("Stream default", ""), ("Off", SUBS_OFF)] + LANGUAGES)
+        combo(form, tr("Preferred audio"), "audio_lang", [(tr("Stream default"), "")] + LANGUAGES)
+        combo(form, tr("Preferred subtitles"), "subs_lang",
+              [(tr("Stream default"), ""), (tr("Off"), SUBS_OFF)] + LANGUAGES)
         self.subtitle_rows(form)
-        combo(form, "Video decoding", "decoder",
-              [("Hardware (graphics card)  (recommended)", "hardware"), ("Software (processor)", "software")])
-        note = QLabel("Live TV buffer plays live channels a few seconds behind, so a slow or uneven connection has "
-                      "time to catch up before the picture stops, at a goal as much as anywhere. A channel takes "
-                      "that much longer to start, and plays that far behind the live broadcast. A new buffer applies "
-                      "to the channel playing straight away. Movies, episodes and catch-up aren't affected.\n\n"
-                      "Marking an episode watched (right-click it, or click its circle) can mark the episodes before "
-                      "it too, when you watched those somewhere else.\n\n"
-                      "Subtitle position moves the subtitles up or down from their usual place. A background puts "
-                      "a box behind the text (white text on black, or black text on white). Changes show on the "
-                      "playing video right away; the Subtitles menu while watching has these too.\n\n"
-                      "A track picked from the Audio or Subtitles menu while watching is kept "
-                      "for the next episode or channel until the app is closed.\n\n"
-                      "Hardware decoding uses the video decoder built into the graphics card: smooth 4K with "
-                      "little CPU use. If a codec isn't supported it switches to software by itself. Choose "
-                      "Software only if a stream shows green or broken frames. Right-click the video › "
-                      "Playback info shows which one is in use.", objectName="Dim", wordWrap=True)
+        combo(form, tr("Video decoding"), "decoder",
+              [(tr("Hardware (graphics card)  (recommended)"), "hardware"), (tr("Software (processor)"), "software")])
+        note = QLabel(tr("Live TV buffer plays live channels a few seconds behind, so a slow or uneven connection has "
+                         "time to catch up before the picture stops, at a goal as much as anywhere. A channel takes "
+                         "that much longer to start, and plays that far behind the live broadcast. A new buffer "
+                         "applies "
+                         "to the channel playing straight away. Movies, episodes and catch-up aren't affected.\n\n"
+                         "Marking an episode watched (right-click it, or click its circle) can mark the episodes "
+                         "before "
+                         "it too, when you watched those somewhere else.\n\n"
+                         "Subtitle position moves the subtitles up or down from their usual place. A background puts "
+                         "a box behind the text (white text on black, or black text on white). Changes show on the "
+                         "playing video right away; the Subtitles menu while watching has these too.\n\n"
+                         "A track picked from the Audio or Subtitles menu while watching is kept "
+                         "for the next episode or channel until the app is closed.\n\n"
+                         "Hardware decoding uses the video decoder built into the graphics card: smooth 4K with "
+                         "little CPU use. If a codec isn't supported it switches to software by itself. Choose "
+                         "Software only if a stream shows green or broken frames. Right-click the video › "
+                         "Playback info shows which one is in use."), objectName="Dim", wordWrap=True)
         form.addRow(note)
-        tabs.addTab(player, "Player")
+        tabs.addTab(player, tr("Player"))
 
         video, form = page()
-        combo(form, "HDR on HDR screens", "hdr_output",
-              [("Automatic  (default)", "auto"), ("Always send HDR", "on"), ("Off: convert to normal", "off")])
-        hint(form, "With Windows\u2019 \u201cUse HDR\u201d on, HDR films play as HDR. Off shows them at normal "
-                   "brightness.")
-        self.smooth = WrapCheckBox("Smooth motion")
+        combo(form, tr("HDR on HDR screens"), "hdr_output",
+              [(tr("Automatic  (default)"), "auto"), (tr("Always send HDR"), "on"), (tr("Off: convert to normal"),
+                                                                                     "off")])
+        hint(form, tr("With Windows\u2019 \u201cUse HDR\u201d on, HDR films play as HDR. Off shows them at normal "
+                      "brightness."))
+        self.smooth = WrapCheckBox(tr("Smooth motion"))
         self.smooth.toggled.connect(lambda on: self._set("smooth_motion", on))
         form.addRow("", self.smooth)
-        hint(form, "Blends frames to fit your screen\u2019s refresh rate, so 24 fps films and slow pans don\u2019t "
-                   "judder. A little more work for the graphics card.")
-        combo(form, "Picture quality", "picture_quality",
-              [("Standard  (default)", "standard"), ("High: crisper scaling, less banding", "high")])
-        hint(form, "How the picture is resized to the window. High keeps detail crisper when a video is enlarged or "
-                   "shrunk, and smooths the steps in skies and shadows. More work for the graphics card.")
-        self.vsr = WrapCheckBox("NVIDIA RTX Video Super Resolution")
+        hint(form, tr("Blends frames to fit your screen\u2019s refresh rate, so 24 fps films and slow pans don\u2019t "
+                      "judder. A little more work for the graphics card."))
+        combo(form, tr("Picture quality"), "picture_quality",
+              [(tr("Standard  (default)"), "standard"), (tr("High: crisper scaling, less banding"), "high")])
+        hint(form, tr("How the picture is resized to the window. High keeps detail crisper when a video is enlarged or "
+                      "shrunk, and smooths the steps in skies and shadows. More work for the graphics card."))
+        self.vsr = WrapCheckBox(tr("NVIDIA RTX Video Super Resolution"))
         self.vsr.toggled.connect(lambda on: self._set("super_resolution", on))
         form.addRow("", self.vsr)
-        hint(form, "Sharpens video smaller than your screen (1080p on a 4K screen). Needs an RTX card with RTX Video "
-                   "Enhancement on in the NVIDIA app, and hardware decoding.")
+        hint(form, tr("Sharpens video smaller than your screen (1080p on a 4K screen). Needs an RTX card with RTX "
+                      "Video "
+                      "Enhancement on in the NVIDIA app, and hardware decoding."))
         self.external = QComboBox()
         self.external.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.external.setMinimumContentsLength(14)
-        self.external.addItem("StreamPilot  (built in, default)", "")
+        self.external.addItem(tr("StreamPilot  (built in, default)"), "")
         for key, path in externals.installed().items():
             self.external.addItem(externals.PLAYERS[key][0], key)
-        self.external.addItem("Another program…", externals.CUSTOM)
+        self.external.addItem(tr("Another program…"), externals.CUSTOM)
         self.external.currentIndexChanged.connect(self._external_changed)
-        form.addRow("Play movies and episodes in", self.external)
+        form.addRow(tr("Play movies and episodes in"), self.external)
         self.external_path = QLabel(objectName="Dim", wordWrap=True)
-        choose = QPushButton("Choose the program…", clicked=self._choose_player)
+        choose = QPushButton(tr("Choose the program…"), clicked=self._choose_player)
         choose.setMinimumHeight(THEME.px(34))
         self.external_row = QWidget()
         row = QHBoxLayout(self.external_row)
@@ -414,127 +438,130 @@ class SettingsDialog(PrefsDialog):
         row.addWidget(self.external_path, 1)
         row.addWidget(choose)
         form.addRow("", self.external_row)
-        self.external_live = WrapCheckBox("Live TV and catch-up too")
+        self.external_live = WrapCheckBox(tr("Live TV and catch-up too"))
         self.external_live.toggled.connect(lambda on: self._set("external_live", on))
         form.addRow("", self.external_live)
-        hint(form, "Another player starts where you stopped, but doesn\u2019t report back: Continue watching won\u2019t "
-                   "follow what you watch there.")
-        form.addRow(QLabel("\u26a0  Windows only for now: HDR output, Super Resolution, MPC-HC and MPC-BE.",
+        hint(form, tr("Another player starts where you stopped, but doesn\u2019t report back: Continue watching "
+                      "won\u2019t "
+                      "follow what you watch there."))
+        form.addRow(QLabel(tr("\u26a0  Windows only for now: HDR output, Super Resolution, MPC-HC and MPC-BE."),
                            objectName="Dim", wordWrap=True))
-        tabs.addTab(video, "Video")
+        tabs.addTab(video, tr("Video"))
 
         updates, form = page()
         self.update_times = {}
-        intro = QLabel("Each part of your playlists updates on its own, so a slow connection never has to download "
-                       "everything at once. Choose how often each one updates by itself, or update it now.",
+        intro = QLabel(tr("Each part of your playlists updates on its own, so a slow connection never has to download "
+                          "everything at once. Choose how often each one updates by itself, or update it now."),
                        objectName="Dim", wordWrap=True)
         form.addRow(intro)
         for part in PARTS:
             combo(form, PART_NAMES[part], f"update_{part}", UPDATE_CHOICES)
             row = QHBoxLayout()
             when = self.update_times[part] = QLabel(objectName="Dim")
-            now = QPushButton("  Update now", clicked=lambda _=False, p=part: self.updateNow.emit(p))
+            now = QPushButton("  " + tr("Update now"), clicked=lambda _=False, p=part: self.updateNow.emit(p))
             now.setIcon(icons.icon(PART_ICONS[part], selected_color=None))
             row.addWidget(when, 1)
             row.addWidget(now)
             form.addRow("", row)
-        everything = QPushButton("  Update everything now", clicked=lambda: self.updateNow.emit("all"))
+        everything = QPushButton("  " + tr("Update everything now"), clicked=lambda: self.updateNow.emit("all"))
         everything.setIcon(icons.icon("refresh", selected_color=None))
         form.addRow(everything)
-        note = QLabel("\"Every time the app opens\" updates that part at each start. \"Never\" leaves it to you: "
-                      "the update button in the top bar (F5) updates what's on show, and its arrow has the other "
-                      "parts and Update everything (Shift+F5). A new playlist always loads in full once.\n\n"
-                      "For M3U playlists, channels, movies and series come in one file, so updating any of them "
-                      "updates all three.", objectName="Dim", wordWrap=True)
+        note = QLabel(tr("\"Every time the app opens\" updates that part at each start. \"Never\" leaves it to you: "
+                         "the update button in the top bar (F5) updates what's on show, and its arrow has the other "
+                         "parts and Update everything (Shift+F5). A new playlist always loads in full once.\n\n"
+                         "For M3U playlists, channels, movies and series come in one file, so updating any of them "
+                         "updates all three."), objectName="Dim", wordWrap=True)
         form.addRow(note)
-        tabs.addTab(updates, "Updates")
+        tabs.addTab(updates, tr("Updates"))
 
         guide, form = page()
-        combo(form, "Keep past programs", "guide_past_days",
-              [(f"{n} day{'s' * (n != 1)}" + ("  (default)" if n == DEFAULT_PAST_DAYS else ""), n)
+        combo(form, tr("Keep past programs"), "guide_past_days",
+              [(trn("{n} day", "{n} days", n) + (DEFAULT_MARK if n == DEFAULT_PAST_DAYS else ""), n)
                for n in GUIDE_PAST_DAYS])
         self.guide_info = QLabel(objectName="Dim", wordWrap=True)
         form.addRow(self.guide_info)
-        form.addRow(QPushButton("Clear TV guide…", clicked=lambda: self.clearGuide.emit()))
-        note = QLabel("Providers' guides usually reach only about a day back, so past programs build up here day "
-                      "by day. After a longer break, catch-up channels on Xtream accounts are filled in from the "
-                      "provider as far as it can; other channels keep a gap, and choosing more days keeps more from "
-                      "now on rather than filling in the past.\n\n"
-                      "With fewer days, older programs go at the next guide update. Clearing deletes everything "
-                      "kept so far and reloads the current guide.", objectName="Dim", wordWrap=True)
+        form.addRow(QPushButton(tr("Clear TV guide…"), clicked=lambda: self.clearGuide.emit()))
+        note = QLabel(tr("Providers' guides usually reach only about a day back, so past programs build up here day "
+                         "by day. After a longer break, catch-up channels on Xtream accounts are filled in from the "
+                         "provider as far as it can; other channels keep a gap, and choosing more days keeps more from "
+                         "now on rather than filling in the past.\n\n"
+                         "With fewer days, older programs go at the next guide update. Clearing deletes everything "
+                         "kept so far and reloads the current guide."), objectName="Dim", wordWrap=True)
         form.addRow(note)
-        tabs.addTab(guide, "TV guide")
+        tabs.addTab(guide, tr("TV guide"))
 
         ratings, form = page()
-        self.imdb = WrapCheckBox("Show IMDb ratings on movies and series")
+        self.imdb = WrapCheckBox(tr("Show IMDb ratings on movies and series"))
         self.imdb.toggled.connect(lambda on: self._set("imdb", on))
         form.addRow(self.imdb)
-        note = QLabel("Ratings come from IMDb's free datasets (information courtesy of IMDb, www.imdb.com, "
-                      "for personal and non-commercial use). It downloads about 240 MB once, in the "
-                      "background, then about 9 MB a week for new scores and the title list once a month. "
-                      "Titles are matched by name and year, so some can't be found.\n\n"
-                      "Movies and series get a yellow IMDb badge next to the provider's ★ rating, and the Movies and "
-                      "Series sort buttons get \"Highest rated (IMDb)\".", objectName="Dim", wordWrap=True)
+        note = QLabel(tr("Ratings come from IMDb's free datasets (information courtesy of IMDb, www.imdb.com, "
+                         "for personal and non-commercial use). It downloads about 240 MB once, in the "
+                         "background, then about 9 MB a week for new scores and the title list once a month. "
+                         "Titles are matched by name and year, so some can't be found.\n\n"
+                         "Movies and series get a yellow IMDb badge next to the provider's ★ rating, and the Movies "
+                         "and "
+                         "Series sort buttons get \"Highest rated (IMDb)\"."), objectName="Dim", wordWrap=True)
         form.addRow(note)
-        tabs.addTab(ratings, "Ratings")
+        tabs.addTab(ratings, tr("Ratings"))
 
         parental, form = page()
         self.pin_state = QLabel(wordWrap=True)
         form.addRow(self.pin_state)
         pin_buttons = QHBoxLayout()
-        self.pin_button = QPushButton("Set PIN…", clicked=lambda: self.setPin.emit())
+        self.pin_button = QPushButton(tr("Set PIN…"), clicked=lambda: self.setPin.emit())
         self.pin_button.setIcon(icons.icon("lock", selected_color=None))
-        self.remove_pin_button = QPushButton("Remove PIN…", clicked=lambda: self.removePin.emit())
+        self.remove_pin_button = QPushButton(tr("Remove PIN…"), clicked=lambda: self.removePin.emit())
         pin_buttons.addWidget(self.pin_button)
         pin_buttons.addWidget(self.remove_pin_button)
         pin_buttons.addStretch()
         form.addRow(pin_buttons)
-        note = QLabel("With a PIN set, right-click a category › Lock category. Locked categories show a lock and need "
-                      "the PIN to open; until it's entered, their channels, movies and series are left out of All, "
-                      "Favorites, Recently watched, Continue watching, search and channel numbers. Once entered, "
-                      "they stay open until StreamPilot closes (right-click a category › Lock again now).\n\n"
-                      "Only a salted hash of the PIN is stored. Removing the PIN unlocks every category.",
+        note = QLabel(tr("With a PIN set, right-click a category › Lock category. Locked categories show a lock and "
+                         "need "
+                         "the PIN to open; until it's entered, their channels, movies and series are left out of All, "
+                         "Favorites, Recently watched, Continue watching, search and channel numbers. Once entered, "
+                         "they stay open until StreamPilot closes (right-click a category › Lock again now).\n\n"
+                         "Only a salted hash of the PIN is stored. Removing the PIN unlocks every category."),
                       objectName="Dim", wordWrap=True)
         form.addRow(note)
-        tabs.addTab(parental, "Parental control")
+        tabs.addTab(parental, tr("Parental control"))
 
         recording, form = page()
         self.folder_label = QLabel(wordWrap=True, objectName="NowTitle")
         folder_row = QHBoxLayout()
-        change = QPushButton("  Change folder…", clicked=self._choose_folder)
+        change = QPushButton("  " + tr("Change folder…"), clicked=self._choose_folder)
         change.setIcon(icons.icon("folder", selected_color=None))
-        reset = QPushButton("Use the standard folder", clicked=lambda: self._set_folder(""))
+        reset = QPushButton(tr("Use the standard folder"), clicked=lambda: self._set_folder(""))
         for b in (change, reset):
             b.setMinimumHeight(THEME.px(36))
             folder_row.addWidget(b)
         folder_row.addStretch()
-        form.addRow("Save recordings in", self.folder_label)
+        form.addRow(tr("Save recordings in"), self.folder_label)
         form.addRow("", folder_row)
-        self.keep_awake = WrapCheckBox("Keep the computer awake while recordings are waiting or recording")
+        self.keep_awake = WrapCheckBox(tr("Keep the computer awake while recordings are waiting or recording"))
         self.keep_awake.toggled.connect(lambda on: self._set("record_keep_awake", on))
         form.addRow("", self.keep_awake)
-        self.to_tray = WrapCheckBox("Closing the window keeps StreamPilot running in the system tray")
+        self.to_tray = WrapCheckBox(tr("Closing the window keeps StreamPilot running in the system tray"))
         self.to_tray.toggled.connect(lambda on: self._set("close_to_tray", on))
         form.addRow("", self.to_tray)
         form.addRow(QLabel(
-            "Record a program from the TV guide, a channel's schedule or search (right-click › Record), or what "
-            "you're watching (right-click the video). A program from the archive can be downloaded the same way. "
-            "The Recordings button at the top lists them, to play, stop or delete.\n\n"
-            "StreamPilot has to be running for a recording to happen; minimized or in the tray is fine, and the "
-            "screen may be off. With the first box ticked, the computer doesn't go to sleep by itself while "
-            "something is waiting to record. Recordings start a minute early and run three minutes past the "
-            "guide's end.\n\n"
-            "A recording uses one of your provider's connections: with a one-connection account, watching another "
-            "channel at the same time may not work.", objectName="Dim", wordWrap=True))
-        tabs.addTab(recording, "Recording")
+            tr("Record a program from the TV guide, a channel's schedule or search (right-click › Record), or what "
+               "you're watching (right-click the video). A program from the archive can be downloaded the same way. "
+               "The Recordings button at the top lists them, to play, stop or delete.\n\n"
+               "StreamPilot has to be running for a recording to happen; minimized or in the tray is fine, and the "
+               "screen may be off. With the first box ticked, the computer doesn't go to sleep by itself while "
+               "something is waiting to record. Recordings start a minute early and run three minutes past the "
+               "guide's end.\n\n"
+               "A recording uses one of your provider's connections: with a one-connection account, watching another "
+               "channel at the same time may not work."), objectName="Dim", wordWrap=True))
+        tabs.addTab(recording, tr("Recording"))
 
         backup_page, form = page()
-        form.addRow(QLabel("Save your playlists, their logins and your own things to one file, to keep it safe or "
-                           "to move StreamPilot to another computer.", wordWrap=True))
+        form.addRow(QLabel(tr("Save your playlists, their logins and your own things to one file, to keep it safe or "
+                              "to move StreamPilot to another computer."), wordWrap=True))
         backup_buttons = QHBoxLayout()
-        save = QPushButton("  Back up to a file…", clicked=lambda: self.backupRequested.emit())
+        save = QPushButton("  " + tr("Back up to a file…"), clicked=lambda: self.backupRequested.emit())
         save.setIcon(icons.icon("folder", selected_color=None))
-        load = QPushButton("  Restore from a file…", clicked=lambda: self.restoreRequested.emit())
+        load = QPushButton("  " + tr("Restore from a file…"), clicked=lambda: self.restoreRequested.emit())
         load.setIcon(icons.icon("refresh", selected_color=None))
         for b in (save, load):
             b.setMinimumHeight(THEME.px(38))
@@ -542,34 +569,34 @@ class SettingsDialog(PrefsDialog):
         backup_buttons.addStretch()
         form.addRow(backup_buttons)
         form.addRow(QLabel(
-            "In the backup: your playlists with their addresses and logins, favorites, folders, hidden and locked "
-            "categories and their order, resume points and Continue watching, recently watched channels, reminders, "
-            "recent searches, and these settings (the parental PIN too).\n\n"
-            "Not in it: channels, movies, series and the TV guide. They load again from your provider after a "
-            "restore.\n\n"
-            "Logins and addresses are encrypted with a password you choose; you need it to restore. Restoring adds "
-            "the backup's playlists to the ones here (a playlist that's already here gets the backup's favorites "
-            "and the like added to it), replaces these settings, and restarts StreamPilot.",
+            tr("In the backup: your playlists with their addresses and logins, favorites, folders, hidden and locked "
+               "categories and their order, resume points and Continue watching, recently watched channels, reminders, "
+               "recent searches, and these settings (the parental PIN too).\n\n"
+               "Not in it: channels, movies, series and the TV guide. They load again from your provider after a "
+               "restore.\n\n"
+               "Logins and addresses are encrypted with a password you choose; you need it to restore. Restoring adds "
+               "the backup's playlists to the ones here (a playlist that's already here gets the backup's favorites "
+               "and the like added to it), replaces these settings, and restarts StreamPilot."),
             objectName="Dim", wordWrap=True))
-        tabs.addTab(backup_page, "Backup")
+        tabs.addTab(backup_page, tr("Backup"))
 
         buttons = QHBoxLayout()
-        buttons.addWidget(QPushButton("Restore defaults", clicked=self._restore))
+        buttons.addWidget(QPushButton(tr("Restore defaults"), clicked=self._restore))
         buttons.addStretch()
-        close = QPushButton("Close", clicked=self.accept)
+        close = QPushButton(tr("Close"), clicked=self.accept)
         close.setDefault(True)
         buttons.addWidget(close)
         layout.addLayout(buttons)
         self._load(self.prefs)
 
     def set_pin_state(self, has_pin):
-        self.pin_state.setText("A PIN is set." if has_pin else "No PIN is set: nothing is locked.")
-        self.pin_button.setText("Change PIN…" if has_pin else "Set PIN…")
+        self.pin_state.setText(tr("A PIN is set.") if has_pin else tr("No PIN is set: nothing is locked."))
+        self.pin_button.setText(tr("Change PIN…") if has_pin else tr("Set PIN…"))
         self.remove_pin_button.setEnabled(has_pin)
 
     def set_update_times(self, times):
         for part, label in self.update_times.items():
-            label.setText(f"Last updated: {times.get(part, '–')}")
+            label.setText(tr("Last updated: {time}", time=times.get(part, "–")))
 
     def set_guide_info(self, text):
         self.guide_info.setText(text)
@@ -590,7 +617,7 @@ class SettingsDialog(PrefsDialog):
         self.external.setCurrentIndex(max(0, i))
         self._show_external()
         self.to_tray.setChecked(prefs["close_to_tray"])
-        self.folder_label.setText(record_folder(prefs))
+        self.folder_label.setText(i18n.shown(record_folder(prefs)))
         self._loading = False
 
     def _external_changed(self):
@@ -606,7 +633,8 @@ class SettingsDialog(PrefsDialog):
 
     def _choose_player(self):
         path, _ = QFileDialog.getOpenFileName(self, "Choose the player program", os.environ.get("ProgramFiles", ""),
-                                              "Programs (*.exe);;All files (*)" if os.name == "nt" else "All files (*)")
+                                              tr("Programs (*.exe);;All files (*)") if os.name == "nt"
+                                              else tr("All files (*)"))
         if path:
             self._set("external_player", externals.CUSTOM)
             self._set("external_player_path", os.path.normpath(path))
@@ -619,16 +647,16 @@ class SettingsDialog(PrefsDialog):
         key = self.prefs.get("external_player") or ""
         self.external_row.setVisible(bool(key))
         self.external_live.setVisible(bool(key))
-        self.external_path.setText(self.prefs.get("external_player_path") or "No program chosen yet")
+        self.external_path.setText(i18n.shown(self.prefs.get("external_player_path")) or tr("No program chosen yet"))
 
     def _choose_folder(self):
-        folder = QFileDialog.getExistingDirectory(self, "Save recordings in", record_folder(self.prefs))
+        folder = QFileDialog.getExistingDirectory(self, tr("Save recordings in"), record_folder(self.prefs))
         if folder:
             self._set_folder(os.path.normpath(folder))
 
     def _set_folder(self, folder):
         self._set("record_folder", folder)
-        self.folder_label.setText(record_folder(self.prefs))
+        self.folder_label.setText(i18n.shown(record_folder(self.prefs)))
 
     def _restore(self):
         self.prefs = dict(DEFAULTS)

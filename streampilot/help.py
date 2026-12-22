@@ -3,64 +3,65 @@ from PySide6.QtWidgets import (
     QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QScrollArea, QVBoxLayout, QWidget,
 )
 
-from . import APP_NAME, APP_VERSION, icons
+from . import APP_NAME, APP_VERSION, i18n, icons, rtl
+from .i18n import tr
 from .common import THEME
 
 SECTIONS = [
-    ("Getting around", "all", [
-        ("Ctrl+1 / Ctrl+2 / Ctrl+3", "Live TV, Movies, Series"),
-        ("Ctrl+G", "TV Guide"),
-        ("Ctrl+F", "Search everything"),
-        ("↑ ↓ ← →", "Move around (← to categories)"),
-        ("Enter", "Play, again for fullscreen"),
-        ("Esc / Backspace", "Go back"),
-        ("Ctrl+D", "Favorite on or off"),
-        ("F5", "Update what's on show"),
-        ("Shift+F5", "Update everything"),
-        ("Ctrl+,", "Settings"),
+    (tr("Getting around"), "all", [
+        ("Ctrl+1 / Ctrl+2 / Ctrl+3", tr("Live TV, Movies, Series")),
+        ("Ctrl+G", tr("TV Guide")),
+        ("Ctrl+F", tr("Search everything")),
+        ("↑ ↓ ← →", tr("Move around (← to categories)")),
+        ("Enter", tr("Play, again for fullscreen")),
+        ("Esc / Backspace", tr("Go back")),
+        ("Ctrl+D", tr("Favorite on or off")),
+        ("F5", tr("Update what's on show")),
+        ("Shift+F5", tr("Update everything")),
+        ("Ctrl+,", tr("Settings")),
     ]),
-    ("Live TV", "live", [
-        ("0 – 9", "Jump to a channel number"),
-        ("L", "Last channel"),
-        ("PgUp / PgDn", "Previous / next channel"),
-        ("← →", "Volume (fullscreen)"),
-        ("I", "Info banner"),
-        ("G", "TV guide (from fullscreen)"),
+    (tr("Live TV"), "live", [
+        ("0 – 9", tr("Jump to a channel number")),
+        ("L", tr("Last channel")),
+        ("PgUp / PgDn", tr("Previous / next channel")),
+        ("← →", tr("Volume (fullscreen)")),
+        ("I", tr("Info banner")),
+        ("G", tr("TV guide (from fullscreen)")),
     ]),
-    ("TV Guide", "guide", [
-        ("↑ ↓", "Channels"),
-        ("← →", "Programs"),
-        ("Home", "Back to now"),
-        ("Enter", "Play now, watch past, or remind me"),
-        ("Shift+Wheel", "Scroll through time"),
-        ("W", "Watch a reminded program"),
-        ("Right-click", "Record, or download from the archive"),
+    (tr("TV Guide"), "guide", [
+        ("↑ ↓", tr("Channels")),
+        ("← →", tr("Programs")),
+        ("Home", tr("Back to now")),
+        ("Enter", tr("Play now, watch past, or remind me")),
+        (tr("Shift+Wheel"), tr("Scroll through time")),
+        ("W", tr("Watch a reminded program")),
+        (tr("Right-click"), tr("Record, or download from the archive")),
     ]),
-    ("Movies, episodes and catch-up", "movie", [
-        ("← →", "Back / forward 10 seconds (Settings › Player)"),
-        ("Shift+← / Shift+→", "Back / forward 1 minute"),
-        ("↑ ↓", "Volume (fullscreen)"),
-        ("[ / ]", "Slower / faster (0.5× – 2×)"),
-        ("Home", "Start over"),
-        ("PgUp / PgDn", "Previous / next episode"),
-        ("Enter", "Banner, again to pause"),
-        ("L", "Catch-up: back to live"),
+    (tr("Movies, episodes and catch-up"), "movie", [
+        ("← →", tr("Back / forward 10 seconds (Settings › Player)")),
+        ("Shift+← / Shift+→", tr("Back / forward 1 minute")),
+        ("↑ ↓", tr("Volume (fullscreen)")),
+        ("[ / ]", tr("Slower / faster (0.5× – 2×)")),
+        ("Home", tr("Start over")),
+        ("PgUp / PgDn", tr("Previous / next episode")),
+        ("Enter", tr("Banner, again to pause")),
+        ("L", tr("Catch-up: back to live")),
     ]),
-    ("Player", "play", [
-        ("Space", "Pause or play"),
-        ("F / F11", "Fullscreen on or off"),
-        ("+ / − / Wheel", "Volume, up to 200%"),
-        ("M", "Mute (fullscreen)"),
-        ("A / S", "Audio / subtitle track (fullscreen)"),
-        ("Right-click", "Tracks, speed, picture shape, sleep timer, info"),
-        ("Subtitles menu", "Load a subtitle file (.srt …)"),
+    (tr("Player"), "play", [
+        ("Space", tr("Pause or play")),
+        ("F / F11", tr("Fullscreen on or off")),
+        (tr("+ / − / Wheel"), tr("Volume, up to 200%")),
+        ("M", tr("Mute (fullscreen)")),
+        ("A / S", tr("Audio / subtitle track (fullscreen)")),
+        (tr("Right-click"), tr("Tracks, speed, picture shape, sleep timer, info")),
+        (tr("Subtitles menu"), tr("Load a subtitle file (.srt …)")),
     ]),
-    ("Lists and categories", "folder", [
-        ("Right-click", "Hide, lock or move a category"),
-        ("Drag", "Your own category order"),
-        ("Click search", "Recent searches"),
-        ("Edge tab", "Hide or show the categories"),
-        ("Sort buttons", "Order categories and lists"),
+    (tr("Lists and categories"), "folder", [
+        (tr("Right-click"), tr("Hide, lock or move a category")),
+        (tr("Drag"), tr("Your own category order")),
+        (tr("Click search"), tr("Recent searches")),
+        (tr("Edge tab"), tr("Hide or show the categories")),
+        (tr("Sort buttons"), tr("Order categories and lists")),
     ]),
 ]
 COLUMNS = 3
@@ -79,7 +80,7 @@ def key_chips(keys):
 class HelpDialog(QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setWindowTitle(f"{APP_NAME} — shortcuts and help")
+        self.setWindowTitle(tr("{app} — shortcuts and help", app=APP_NAME))
         screen = parent.screen().availableGeometry() if parent is not None and parent.screen() else None
         width = min(THEME.px(1320), int(screen.width() * 0.92)) if screen else THEME.px(1320)
         self.resize(width, min(THEME.px(680), int(screen.height() * 0.9)) if screen else THEME.px(680))
@@ -88,9 +89,9 @@ class HelpDialog(QDialog):
         layout.setSpacing(12)
 
         head = QHBoxLayout()
-        head.addWidget(QLabel("Shortcuts and help", objectName="Title"))
+        head.addWidget(QLabel(tr("Shortcuts and help"), objectName="Title"))
         head.addStretch()
-        self.filter = QLineEdit(placeholderText="Find a shortcut…  (for example: volume, subtitles, guide)",
+        self.filter = QLineEdit(placeholderText=tr("Find a shortcut…  (for example: volume, subtitles, guide)"),
                                 clearButtonEnabled=True)
         self.filter.addAction(icons.icon("search", THEME.dim, selected_color=None), QLineEdit.LeadingPosition)
         self.filter.setMinimumWidth(THEME.px(380))
@@ -120,7 +121,7 @@ class HelpDialog(QDialog):
             table.setVerticalSpacing(5)
             table.setColumnStretch(0, 1)
             for r, (keys, text) in enumerate(entries):
-                chips = QWidget()
+                chips = QWidget() if i18n.ARABIC_RE.search(keys) else rtl.ltr(QWidget())
                 chips.setLayout(key_chips(keys))
                 what = QLabel(text, wordWrap=True, textFormat=Qt.PlainText)
                 table.addWidget(what, r, 0, Qt.AlignVCenter)
@@ -132,7 +133,7 @@ class HelpDialog(QDialog):
             self.cards.append(card)
         for c in range(COLUMNS):
             grid.setColumnStretch(c, 1)
-        self.nothing = QLabel("No shortcut matches. Try another word.", objectName="Dim", alignment=Qt.AlignCenter)
+        self.nothing = QLabel(tr("No shortcut matches. Try another word."), objectName="Dim", alignment=Qt.AlignCenter)
         self.nothing.hide()
         grid.addWidget(self.nothing, grid.rowCount(), 0, 1, COLUMNS)
         grid.setRowStretch(grid.rowCount(), 1)
@@ -141,14 +142,15 @@ class HelpDialog(QDialog):
         layout.addWidget(scroll, 1)
 
         foot = QHBoxLayout()
-        foot.addWidget(QLabel(f"{APP_NAME} {APP_VERSION}  ·  Free software (GNU GPL v3 or later), no warranty: see "
+        foot.addWidget(QLabel(tr("{app} {version}  ·  Free software (GNU GPL v3 or later), no warranty: see "
                               "LICENSE next to the app  ·  A player only: it comes with no channels",
+                                 app=APP_NAME, version=APP_VERSION),
                               objectName="Dim", wordWrap=True), 1)
-        logs = QPushButton("Open logs folder", clicked=self._open_logs)
-        logs.setToolTip("streampilot.log, and freeze.log or crash.log if StreamPilot ever froze or crashed. "
-                        "Logins and stream addresses are left out.")
+        logs = QPushButton(tr("Open logs folder"), clicked=self._open_logs)
+        logs.setToolTip(tr("streampilot.log, and freeze.log or crash.log if StreamPilot ever froze or crashed. "
+                           "Logins and stream addresses are left out."))
         foot.addWidget(logs)
-        close = QPushButton("Close", clicked=self.accept)
+        close = QPushButton(tr("Close"), clicked=self.accept)
         close.setDefault(True)
         foot.addWidget(close)
         layout.addLayout(foot)

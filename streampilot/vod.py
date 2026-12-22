@@ -19,11 +19,12 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QWidget,
 )
 
-from . import db, icons, sources
+from . import db, i18n, icons, rtl, sources
 from .banner import (
     VOLUME_MAX, draw_fullscreen_icon, draw_next_icon, draw_play_pause, draw_speaker, draw_volume_track, duration_text,
     snap_volume, volume_color,
 )
+from .i18n import tr, trn
 from .common import (IMDB_YELLOW, THEME, field, paint_playing, paint_progress, provider_rating, row_look,
                      score_text, votes_text)
 
@@ -123,7 +124,7 @@ class PosterDelegate(QStyledItemDelegate):
 
     def _paint_play(self, p, cell, hot):
         t = THEME
-        button = self.play_rect(cell)
+        p, button = rtl.glyph(p, self.play_rect(cell))
         if hot:
             button = button.adjusted(-t.px(2), -t.px(2), t.px(2), t.px(2))
         p.save()
@@ -143,6 +144,7 @@ class PosterDelegate(QStyledItemDelegate):
         if row is None:
             return
         t = THEME
+        p = rtl.mirror(p, option.rect)
         p.save()
         p.setRenderHint(QPainter.Antialiasing)
         p.setRenderHint(QPainter.SmoothPixmapTransform)
@@ -177,12 +179,7 @@ class PosterDelegate(QStyledItemDelegate):
             shade.setColorAt(1, QColor(0, 0, 0, 200))
             p.fillRect(QRect(poster.x(), poster.bottom() - t.px(40), poster.width(), t.px(40)), shade)
             bar = QRectF(poster.x() + t.px(10), poster.bottom() - t.px(12), poster.width() - t.px(20), t.px(4))
-            p.setPen(Qt.NoPen)
-            p.setBrush(QColor(255, 255, 255, 70))
-            p.drawRoundedRect(bar, bar.height() / 2, bar.height() / 2)
-            p.setBrush(t.accent)
-            p.drawRoundedRect(QRectF(bar.x(), bar.y(), max(bar.height(), bar.width() * frac), bar.height()),
-                              bar.height() / 2, bar.height() / 2)
+            paint_progress(p, bar, frac, t.accent, QColor(255, 255, 255, 70))
         p.setClipping(False)
         if focused:
             p.setPen(QPen(t.spot, t.px(3)))
@@ -251,7 +248,7 @@ class PosterDelegate(QStyledItemDelegate):
                 facts.append(f"IMDb {score_text(imdb)}")
             p.setPen(t.dim)
             p.drawText(QRect(x, y, width, sfm.height()), Qt.AlignLeft | Qt.AlignTop,
-                       sfm.elidedText("   ·   ".join(facts), Qt.ElideRight, width))
+                       sfm.elidedText(i18n.join(facts), Qt.ElideRight, width))
         p.restore()
 
 
@@ -262,7 +259,9 @@ def episode_title(title, number):
     match, _show = sources.episode_of(title or "")
     rest = title[match.end():] if match else title
     rest = EPISODE_PREFIX_RE.sub("", rest or "")
-    return rest if rest and match else (title if not match and title else f"Episode {number}")
+    if title == f"Episode {number}":  # the library's own name for an episode without one
+        title = ""
+    return rest if rest and match else (title if not match and title else tr("Episode {n}", n=number))
 
 
 class EpisodeDelegate(QStyledItemDelegate):
@@ -309,6 +308,7 @@ class EpisodeDelegate(QStyledItemDelegate):
             return
         t = THEME
         name_font, small_font = t.font(10.5, QFont.DemiBold), t.font(9.5)
+        p = rtl.mirror(p, option.rect)
         p.save()
         p.setRenderHint(QPainter.Antialiasing)
         r = QRect(option.rect).adjusted(t.px(8), t.px(2), -t.px(8), -t.px(2))
@@ -322,11 +322,11 @@ class EpisodeDelegate(QStyledItemDelegate):
         frac = watch_fraction(row["position"], row["watched_duration"] or row["duration"])
         right_text = ""
         if frac == 1.0:
-            right_text = "Watched"
+            right_text = tr("Watched")
         elif frac is not None and row["watched_duration"]:
-            right_text = f"{max(1, round((row['watched_duration'] - row['position']) / 60))} min left"
+            right_text = tr("{n} min left", n=max(1, round((row["watched_duration"] - row["position"]) / 60)))
         elif row["duration"]:
-            right_text = f"{max(1, round(row['duration'] / 60))} min"
+            right_text = tr("{n} min", n=max(1, round(row["duration"] / 60)))
         num_font = t.font(9, QFont.Normal, "num")
         right_w = QFontMetrics(num_font).horizontalAdvance(right_text) if right_text else 0
         mark = self.mark_rect(option.rect)
@@ -415,7 +415,7 @@ class VodDetail(QWidget):
         self.meta = QLabel(objectName="NowTitle", wordWrap=True, textFormat=Qt.RichText)
         self.meta.setTextInteractionFlags(Qt.LinksAccessibleByMouse)
         self.meta.linkActivated.connect(open_imdb)
-        self.meta.linkHovered.connect(lambda url: self.meta.setToolTip("Open on IMDb" if url else ""))
+        self.meta.linkHovered.connect(lambda url: self.meta.setToolTip(tr("Open on IMDb") if url else ""))
         self.show_imdb = False
         self.plot = QLabel(objectName="Dim", wordWrap=True, alignment=Qt.AlignTop | Qt.AlignLeft,
                            textFormat=Qt.PlainText)
@@ -426,12 +426,12 @@ class VodDetail(QWidget):
         col.addSpacing(6)
         buttons = QHBoxLayout()
         buttons.setSpacing(8)
-        self.play_button = QPushButton("  Play", objectName="Primary", clicked=lambda: self._primary())
-        self.restart_button = QPushButton("  Start over", clicked=lambda: self.playRequested.emit(True))
-        self.episodes_button = QPushButton("  Episodes", clicked=lambda: self.episodesRequested.emit())
-        self.fav_button = QPushButton("  Favorite", clicked=lambda: self.favoriteRequested.emit())
-        self.download_button = QPushButton("  Download", clicked=lambda: self.downloadRequested.emit())
-        self.download_button.setToolTip("Save this movie to your recordings folder, to watch without the internet")
+        self.play_button = QPushButton(GAP + tr("Play"), objectName="Primary", clicked=lambda: self._primary())
+        self.restart_button = QPushButton(GAP + tr("Start over"), clicked=lambda: self.playRequested.emit(True))
+        self.episodes_button = QPushButton(GAP + tr("Episodes"), clicked=lambda: self.episodesRequested.emit())
+        self.fav_button = QPushButton(GAP + tr("Favorite"), clicked=lambda: self.favoriteRequested.emit())
+        self.download_button = QPushButton(GAP + tr("Download"), clicked=lambda: self.downloadRequested.emit())
+        self.download_button.setToolTip(tr("Save this movie to your recordings folder, to watch without the internet"))
         self._buttons = (self.play_button, self.restart_button, self.episodes_button, self.fav_button,
                          self.download_button)
         for b in self._buttons:
@@ -541,7 +541,7 @@ class VodDetail(QWidget):
         self._poster_url = item["poster"]
         self.poster.clear()
         info = json.loads(item["info"]) if item["info"] else {}
-        self.title.setText(item["name"])
+        self.title.setText(i18n.shown(item["name"]))
         self._refresh_poster()
         facts = [html.escape(item["year"] or info.get("released", "")[:4])]
         rating = provider_rating(info.get("rating")) or provider_rating(item["rating"])
@@ -555,24 +555,26 @@ class VodDetail(QWidget):
             if url:
                 badge = f'<a href="{url}" style="color:{THEME.text.name()}; text-decoration:none">{badge}</a>'
             facts.append(badge + f'<span style="color:{THEME.dim.name()}">'
-                                 f'&nbsp;({votes_text(item["imdb_votes"])}&nbsp;votes)</span>')
+                                 f'&nbsp;({tr("{n} votes", n=votes_text(item["imdb_votes"]))})</span>')
         if info.get("genre"):
             facts.append(html.escape(info["genre"]))
         if info.get("duration"):
-            facts.append(duration_text(info["duration"]) if info["duration"] >= 3600 else f"{info['duration'] // 60} min")
+            facts.append(duration_text(info["duration"]) if info["duration"] >= 3600 else tr("{n} min",
+                                                                                             n=info["duration"] // 60))
         if episodes:
             seasons = len({e["season"] for e in episodes})
-            facts.append(f"{seasons} season{'s' * (seasons != 1)} · {len(episodes)} episodes")
-        self.meta.setText("&nbsp;&nbsp; · &nbsp;&nbsp;".join(f for f in facts if f))
-        plot = item["plot"] or ("Loading details…" if loading else "")
+            facts.append(trn("{n} season", "{n} seasons", seasons) + " · " + trn("{n} episode", "{n} episodes",
+                                                                                 len(episodes)))
+        self.meta.setText(i18n.rich("&nbsp;&nbsp; · &nbsp;&nbsp;".join(i18n.iso(f) for f in facts if f)))
+        plot = i18n.shown(item["plot"]) or (tr("Loading details…") if loading else "")
         self.plot.setText(plot)
         credits = []
         if info.get("director"):
-            credits.append(f"Director: {info['director']}")
+            credits.append(tr("Director: {names}", names=str(info["director"])))
         if info.get("cast"):
-            credits.append(f"Cast: {info['cast']}")
+            credits.append(tr("Cast: {names}", names=str(info["cast"])))
         self.credits.setText("\n".join(credits))
-        self.fav_button.setText("  Favorite")
+        self.fav_button.setText(GAP + tr("Favorite"))
         self.fav_button.setIcon(icons.icon("star" if favorite else "star_outline",
                                            "#f5c518" if favorite else None, selected_color=None))
         self.fav_button.show()
@@ -583,23 +585,24 @@ class VodDetail(QWidget):
         if item["kind"] == db.SERIES:
             if next_up:
                 e, resume = next_up
-                where = f"S{e['season']} E{e['episode']}"
+                where = i18n.episode_code(e["season"], e["episode"])
                 if resume:
-                    self.play_button.setText(f"  Resume {where}")
-                    self.resume.setText(f"{where} stopped at {duration_text(e['position'])}")
+                    self.play_button.setText(GAP + tr("Resume {what}", what=where))
+                    self.resume.setText(tr("{episode} stopped at {time}", episode=where,
+                                           time=duration_text(e["position"])))
                 else:
-                    self.play_button.setText(f"  Play {where}")
-                    self.resume.setText(f"Up next: {where}  {e['title']}" if e["title"] else f"Up next: {where}")
+                    self.play_button.setText(GAP + tr("Play {what}", what=where))
+                    self.resume.setText(tr("Up next: {episode}", episode=i18n.join([where, e["title"]], "  ")))
                 self.episodes_button.show()
             else:
-                self.play_button.setText("  Episodes")
-                self.resume.setText("Loading episodes…" if loading and not episodes else "")
+                self.play_button.setText(GAP + tr("Episodes"))
+                self.resume.setText(tr("Loading episodes…") if loading and not episodes else "")
         elif resume_at:
-            self.play_button.setText(f"  Resume {duration_text(resume_at)}")
+            self.play_button.setText(GAP + tr("Resume {what}", what=duration_text(resume_at)))
             self.restart_button.show()
-            self.resume.setText(f"Stopped at {duration_text(resume_at)}")
+            self.resume.setText(tr("Stopped at {time}", time=duration_text(resume_at)))
         else:
-            self.play_button.setText("  Play")
+            self.play_button.setText(GAP + tr("Play"))
             self.resume.setText("")
 
 
@@ -611,6 +614,7 @@ class SeekSlider(QSlider):
         super().__init__(Qt.Horizontal, parent)
         self.setRange(0, self.RANGE)
         self.setFocusPolicy(Qt.NoFocus)
+        rtl.ltr(self)
         self.dragging = False
 
     def _set_from(self, event):
@@ -707,7 +711,7 @@ class StreamChips(QWidget):
         super().__init__(parent)
         self.texts, self.compact = [], False
         self.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
-        self.setToolTip("What the player measured in this stream: picture, frame rate and sound")
+        self.setToolTip(tr("What the player measured in this stream: picture, frame rate and sound"))
 
     def set_chips(self, texts):
         self.texts = list(texts)
@@ -737,7 +741,7 @@ class StreamChips(QWidget):
     def paintEvent(self, _event):
         t = THEME
         font, fm, pad, gap, h = self._metrics()
-        p = QPainter(self)
+        p = rtl.mirror(QPainter(self), self.rect())
         p.setRenderHint(QPainter.Antialiasing)
         p.setFont(font)
         x, y = 0.0, (self.height() - h) / 2
@@ -761,9 +765,10 @@ class VolumeControl(QWidget):
         self.setMouseTracking(True)
         self.setFocusPolicy(Qt.NoFocus)
         self.setCursor(Qt.PointingHandCursor)
-        self.setToolTip("Volume: drag, click or scroll (+ − keys too). Past the middle boosts it above 100%.\n"
-                        "Click the speaker to mute.")
+        self.setToolTip(tr("Volume: drag, click or scroll (+ − keys too). Past the middle boosts it above 100%.\n"
+                           "Click the speaker to mute."))
         self.volume, self.muted = 100, False
+        rtl.ltr(self)
         self._dragging = False
         self._hover = None
         self.apply_theme()
@@ -814,7 +819,7 @@ class VolumeControl(QWidget):
         p.setFont(THEME.font(8.5, QFont.DemiBold))
         p.setPen(THEME.dim if self.muted else volume_color(self.volume, THEME.dim))
         p.drawText(QRectF(track.right() + THEME.px(10), 0, THEME.px(46), self.height()),
-                   Qt.AlignLeft | Qt.AlignVCenter, "Muted" if self.muted else f"{self.volume}%")
+                   Qt.AlignLeft | Qt.AlignVCenter, tr("Muted") if self.muted else f"{self.volume}%")
 
     def _part_at(self, pos):
         if self._speaker_rect().contains(pos):
@@ -878,20 +883,24 @@ class Transport(QWidget):
         outer.setContentsMargins(4, 0, 4, 0)
         outer.setSpacing(10)
         self.pause_button = PlayPauseButton()
-        self.pause_button.setToolTip("Pause / play  (Space)")
+        self.pause_button.setToolTip(tr("Pause / play  (Space)"))
         self.pause_button.clicked.connect(lambda: self.pauseRequested.emit())
-        outer.addWidget(self.pause_button, 0, Qt.AlignVCenter)
+        playing = rtl.ltr(QWidget())  # Next stays to the right of Pause
+        pair = QHBoxLayout(playing)
+        pair.setContentsMargins(0, 0, 0, 0)
+        pair.addWidget(self.pause_button)
+        outer.addWidget(playing, 0, Qt.AlignVCenter)
         self.next_button = NextButton()
-        self.next_button.setToolTip("Next episode  (PgDn in fullscreen)")
+        self.next_button.setToolTip(tr("Next episode  (PgDn in fullscreen)"))
         self.next_button.clicked.connect(lambda: self.nextRequested.emit())
         self.next_button.hide()
-        outer.addWidget(self.next_button, 0, Qt.AlignVCenter)
+        pair.addWidget(self.next_button)
         col = QVBoxLayout()
         col.setContentsMargins(0, 0, 0, 0)
         col.setSpacing(2)
         outer.addLayout(col, 1)
 
-        self.seek_row = QWidget()
+        self.seek_row = rtl.ltr(QWidget())
         row = QHBoxLayout(self.seek_row)
         row.setContentsMargins(0, 0, 0, 0)
         self.elapsed = QLabel("0:00", objectName="Times")
@@ -911,14 +920,15 @@ class Transport(QWidget):
         self.volume.muteRequested.connect(self.muteRequested.emit)
         controls.addWidget(self.volume)
         controls.addSpacing(8)
-        self.live_tag = QLabel("● LIVE", objectName="LiveTag")
+        self.live_tag = QLabel("● " + tr("LIVE"), objectName="LiveTag")
         controls.addWidget(self.live_tag)
-        self.live_button = QPushButton("● Go live", objectName="TrackPill", clicked=lambda: self.liveRequested.emit())
+        self.live_button = QPushButton("● " + tr("Go live"), objectName="TrackPill",
+                                       clicked=lambda: self.liveRequested.emit())
         self.live_button.setFocusPolicy(Qt.NoFocus)
-        self.live_button.setToolTip("Back to the channel live  (L)")
+        self.live_button.setToolTip(tr("Back to the channel live  (L)"))
         self.live_button.hide()
         controls.addWidget(self.live_button)
-        self.record_button = QPushButton(GAP + "Record", objectName="TrackPill",
+        self.record_button = QPushButton(GAP + tr("Record"), objectName="TrackPill",
                                          clicked=lambda: self.recordRequested.emit())
         self.record_button.setFocusPolicy(Qt.NoFocus)
         self.record_button.hide()
@@ -927,8 +937,9 @@ class Transport(QWidget):
         controls.addWidget(self.badge_box, 0, Qt.AlignVCenter)
         controls.addStretch(1)
         self._controls = controls
-        self.audio_button = QPushButton("Audio", objectName="TrackPill", clicked=lambda: self.audioRequested.emit())
-        self.subs_button = QPushButton("Subtitles", objectName="TrackPill", clicked=lambda: self.subsRequested.emit())
+        self.audio_button = QPushButton(tr("Audio"), objectName="TrackPill", clicked=lambda: self.audioRequested.emit())
+        self.subs_button = QPushButton(tr("Subtitles"), objectName="TrackPill",
+                                       clicked=lambda: self.subsRequested.emit())
         for b in (self.audio_button, self.subs_button):
             b.setFocusPolicy(Qt.NoFocus)
             controls.addWidget(b)
@@ -937,10 +948,10 @@ class Transport(QWidget):
         self.chip_line.setContentsMargins(0, 0, 0, 0)
         col.addLayout(self.chip_line)
         self.full_button = FullscreenButton()
-        self.full_button.setToolTip("Fullscreen  (F or double-click the video)")
+        self.full_button.setToolTip(tr("Fullscreen  (F or double-click the video)"))
         self.full_button.clicked.connect(lambda: self.fullscreenRequested.emit())
         outer.addWidget(self.full_button, 0, Qt.AlignVCenter)
-        self._record_text = GAP + "Record"
+        self._record_text = GAP + tr("Record")
         self._track_texts = (self.audio_button.text(), self.subs_button.text())
         # With everything showing, the bar needs ~780 px, which kept the player column (and so the panel dividers)
         # from moving freely on narrower windows. It gives way instead: see _fit_width.
@@ -972,8 +983,8 @@ class Transport(QWidget):
 
     def _apply_fit(self, level):
         audio, subs = self._track_texts
-        self.audio_button.setText(audio if level < 1 else "Audio  ▾")
-        self.subs_button.setText(subs if level < 1 else "Subs  ▾")
+        self.audio_button.setText(audio if level < 1 else tr("Audio") + "  ▾")
+        self.subs_button.setText(subs if level < 1 else tr("Subs") + "  ▾")
         self.badge_box.set_compact(2 <= level < 6)
         self.volume.set_compact(level >= 3)
         for b in (self.audio_button, self.subs_button):
@@ -999,7 +1010,7 @@ class Transport(QWidget):
         self.next_button.setVisible(available is not None)
         self.next_button.setEnabled(bool(available))
         if not available:
-            self.next_button.setToolTip("This is the last episode")
+            self.next_button.setToolTip(tr("This is the last episode"))
 
     def set_volume(self, volume, muted):
         self.volume.set_volume(volume, muted)
@@ -1013,15 +1024,16 @@ class Transport(QWidget):
 
     def set_recording(self, recording, catchup=False):
         self.record_button.setIcon(icons.icon("record", RECORD_RED, selected_color=None))
-        self._record_text = GAP + ("Recording" if recording else "Save" if catchup else "Record")
+        self._record_text = GAP + ((i18n.lookup("Recording now") or "Recording") if recording else
+                                   tr("Save") if catchup else tr("Record"))
         self.record_button.setText(self._record_text)
         self._fit_width()
         self.record_button.setStyleSheet(f"color: {RECORD_RED.name()};" if recording else "")
-        self.record_button.setToolTip("Recording this channel: click to stop" if recording else
-                                      "Save this program to your recordings" if catchup else
-                                      "Record this program, or the channel for a set time")
-        self.next_button.setToolTip("Next program  (PgDn in fullscreen)" if catchup
-                                    else "Next episode  (PgDn in fullscreen)")
+        self.record_button.setToolTip(tr("Recording this channel: click to stop") if recording else
+                                      tr("Save this program to your recordings") if catchup else
+                                      tr("Record this program, or the channel for a set time"))
+        self.next_button.setToolTip(tr("Next program  (PgDn in fullscreen)") if catchup
+                                    else tr("Next episode  (PgDn in fullscreen)"))
 
     def set_badges(self, badges):
         if list(badges) != self.badge_box.texts:
@@ -1029,14 +1041,17 @@ class Transport(QWidget):
             self._fit_width()
 
     def set_tracks(self, audio, audio_count, subs, subs_count):
-        self._track_texts = (f"Audio  ·  {audio}  ▾" if audio else "Audio  ▾", f"Subtitles  ·  {subs or 'Off'}  ▾")
+        self._track_texts = (i18n.join([tr("Audio"), audio], "  ·  ") + "  ▾",
+                             i18n.join([tr("Subtitles"), subs or tr("Off")], "  ·  ") + "  ▾")
         self.audio_button.setText(self._track_texts[0])
         self.audio_button.setEnabled(audio_count > 1)
-        self.audio_button.setToolTip(f"{audio_count} audio track{'s' * (audio_count != 1)}  (A in fullscreen)")
+        self.audio_button.setToolTip(trn("{n} audio track  (A in fullscreen)", "{n} audio tracks  (A in fullscreen)",
+                                         audio_count))
         self.subs_button.setText(self._track_texts[1])
         self.subs_button.setEnabled(subs_count > 0)
-        self.subs_button.setToolTip(f"{subs_count} subtitle track{'s' * (subs_count != 1)}  (S in fullscreen)"
-                                    if subs_count else "This stream has no subtitles")
+        self.subs_button.setToolTip(trn("{n} subtitle track  (S in fullscreen)",
+                                        "{n} subtitle tracks  (S in fullscreen)", subs_count)
+                                    if subs_count else tr("This stream has no subtitles"))
         self._fit_width()
 
     def set_paused(self, paused):

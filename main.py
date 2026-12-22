@@ -30,10 +30,12 @@ def main():
 
     from streampilot import APP_NAME, APP_VERSION, diagnostics, system
     diagnostics.setup(system.data_dir(), APP_VERSION)
-    from streampilot.ui import MainWindow
-
     app = QApplication(sys.argv)
     app.setApplicationName(APP_NAME)
+    from streampilot import rtl
+    saved = rtl.app_settings()
+    rtl.setup(app, saved.value("prefs/language", "") or "", saved.value("prefs/layout_direction", "") or "")
+    from streampilot.ui import MainWindow
     base = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
     app.setWindowIcon(QIcon(os.path.join(base, "assets", "streampilot.ico")))
     app.setStyle("Fusion")

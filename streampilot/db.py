@@ -4,7 +4,8 @@ import time
 import unicodedata
 from pathlib import Path
 
-from . import system, vault
+from . import i18n, system, vault
+from .i18n import tr, trn
 
 
 def data_dir() -> Path:
@@ -239,10 +240,10 @@ SECRET_FIELDS = ("url", "username", "password", "epg_url")
 SCHEMA_VERSION = 13
 GUIDE = "guide"
 PARTS = ("live", GUIDE, "movie", "series")
-PART_NAMES = {"live": "Live TV channels", GUIDE: "TV guide", "movie": "Movies", "series": "Series"}
+PART_NAMES = {"live": tr("Live TV channels"), GUIDE: tr("TV guide"), "movie": tr("Movies"), "series": tr("Series")}
 UPDATE_ON_OPEN, UPDATE_NEVER = 0, -1
-UPDATE_CHOICES = [("Every time the app opens", UPDATE_ON_OPEN), ("Every day", 1)] + [
-    (f"Every {n} days", n) for n in range(2, 8)] + [("Never (update manually)", UPDATE_NEVER)]
+UPDATE_CHOICES = [(tr("Every time the app opens"), UPDATE_ON_OPEN), (tr("Every day"), 1)] + [
+    (trn("Every day", "Every {n} days", n), n) for n in range(2, 8)] + [(tr("Never (update manually)"), UPDATE_NEVER)]
 DEFAULT_UPDATE_DAYS = 1
 UPDATE_SLACK = 600  # "every day" shouldn't skip a day because yesterday's update finished a little later
 STATE_TABLE = ("CREATE TABLE IF NOT EXISTS source_state(source_id INTEGER NOT NULL, key TEXT NOT NULL,"
@@ -251,11 +252,11 @@ CONTINUE = "__continue__"
 FOLDER = "__folder__:"
 
 CHANNEL_SORTS = {
-    "number": ("Channel number", "c.num"),
-    "name": ("Name A–Z", "c.num"),
-    "name_desc": ("Name Z–A", "c.num"),
-    "prefix": ("Prefix A–Z", "c.num"),
-    "prefix_desc": ("Prefix Z–A", "c.num"),
+    "number": (tr("Channel number"), "c.num"),
+    "name": (tr("Name A–Z"), "c.num"),
+    "name_desc": (tr("Name Z–A"), "c.num"),
+    "prefix": (tr("Prefix A–Z"), "c.num"),
+    "prefix_desc": (tr("Prefix Z–A"), "c.num"),
 }
 # IMDb's weighted rating: few votes pull toward the average, so 9.5 from 40 votes doesn't beat 8.6 from a million.
 IMDB_MIN_VOTES, IMDB_MEAN = 3000, 6.5
@@ -265,35 +266,36 @@ VOD_LIST_COLUMNS = ("v.id, v.kind, v.xid, v.num, v.name, v.cat, v.poster, v.year
 VOD_LIST_FROM = (" FROM vod v LEFT JOIN resume r ON r.source_id=v.source_id AND r.key=v.kind || ':' || v.xid"
                  " LEFT JOIN imdb i ON i.source_id=v.source_id AND i.kind=v.kind AND i.xid=v.xid")
 VOD_SORTS = {
-    "default": ("Provider order", "v.num"),
-    "name": ("Name A–Z", "v.num"),
-    "name_desc": ("Name Z–A", "v.num"),
-    "prefix": ("Prefix A–Z", "v.num"),
-    "prefix_desc": ("Prefix Z–A", "v.num"),
+    "default": (tr("Provider order"), "v.num"),
+    "name": (tr("Name A–Z"), "v.num"),
+    "name_desc": (tr("Name Z–A"), "v.num"),
+    "prefix": (tr("Prefix A–Z"), "v.num"),
+    "prefix_desc": (tr("Prefix Z–A"), "v.num"),
     # Xtream ids grow as titles are added, so they order items stored before `added` existed.
-    "added": ("Recently added", "v.added DESC, CAST(v.xid AS INTEGER) DESC, v.num DESC"),
+    "added": (tr("Recently added"), "v.added DESC, CAST(v.xid AS INTEGER) DESC, v.num DESC"),
     # Some panels send vote counts or 0-100 scores as ratings; those don't count.
-    "rating": ("Highest rated", "CASE WHEN CAST(v.rating AS REAL) <= 10 THEN CAST(v.rating AS REAL) ELSE 0 END DESC,"
+    "rating": (tr("Highest rated"),
+               "CASE WHEN CAST(v.rating AS REAL) <= 10 THEN CAST(v.rating AS REAL) ELSE 0 END DESC,"
                                 " v.num"),
-    "imdb": ("Highest rated (IMDb)", f"i.rating IS NULL, {IMDB_SCORE} DESC, v.num"),
-    "year": ("Newest first (year)", "CAST(v.year AS INTEGER) DESC, v.num"),
-    "year_asc": ("Oldest first (year)", "v.year='', CAST(v.year AS INTEGER), v.num"),
+    "imdb": (tr("Highest rated (IMDb)"), f"i.rating IS NULL, {IMDB_SCORE} DESC, v.num"),
+    "year": (tr("Newest first (year)"), "CAST(v.year AS INTEGER) DESC, v.num"),
+    "year_asc": (tr("Oldest first (year)"), "v.year='', CAST(v.year AS INTEGER), v.num"),
 }
 GROUP_SORTS = {
-    "default": "Provider order",
-    "name": "Name A–Z",
-    "name_desc": "Name Z–A",
-    "prefix": "Prefix A–Z",
-    "prefix_desc": "Prefix Z–A",
-    "count": "Most items first",
-    "custom": "Custom order",
+    "default": tr("Provider order"),
+    "name": tr("Name A–Z"),
+    "name_desc": tr("Name Z–A"),
+    "prefix": tr("Prefix A–Z"),
+    "prefix_desc": tr("Prefix Z–A"),
+    "count": tr("Most items first"),
+    "custom": tr("Custom order"),
 }
 SORT_TIPS = {
-    "name": "By name, skipping provider prefixes such as AR| or 4K-TOP -",
-    "prefix": "By the full name: prefixes such as 4K|, AR|, US| in order, then the name",
-    "group_prefix": "Numbers first, then categories with Arabic names, then the rest by prefix (AFR|, AL|, US| …)",
-    "imdb": "IMDb rating; titles with few votes rank lower",
-    "custom": "Your own order: drag categories, or right-click one to move it",
+    "name": tr("By name, skipping provider prefixes such as AR| or 4K-TOP -"),
+    "prefix": tr("By the full name: prefixes such as 4K|, AR|, US| in order, then the name"),
+    "group_prefix": tr("Numbers first, then categories with Arabic names, then the rest by prefix (AFR|, AL|, US| …)"),
+    "imdb": tr("IMDb rating; titles with few votes rank lower"),
+    "custom": tr("Your own order: drag categories, or right-click one to move it"),
 }
 SORT_TIPS["name_desc"], SORT_TIPS["prefix_desc"] = SORT_TIPS["name"], SORT_TIPS["prefix"]
 
@@ -1098,7 +1100,7 @@ class Library:
                     continue
                 row = dict(r)
                 left = (r["duration"] - r["position"]) / 60 if r["duration"] else 0
-                row["note"] = f"{max(1, round(left))} min left" if left else "Started"
+                row["note"] = tr("{n} min left", n=max(1, round(left))) if left else tr("Started")
                 rows.append(row)
             return rows
         recent = self.conn.execute(
@@ -1121,10 +1123,12 @@ class Library:
             row = dict(show) | {"next_xid": e["xid"], "next_season": e["season"], "updated": rec["at"]}
             if resume:
                 left = (e["watched_duration"] - e["position"]) / 60 if e["watched_duration"] else 0
-                row["note"] = f"S{e['season']} E{e['episode']}" + (f" · {max(1, round(left))} min left" if left else "")
+                row["note"] = i18n.join([
+                    i18n.episode_code(e["season"], e["episode"]),
+                    tr("{n} min left", n=max(1, round(left))) if left else ""], " · ")
                 row["position"], row["duration"] = e["position"], e["watched_duration"]
             else:
-                row["note"] = f"Next: S{e['season']} E{e['episode']}"
+                row["note"] = tr("Next: {episode}", episode=i18n.episode_code(e["season"], e["episode"]))
                 row["position"] = row["duration"] = None
             rows.append(row)
         return rows

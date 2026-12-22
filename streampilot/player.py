@@ -19,8 +19,9 @@ from PySide6.QtGui import QCursor, QGuiApplication, QImage
 from PySide6.QtNetwork import QLocalSocket
 from PySide6.QtWidgets import QWidget
 
-from . import diagnostics
+from . import diagnostics, i18n
 from .banner import BUFFER_ID, VOLUME_MAX, render_buffering
+from .i18n import tr
 from .system import MACOS, MPV_FONT, MPV_GPU_API, MPV_VO, WINDOWS
 
 # macOS: mpv can't draw into another app's window, so it renders into a Qt OpenGL widget. That can't show Dolby Vision
@@ -89,6 +90,7 @@ MPV_OPTIONS = dict(
     osd_font_size=36,
     osd_border_size=2,
     osd_margin_x=48,
+    osd_align_x="right" if i18n.mirrored() else "left",
     osd_margin_y=40,
 )
 # Settings › Video decoding. "auto-safe" uses the graphics card's decoder (D3D11VA/NVDEC) and falls back to
@@ -109,7 +111,7 @@ CODEC_NAMES = {
     "webvtt": "WebVTT", "mov_text": "Text", "hdmv_pgs_subtitle": "PGS", "dvd_subtitle": "VobSub",
     "dvb_subtitle": "DVB", "dvb_teletext": "Teletext", "eia_608": "CC",
 }
-CHANNEL_NAMES = {1: "Mono", 2: "Stereo", 6: "5.1", 8: "7.1"}
+CHANNEL_NAMES = {1: tr("Mono"), 2: tr("Stereo"), 6: "5.1", 8: "7.1"}
 
 CURSOR_HIDE_MS = 2000
 SPEED_SAMPLE_MS = 2000
@@ -128,11 +130,11 @@ def language_name(code):
     language = QLocale.codeToLanguage(code.split("-")[0].split("_")[0])
     if language in (QLocale.AnyLanguage, QLocale.C):
         return code.upper()
-    return QLocale.languageToString(language)
+    return tr(QLocale.languageToString(language))
 
 
 def track_name(track):
-    return language_name(track.get("lang")) or track.get("title") or f"Track {track['id']}"
+    return language_name(track.get("lang")) or track.get("title") or tr("Track {n}", n=track["id"])
 
 
 def track_label(track):
@@ -140,17 +142,17 @@ def track_label(track):
     title = track.get("title") or ""
     if title and title.lower() not in name.lower():
         language = language_name(track.get("lang"))
-        name = f"{language} ({title})" if language and language.lower() not in title.lower() else title
+        name = f"{language} ({i18n.iso(title)})" if language and language.lower() not in title.lower() else title
     codec = CODEC_NAMES.get(track.get("codec") or "", (track.get("codec") or "").upper())
     if track["type"] == "audio":
         channels = CHANNEL_NAMES.get(track.get("channels") or 0, "")
         codec = " ".join(x for x in (codec, channels) if x)
     parts = [name, codec]
     if track.get("forced"):
-        parts.append("Forced")
+        parts.append(tr("Forced"))
     if track.get("external"):
-        parts.append("External")
-    return "  ·  ".join(p for p in parts if p)
+        parts.append(tr("External"))
+    return i18n.join(parts, "  ·  ")
 
 
 SUB_STYLE_KEYS = ("sub-border-style", "sub-outline-color", "sub-outline-size", "sub-shadow-offset", "sub-color")
@@ -160,17 +162,22 @@ MPV_APP_PATHS = ("/opt/homebrew/bin/mpv", "/usr/local/bin/mpv")
 
 SPEEDS = (0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0)
 PICTURE_MODES = {
-    "fit": ("Fit  (original shape)", {"keepaspect": True, "panscan": 0.0, "video-aspect-override": "-1"}),
-    "fill": ("Fill  (crop the edges)", {"keepaspect": True, "panscan": 1.0, "video-aspect-override": "-1"}),
-    "stretch": ("Stretch to the window", {"keepaspect": False, "panscan": 0.0, "video-aspect-override": "-1"}),
-    "16:9": ("Force 16:9", {"keepaspect": True, "panscan": 0.0, "video-aspect-override": "16:9"}),
-    "4:3": ("Force 4:3", {"keepaspect": True, "panscan": 0.0, "video-aspect-override": "4:3"}),
+    "fit": (tr("Fit  (original shape)"), {"keepaspect": True, "panscan": 0.0, "video-aspect-override": "-1"}),
+    "fill": (tr("Fill  (crop the edges)"), {"keepaspect": True, "panscan": 1.0, "video-aspect-override": "-1"}),
+    "stretch": (tr("Stretch to the window"), {"keepaspect": False, "panscan": 0.0, "video-aspect-override": "-1"}),
+    "16:9": (tr("Force 16:9"), {"keepaspect": True, "panscan": 0.0, "video-aspect-override": "16:9"}),
+    "4:3": (tr("Force 4:3"), {"keepaspect": True, "panscan": 0.0, "video-aspect-override": "4:3"}),
 }
 HDR_HINT = {"auto": "auto", "on": "yes", "off": "no"}
 SMOOTH_MOTION = {"video-sync": "display-resample", "interpolation": True, "tscale": "oversample"}
 HIGH_QUALITY = {"scale": "ewa_lanczossharp", "cscale": "ewa_lanczossharp", "dscale": "mitchell", "deband": True}
 VSR_MIN_GAIN = 1.1  # NVIDIA RTX Video Super Resolution only when the screen is at least this much taller
-SUBTITLE_FILES = "Subtitles (*.srt *.ass *.ssa *.vtt *.sub *.smi *.sup);;All files (*)"
+SUBTITLE_FILES = tr("Subtitles (*.srt *.ass *.ssa *.vtt *.sub *.smi *.sup);;All files (*)")
+
+
+def started_text(timing):
+    return tr("Started in {first:.1f} s (the server took {opened:.1f} s to open it)", first=timing["first"],
+              opened=timing["opened"])
 
 
 def speed_text(speed):
@@ -411,11 +418,11 @@ class VideoView(_Surface):
         if local:
             if not os.path.isfile(url):
                 self.stop()
-                self.status.emit("That recording's file isn't there any more")
+                self.status.emit(tr("That recording's file isn't there any more"))
                 return
         elif not url.lower().startswith(STREAM_SCHEMES):
             self.stop()
-            self.status.emit("Blocked: this stream's address isn't http or https")
+            self.status.emit(tr("Blocked: this stream's address isn't http or https"))
             return
         self._close_dolby_vision()
         if url != self._url:
@@ -624,8 +631,8 @@ class VideoView(_Surface):
         except (AttributeError, SystemError):
             current = None
         if not current or current == "no":
-            return "Software (processor)"
-        return f"Hardware (graphics card, {current.replace('-copy', '').upper()})"
+            return tr("Software (processor)")
+        return tr("Hardware (graphics card, {name})", name=current.replace("-copy", "").upper())
 
     def download_speed(self):
         try:
@@ -635,7 +642,7 @@ class VideoView(_Surface):
         return rate / 1e6 if rate is not None else None
 
     def playback_info(self):
-        lines = [f"Decoding: {self.decoder_text()}"]
+        lines = [tr("Decoding: {decoder}", decoder=self.decoder_text())]
         try:
             codec = (self._mpv.video_format or "").upper()
             buffered = self._mpv.demuxer_cache_duration
@@ -645,26 +652,28 @@ class VideoView(_Surface):
         video = " ".join(x for x in (codec, f"{info['w']}×{info['h']}" if info.get("h") else "",
                                      f"{info['fps']:.3g} fps" if info.get("fps") else "") if x)
         if video:
-            lines.append(f"Video: {video}")
+            lines.append(tr("Video: {video}", video=video))
         speed = self.download_speed()
-        parts = [f"{speed:.1f} MB/s now" if speed is not None else "",
-                 f"{buffered:.0f} s buffered" if buffered is not None else ""]
+        parts = [tr("{n:.1f} MB/s now", n=speed) if speed is not None else "",
+                 tr("{n:.0f} s buffered", n=buffered) if buffered is not None else ""]
         if any(parts):
-            lines.append("Download: " + " · ".join(x for x in parts if x))
+            lines.append(tr("Download: {details}", details=" · ".join(x for x in parts if x)))
         picture = [x for x in (self.super_resolution_text(),
-                               "smooth motion" if self.smooth_motion else "",
-                               "high quality" if self.picture_quality == "high" else "") if x]
+                               tr("smooth motion") if self.smooth_motion else "",
+                               tr("high quality") if self.picture_quality == "high" else "") if x]
         if picture:
-            lines.append("Picture: " + " · ".join(picture))
+            lines.append(tr("Picture: {details}", details=i18n.join(picture, " · ")))
         t = self._timing
         if t.get("first"):
-            lines.append(f"Started in {t['first']:.1f} s (the server took {t['opened']:.1f} s to open it)")
+            lines.append(started_text(t))
         return lines
 
     def set_sub_scale(self, scale):
         self._mpv["sub-scale"] = float(scale)
 
     def osd(self, text, duration_ms=4000):
+        if i18n.rtl():  # mpv lays each line out left to right otherwise
+            text = "\n".join(f"{i18n.RLI}{line.removeprefix(i18n.LRM)}{i18n.PDI}" for line in text.split("\n"))
         self._mpv.command("show-text", text, str(duration_ms))
 
     def time_pos(self):
@@ -778,7 +787,7 @@ class VideoView(_Surface):
         Closing that window or pressing Q comes back here (handedBack), with the position kept for resuming."""
         program = mpv_app()
         if program is None:
-            self.status.emit("This title is Dolby Vision: install mpv (brew install mpv) to see its colors right")
+            self.status.emit(tr("This title is Dolby Vision: install mpv (brew install mpv) to see its colors right"))
             return
         start = self._mpv.time_pos or self._last_pos
         self._mpv.command("stop")
@@ -794,7 +803,7 @@ class VideoView(_Surface):
                                       seek_step=self.seek_step, volume=self.volume, muted=self.muted)
         self._dv.position.connect(self._on_dv_position)
         self._dv.closed.connect(self._on_dv_closed)
-        self.status.emit("Dolby Vision: playing in mpv's window (Q or closing it comes back here)")
+        self.status.emit(tr("Dolby Vision: playing in mpv's window (Q or closing it comes back here)"))
 
     def _close_dolby_vision(self):
         if self._dv is not None:
@@ -936,7 +945,7 @@ class VideoView(_Surface):
                 return
             delay = min(MAX_RETRY_DELAY_MS, 1000 * 2 ** self._retries)
             self._retries += 1
-            self.status.emit(f"Connection lost, retrying in {delay // 1000}s…")
+            self.status.emit(tr("Connection lost, retrying in {n}s…", n=delay // 1000))
             self._retry_timer.start(delay)
 
     def _on_file_loaded(self, when):
@@ -995,7 +1004,7 @@ class VideoView(_Surface):
 
     def _on_stall_timeout(self):
         if self._url:
-            self.status.emit("Stream stalled, reconnecting…")
+            self.status.emit(tr("Stream stalled, reconnecting…"))
             self._reload()
 
     def _read_stream_info(self):
