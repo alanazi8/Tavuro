@@ -1,7 +1,7 @@
-StreamPilot for Windows: how to start it
-=========================================
+Tavuro for Windows: how to start it
+===================================
 
-StreamPilot is an IPTV player: it plays the channels, TV guide, catch-up, movies and series
+Tavuro is an IPTV player: it plays the channels, TV guide, catch-up, movies and series
 from your own provider (an Xtream Codes account or an M3U playlist). It comes with no channels
 of its own.
 
@@ -10,14 +10,14 @@ You need: Windows 10 or 11 (64-bit) and an internet connection. No installing, n
 
 1. Start it
 -----------
-  a. Keep everything in this StreamPilot folder together: StreamPilot.exe needs the _internal
+  a. Keep everything in this Tavuro folder together: Tavuro.exe needs the _internal
      folder next to it. Put the folder somewhere you'll keep it (for example Documents).
-  b. Double-click StreamPilot.exe.
+  b. Double-click Tavuro.exe.
   c. The first time, Windows may say "Windows protected your PC". It says that for any program
-     that isn't signed with a paid code-signing certificate, which StreamPilot isn't (yet); it isn't
+     that isn't signed with a paid code-signing certificate, which Tavuro isn't (yet); it isn't
      a sign that something is wrong. Click "More info", then "Run anyway". It only asks once.
      To check the file is exactly the one published, compare its SHA-256 fingerprint
-     (Get-FileHash in PowerShell) with StreamPilot-<version>-SHA256SUMS.txt on the release page.
+     (Get-FileHash in PowerShell) with Tavuro-<version>-SHA256SUMS.txt on the release page.
 
 
 2. Add your provider
@@ -40,8 +40,8 @@ You need: Windows 10 or 11 (64-bit) and an internet connection. No installing, n
 Worth knowing
 -------------
   - Recording and downloads: right-click a program › Record, or a movie or episode › Download.
-    The Recordings button at the top lists them. StreamPilot has to be open for a recording to
-    happen (minimized is fine). Files go to Videos\StreamPilot Recordings.
+    The Recordings button at the top lists them. Tavuro has to be open for a recording to
+    happen (minimized is fine). Files go to Videos\Tavuro Recordings.
   - Settings (the gear, top right): themes, text size, picture quality, smooth motion, NVIDIA
     RTX Super Resolution, playing in another player (MPC-HC, VLC), parental PIN, and Backup to
     move everything to another computer.
@@ -50,7 +50,7 @@ Worth knowing
 
 Updating
 --------
-Close StreamPilot, then replace this folder with the new one. Your playlists and settings are
+Close Tavuro, then replace this folder with the new one. Your playlists and settings are
 kept (they're stored in your Windows account, not in this folder; the portable copy keeps them
 in its own "data" folder, so copy that across).
 
@@ -58,5 +58,5 @@ in its own "data" folder, so copy that across).
 Removing it
 -----------
 Delete this folder. To remove your playlists and settings too, delete the folder
-  %APPDATA%\StreamPilot
+  %APPDATA%\Tavuro
 (paste that into the File Explorer address bar and press Enter).

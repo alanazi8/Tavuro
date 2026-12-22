@@ -18,8 +18,8 @@ else:
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 if os.path.isdir(r"C:\Windows\Fonts"):
     os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
-DATA = Path(tempfile.mkdtemp(prefix="sp-shots-"))
-os.environ["STREAMPILOT_DATA_DIR"] = str(DATA / "data")
+DATA = Path(tempfile.mkdtemp(prefix="tavuro-shots-"))
+os.environ["TAVURO_DATA_DIR"] = str(DATA / "data")
 
 from PySide6.QtCore import QPointF, QRectF, QSettings, QSize, Qt, QTimer
 from PySide6.QtGui import (QColor, QFont, QImage, QLinearGradient, QPainter, QPainterPath, QPen,
@@ -30,7 +30,7 @@ QSettings.setDefaultFormat(QSettings.IniFormat)
 QSettings.setPath(QSettings.IniFormat, QSettings.UserScope, str(DATA / "settings"))
 app = QApplication.instance() or QApplication(sys.argv)
 app.setStyle("Fusion")
-from streampilot import rtl
+from tavuro import rtl
 rtl.setup(app, sys.argv[sys.argv.index("--lang") + 1] if "--lang" in sys.argv else "en",
           "ltr" if "--ltr" in sys.argv else "")
 
@@ -73,7 +73,7 @@ if sys.platform == "win32":  # python-mpv looks for the DLL when it's imported
 import mpv
 mpv.MPV = FakeMPV
 
-from streampilot import db, i18n, logos, player, sources
+from tavuro import db, i18n, logos, player, sources
 
 random.seed(7)
 NOW = int(time.time())
@@ -398,7 +398,7 @@ def main():
     name = lambda n: f"{args.prefix}{n}"
 
     install_fakes()
-    settings = QSettings(QSettings.IniFormat, QSettings.UserScope, "StreamPilot", "StreamPilot")
+    settings = QSettings(QSettings.IniFormat, QSettings.UserScope, "Tavuro", "Tavuro")
     settings.setValue("prefs/theme", args.theme)
     if args.accent:
         settings.setValue("prefs/accent", args.accent)
@@ -410,7 +410,7 @@ def main():
     settings.setValue("prefs/layout_direction", "ltr" if args.ltr else "")
     settings.sync()
 
-    from streampilot import ui
+    from tavuro import ui
 
     if want("welcome"):
         win = ui.MainWindow()
@@ -459,7 +459,7 @@ def main():
         settle(200)
         shoot(win, out, name("live-picked"))
     if want("fullscreen"):
-        from streampilot import banner
+        from tavuro import banner
         frame = frame_image(w, h)
         for label, data in (("fullscreen", win._banner_content()), ("fullscreen-movie", {
                 "live": False, "logo": "http://posters.example/m2.png", "name": "North of Nowhere",
@@ -522,7 +522,8 @@ def main():
                                         (app.activeModalWidget() or win).close()))
         win.open_settings()
     for shot, page_name in (("settings-video", "Video"), ("settings-player", "Player"),
-                            ("settings-look", "Appearance"), ("settings-backup", "Backup")):
+                            ("settings-look", "Appearance"), ("settings-backup", "Backup"), ("settings-ratings", "Ratings"),
+                            ("settings-updates", "Updates")):
         if want(shot):
             def open_page(shot=shot, page_name=page_name):
                 dialog = app.activeModalWidget() or win
@@ -538,6 +539,13 @@ def main():
         QTimer.singleShot(400, lambda: (shoot(app.activeModalWidget() or win, out, name("recordings")),
                                         (app.activeModalWidget() or win).close()))
         win.open_recordings()
+    if want("update-card"):
+        from unittest import mock
+        from tavuro import updates
+        with mock.patch.object(updates, "can_install", return_value=True):
+            win.update_card.show_found({"version": "9.9.9", "size": 69_000_000, "sha256": ""})
+        shoot(win, out, name("update-card"))
+        win.update_card.hide()
     if want("form"):
         form = ui.SourceForm("xtream", win)
         QTimer.singleShot(400, lambda: (shoot(form, out, name("form")), form.close()))

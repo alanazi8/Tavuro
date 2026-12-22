@@ -6,6 +6,7 @@ import os
 import sys
 from pathlib import Path
 
+from . import APP_NAME, OLD_NAME
 from .i18n import tr
 
 WINDOWS = sys.platform == "win32"
@@ -35,6 +36,7 @@ MPV_VO = "gpu-next" if WINDOWS or MACOS else "gpu-next,gpu,xv,x11"
 
 
 PORTABLE_MARKER = "portable.txt"
+LIBRARY = "library.db"
 
 
 def portable_dir():
@@ -45,27 +47,46 @@ def portable_dir():
     return app_dir / "data" if (app_dir / PORTABLE_MARKER).is_file() else None
 
 
+def _usual_dir(name):
+    if WINDOWS:
+        return Path(os.environ.get("APPDATA") or Path.home()) / name
+    return (Path.home() / "Library" / "Application Support" if MACOS
+            else Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share")) / name
+
+
+def _old_dir():
+    """The library from before the app was renamed, while the new place has none."""
+    if not (_usual_dir(APP_NAME) / LIBRARY).exists():
+        for old in (_usual_dir(OLD_NAME), Path(os.environ.get("APPDATA") or Path.home()) / OLD_NAME):
+            if (old / LIBRARY).exists():
+                return old
+    return None
+
+
 def data_dir() -> Path:
     """Where the library, caches and settings files live:
-    Windows %APPDATA%\\StreamPilot, macOS ~/Library/Application Support/StreamPilot,
-    Linux $XDG_DATA_HOME/StreamPilot (~/.local/share/StreamPilot), or the portable copy's own 'data' folder.
-    STREAMPILOT_DATA_DIR overrides it."""
-    override = os.environ.get("STREAMPILOT_DATA_DIR")
-    if override:
-        path = Path(override)
-    elif portable_dir() is not None:
-        path = portable_dir()
-    elif WINDOWS:
-        path = Path(os.environ.get("APPDATA") or Path.home()) / "StreamPilot"
-    else:
-        base = (Path.home() / "Library" / "Application Support" if MACOS
-                else Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share"))
-        path = base / "StreamPilot"
-        legacy = Path(os.environ.get("APPDATA") or Path.home()) / "StreamPilot"
-        if legacy.is_dir() and not path.exists():
-            path = legacy
+    Windows %APPDATA%\\Tavuro, macOS ~/Library/Application Support/Tavuro,
+    Linux $XDG_DATA_HOME/Tavuro (~/.local/share/Tavuro), or the portable copy's own 'data' folder.
+    TAVURO_DATA_DIR overrides it."""
+    override = os.environ.get("TAVURO_DATA_DIR")
+    path = Path(override) if override else portable_dir() or _old_dir() or _usual_dir(APP_NAME)
     path.mkdir(parents=True, exist_ok=True)
     return path
+
+
+def move_old_data():
+    """Called once as the app starts. If the folder can't move (the old app is open), it's used where it is."""
+    old = None if os.environ.get("TAVURO_DATA_DIR") or portable_dir() else _old_dir()
+    if old is None:
+        return
+    new = _usual_dir(APP_NAME)
+    try:
+        if new.exists():
+            new.rmdir()  # only an empty one
+        new.parent.mkdir(parents=True, exist_ok=True)
+        old.rename(new)
+    except OSError:
+        pass
 
 
 def secret_store_name():

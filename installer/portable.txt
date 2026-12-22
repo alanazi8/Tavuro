@@ -1,12 +1,12 @@
-This is the portable copy of StreamPilot.
+This is the portable copy of Tavuro.
 
-While this file sits next to StreamPilot.exe, everything the app saves (your playlists,
+While this file sits next to Tavuro.exe, everything the app saves (your playlists,
 TV guide, favorites, settings and caches) goes into the "data" folder here, and
 nothing is written to the PC itself. Run it from any folder or a USB stick; to remove
 it, delete the whole folder.
 
 Delete this file to make the copy behave like an installed one (data in
-%APPDATA%\StreamPilot instead).
+%APPDATA%\Tavuro instead).
 
 Note: saved logins are encrypted for your Windows account. On another PC or another
-Windows account, StreamPilot will ask for the playlist logins again.
+Windows account, Tavuro will ask for the playlist logins again.

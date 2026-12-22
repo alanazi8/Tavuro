@@ -1,23 +1,32 @@
-param([switch]$Check, [switch]$Rollback)
+param([switch]$Check, [switch]$Rollback, [switch]$Sources)
 $ErrorActionPreference = "Stop"
 Set-Location (Split-Path $PSScriptRoot)
 
 $vendor = "vendor\libmpv-2.dll"
 $previous = "vendor\libmpv-2.dll.old"
-$built = "dist\StreamPilot\_internal\libmpv-2.dll"
+$built = "dist\Tavuro\_internal\libmpv-2.dll"
 $versionFile = "vendor\libmpv-release.txt"
+
+# The GPL asks for the exact sources of what ships. The build's page goes after about a month, so note them now.
+function Save-Sources {
+    if ((Get-Content $versionFile -Raw) -notmatch '-(\d{8})-git-') { throw "$versionFile names no build" }
+    .\.venv\Scripts\python.exe tools\libmpv_sources.py $Matches[1] $vendor vendor
+    if ($LASTEXITCODE -ne 0) { throw "Couldn't look up the sources: run .\tools\update_libmpv.ps1 -Sources again (needs gh, signed in)" }
+}
 
 function Install-Dll($from) {
     Copy-Item $from $vendor -Force
     if (Test-Path (Split-Path $built)) { Copy-Item $from $built -Force }
 }
 
-if (-not $Check -and (Get-Process StreamPilot -ErrorAction SilentlyContinue)) { throw "Close StreamPilot first" }
+if ($Sources) { Save-Sources; return }
+
+if (-not $Check -and (Get-Process Tavuro -ErrorAction SilentlyContinue)) { throw "Close Tavuro first" }
 
 if ($Rollback) {
     if (-not (Test-Path $previous)) { throw "No previous DLL to go back to" }
     Install-Dll $previous
-    if (Test-Path $versionFile) { Remove-Item $versionFile }
+    Remove-Item $versionFile, vendor\libmpv-sources.txt, vendor\libmpv-licenses.txt -ErrorAction SilentlyContinue
     Write-Host "Back on the previous libmpv"
     return
 }
@@ -47,6 +56,8 @@ try {
     if (Test-Path $vendor) { Copy-Item $vendor $previous -Force }
     Install-Dll (Join-Path $work "libmpv-2.dll")
     Set-Content $versionFile $asset.name
+    Remove-Item vendor\libmpv-sources.txt, vendor\libmpv-licenses.txt -ErrorAction SilentlyContinue
+    Save-Sources
     Write-Host ("Updated." + $(if (Test-Path $previous) { " The previous DLL is saved as $previous" } else { "" }))
 }
 finally {

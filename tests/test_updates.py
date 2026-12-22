@@ -10,8 +10,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from PySide6.QtWidgets import QApplication, QPushButton
 
-from streampilot import db, sources
-from streampilot.settings import DEFAULTS, SettingsDialog
+from tavuro import db, sources
+from tavuro.settings import DEFAULTS, SettingsDialog
 from test_guide import DAY, HOUR, GuideCase
 
 app = QApplication.instance() or QApplication([])

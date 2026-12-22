@@ -6,7 +6,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from streampilot import db, sources
+from tavuro import db, sources
 from test_guide import DAY, HOUR, GuideCase, xmltv
 
 CHANNEL = {"archive_days": 3, "stream_id": 77, "catchup_mode": "xc", "catchup_source": "",

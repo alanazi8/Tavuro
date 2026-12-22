@@ -15,10 +15,10 @@ from unittest import mock
 
 from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QPushButton, QToolButton
 
-from streampilot import db
-from streampilot.settings import DEFAULTS, SettingsDialog
-from streampilot.ui import DayBar, SourceForm
-from streampilot.vod import Transport
+from tavuro import db
+from tavuro.settings import DEFAULTS, SettingsDialog
+from tavuro.ui import DayBar, SourceForm
+from tavuro.vod import Transport
 
 app = QApplication.instance() or QApplication([])
 
@@ -57,7 +57,7 @@ class EditPlaylist(unittest.TestCase):
         self.assertEqual(form.password.echoMode(), QLineEdit.Password)
 
     def test_backup_password_eye_shows_both_boxes(self):
-        from streampilot.ui import BackupPasswordDialog
+        from tavuro.ui import BackupPasswordDialog
         dialog = BackupPasswordDialog(None, saving=True)
         dialog.show()
         first, second = dialog.findChildren(QToolButton, "ShowPassword")
@@ -138,7 +138,7 @@ class SearchSorting(unittest.TestCase):
         return [r["name"][:7] for r in rows]
 
     def test_orders(self):
-        from streampilot.search import sort_results
+        from tavuro.search import sort_results
         self.assertEqual(self.names(sort_results(self.MOVIES, db.MOVIE, "added", True)),
                          ["UFC 334", "UFC 333", "UFC 289"])
         self.assertEqual(self.names(sort_results(self.MOVIES, db.MOVIE, "name", False)),
@@ -152,7 +152,7 @@ class SearchSorting(unittest.TestCase):
                          ["UFC 333", "UFC 334", "UFC 289"])
 
     def test_sort_choice_and_collapse_arrow(self):
-        from streampilot.search import SearchPage
+        from tavuro.search import SearchPage
         page = SearchPage(LogoStub(), LogoStub())
         self.addCleanup(page.deleteLater)
         page.show()
@@ -178,7 +178,7 @@ class SearchSorting(unittest.TestCase):
 
 class SeekStep(unittest.TestCase):
     def test_settings_offer_the_choices(self):
-        from streampilot.settings import SEEK_STEPS
+        from tavuro.settings import SEEK_STEPS
         dialog = SettingsDialog(dict(DEFAULTS))
         box = dialog.combos["seek_step"]
         self.assertEqual([box.itemData(i) for i in range(box.count())], SEEK_STEPS)
@@ -189,7 +189,7 @@ class SeekStep(unittest.TestCase):
 
     def test_shift_arrows_have_their_own_name(self):
         from PySide6.QtGui import QKeyEvent
-        from streampilot.ui import key_name
+        from tavuro.ui import key_name
         shift = QKeyEvent(QEvent.KeyPress, Qt.Key_Right, Qt.ShiftModifier)
         self.assertEqual(key_name(shift), "Shift+RIGHT")
         self.assertEqual(key_name(QKeyEvent(QEvent.KeyPress, Qt.Key_Up, Qt.NoModifier)), "UP")
@@ -197,7 +197,7 @@ class SeekStep(unittest.TestCase):
 
 class SettingsTextWraps(unittest.TestCase):
     def test_a_long_checkbox_wraps_instead_of_widening_the_page(self):
-        from streampilot.settings import WrapCheckBox
+        from tavuro.settings import WrapCheckBox
         box = WrapCheckBox("NVIDIA RTX Video Super Resolution: the graphics card upscales lower-resolution video")
         one_line = box.heightForWidth(4000)
         self.assertGreater(box.heightForWidth(220), one_line)
@@ -211,7 +211,7 @@ class SettingsTextWraps(unittest.TestCase):
 
 class LongLists(unittest.TestCase):
     def test_a_long_list_reads_pages_as_shown_and_keeps_only_a_few(self):
-        from streampilot.common import LazyRows, RowModel
+        from tavuro.common import LazyRows, RowModel
         reads = []
 
         def fetch(ids):
@@ -237,7 +237,7 @@ class LongLists(unittest.TestCase):
 
 class LiveBuffer(unittest.TestCase):
     def test_live_tv_waits_for_the_buffer_and_has_room_for_it(self):
-        from streampilot import player
+        from tavuro import player
         view = mock.Mock(live_buffer=0)
         self.assertEqual(player.VideoView._live_options(view), {})
         view.live_buffer = 5
@@ -247,7 +247,7 @@ class LiveBuffer(unittest.TestCase):
         self.assertGreaterEqual(int(player.VideoView._live_options(view)["demuxer_max_bytes"][:-3]), 300)
 
     def test_the_buffering_card_says_how_far_along(self):
-        from streampilot import banner
+        from tavuro import banner
         card = banner.render_buffering(1920, 1080, 3.2, 5.0, live_buffer=True)
         small = banner.render_buffering(640, 360, 3.2, 5.0)
         self.assertFalse(card.isNull())
@@ -256,7 +256,7 @@ class LiveBuffer(unittest.TestCase):
         self.assertFalse(banner.render_buffering(800, 450, 9.0, 5.0).isNull())
 
     def test_settings_offer_off_to_a_minute(self):
-        from streampilot.settings import LIVE_BUFFERS
+        from tavuro.settings import LIVE_BUFFERS
         dialog = SettingsDialog(dict(DEFAULTS))
         box = dialog.combos["live_buffer"]
         self.assertEqual([box.itemData(i) for i in range(box.count())], LIVE_BUFFERS)
@@ -267,7 +267,7 @@ class LiveBuffer(unittest.TestCase):
 
 class FontRoles(unittest.TestCase):
     def test_a_bold_only_face_is_kept_for_bold_and_skipped_for_lighter_text(self):
-        from streampilot import fonts
+        from tavuro import fonts
         weights = {"Din Only Bold": {"Bold": 700}, "Text Face": {"Regular": 400, "Bold": 700}}
         with mock.patch.object(fonts, "QFontDatabase") as db_:
             db_.hasFamily.side_effect = lambda family: family in weights
@@ -284,8 +284,8 @@ class FontRoles(unittest.TestCase):
 class SeriesCards(unittest.TestCase):
     def test_play_sits_on_the_poster_corner_inside_the_card(self):
         from PySide6.QtCore import QRect, QRectF
-        from streampilot.common import THEME
-        from streampilot.vod import PosterDelegate
+        from tavuro.common import THEME
+        from tavuro.vod import PosterDelegate
         cell = QRect(0, 0, THEME.cell.width(), THEME.cell.height())
         poster = PosterDelegate.poster_rect(cell)
         button = PosterDelegate.play_rect(cell)
@@ -299,7 +299,7 @@ class SeriesCards(unittest.TestCase):
 class ScheduleDoubleClick(unittest.TestCase):
     def test_says_and_does_what_fits_the_programme(self):
         import time
-        from streampilot.ui import MainWindow, ScheduleDelegate
+        from tavuro.ui import MainWindow, ScheduleDelegate
         now = time.time()
         past = {"start": now - 7200, "stop": now - 3600}
         later = {"start": now + 3600, "stop": now + 7200}
@@ -322,7 +322,7 @@ class ScheduleDoubleClick(unittest.TestCase):
 
 class RecordForCustomTime(unittest.TestCase):
     def test_limits(self):
-        from streampilot.ui import RecordTimeDialog
+        from tavuro.ui import RecordTimeDialog
         d = RecordTimeDialog("Channel")
         self.assertEqual(d.minutes(), 60)
         d.hours.setValue(99)
@@ -363,7 +363,7 @@ class TransportRecordButton(unittest.TestCase):
 
 class ReadableThemes(unittest.TestCase):
     def test_every_theme_and_accent(self):
-        from streampilot.common import ACCENTS, THEME, THEMES, contrast
+        from tavuro.common import ACCENTS, THEME, THEMES, contrast
         try:
             for theme in THEMES:
                 for accent in ACCENTS:
@@ -387,7 +387,7 @@ class ReadableThemes(unittest.TestCase):
 
 class ProviderTags(unittest.TestCase):
     def test_tiny_tags_become_badges(self):
-        from streampilot.common import name_and_tags
+        from tavuro.common import name_and_tags
         self.assertEqual(name_and_tags("AR 4K: MOVIES 1 ᵁᴴᴰ ³⁸⁴⁰ᵖ"), ("AR 4K: MOVIES 1", ("UHD", "3840P")))
         self.assertEqual(name_and_tags("TUBI: UFC ᴿᴬᵂ"), ("TUBI: UFC", ("RAW",)))
         self.assertEqual(name_and_tags("PT: RTP 1 HD ◉"), ("PT: RTP 1 HD ◉", ()))
@@ -397,11 +397,11 @@ class ProviderTags(unittest.TestCase):
 
 class ImdbLink(unittest.TestCase):
     def test_only_imdb_title_pages(self):
-        from streampilot.vod import imdb_url, open_imdb
+        from tavuro.vod import imdb_url, open_imdb
         self.assertEqual(imdb_url("tt0111161"), "https://www.imdb.com/title/tt0111161/")
         for bad in (None, "", "tt12", "nm0000001", "tt0111161/../x", "javascript:alert(1)"):
             self.assertIsNone(imdb_url(bad))
-        with mock.patch("streampilot.vod.QDesktopServices.openUrl") as opened:
+        with mock.patch("tavuro.vod.QDesktopServices.openUrl") as opened:
             open_imdb("https://evil.example/title/tt0111161/")
             open_imdb("file:///C:/Windows/notepad.exe")
             opened.assert_not_called()

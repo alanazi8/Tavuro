@@ -28,16 +28,18 @@ def main():
         fmt.setProfile(QSurfaceFormat.CoreProfile)
         QSurfaceFormat.setDefaultFormat(fmt)
 
-    from streampilot import APP_NAME, APP_VERSION, diagnostics, system
+    from tavuro import APP_NAME, APP_VERSION, diagnostics, system
+    system.move_old_data()
     diagnostics.setup(system.data_dir(), APP_VERSION)
     app = QApplication(sys.argv)
     app.setApplicationName(APP_NAME)
-    from streampilot import rtl
+    from tavuro import rtl
+    rtl.copy_old_settings()
     saved = rtl.app_settings()
     rtl.setup(app, saved.value("prefs/language", "") or "", saved.value("prefs/layout_direction", "") or "")
-    from streampilot.ui import MainWindow
+    from tavuro.ui import MainWindow
     base = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
-    app.setWindowIcon(QIcon(os.path.join(base, "assets", "streampilot.ico")))
+    app.setWindowIcon(QIcon(os.path.join(base, "assets", "tavuro.ico")))
     app.setStyle("Fusion")
     # libmpv requires the C numeric locale; Qt may have changed it.
     locale.setlocale(locale.LC_NUMERIC, "C")

@@ -23,6 +23,7 @@ from . import APP_NAME, APP_VERSION, i18n
 from .i18n import tr, trn
 from .db import (DEFAULT_PAST_DAYS, GUIDE, MOVIE, PARTS, SERIES, get_state, load_source, mark_updated, purge_guide,
                  save_server, search_key, set_state)
+from .web import ssl_context
 
 DEFAULT_UA = f"{APP_NAME}/{APP_VERSION}"
 EPG_KEEP_FUTURE = 4 * 86400
@@ -118,7 +119,7 @@ def download(url, user_agent, progress, label, stopped=lambda: False):
             shutil.copyfile(path, tmp)
             return tmp
         req = urllib.request.Request(url, headers={"User-Agent": user_agent or DEFAULT_UA})
-        with urllib.request.urlopen(req, timeout=READ_TIMEOUT) as resp, open(tmp, "wb") as out:
+        with urllib.request.urlopen(req, timeout=READ_TIMEOUT, context=ssl_context()) as resp, open(tmp, "wb") as out:
             done, last = 0, 0.0
             for chunk in chunks(resp, label, DOWNLOAD_DEADLINE, stopped):
                 out.write(chunk)
@@ -324,7 +325,7 @@ class Xtream:
             url += "&" + urllib.parse.urlencode(params)
         req = urllib.request.Request(url, headers={"User-Agent": self.src["user_agent"] or DEFAULT_UA})
         try:
-            with urllib.request.urlopen(req, timeout=READ_TIMEOUT) as resp:
+            with urllib.request.urlopen(req, timeout=READ_TIMEOUT, context=ssl_context()) as resp:
                 body = read_limited(resp, label, stopped=self.stopped)
         except urllib.error.HTTPError as e:
             raise SourceError(tr("{label}: HTTP {code} {reason}", label=label, code=e.code, reason=e.reason)) from None

@@ -8,7 +8,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from streampilot import backup, db, vault
+from tavuro import backup, db, vault
 
 FAST = mock.patch.multiple(backup, SCRYPT_N=2 ** 10)
 PIN = vault.hash_pin("2468")

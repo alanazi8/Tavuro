@@ -10,8 +10,8 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from streampilot import db, recorder
-from streampilot.recorder import Recorder, RecordingError, file_name
+from tavuro import db, recorder
+from tavuro.recorder import Recorder, RecordingError, file_name
 
 SEGMENTS = {f"/seg{i}.ts": bytes([i]) * 1000 for i in range(6)}
 
@@ -226,7 +226,7 @@ class Recording(unittest.TestCase):
 
 class FileNames(unittest.TestCase):
     def test_downloads_keep_the_file_type(self):
-        from streampilot.recorder import download_name
+        from tavuro.recorder import download_name
         self.assertEqual(download_name("Dune: Part Two (2024)", "http://h/movie/u/p/12.mkv"), "Dune  Part Two (2024).mkv")
         self.assertEqual(download_name("A", "http://h/a/index.m3u8"), "A.ts")
         self.assertEqual(download_name("A", "http://h/a/12.MP4?token=x"), "A.mp4")

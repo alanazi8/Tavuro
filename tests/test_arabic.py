@@ -12,7 +12,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from streampilot import i18n
+from tavuro import i18n
 
 FORMS = {"one", "two", "few", "many", "other"}
 
@@ -20,7 +20,7 @@ FORMS = {"one", "two", "few", "many", "other"}
 def texts_in_code():
     """Every tr("…") and trn("…", "…", n) text."""
     single, plural = set(), set()
-    for path in (ROOT / "streampilot").glob("*.py"):
+    for path in (ROOT / "tavuro").glob("*.py"):
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             name = getattr(node.func, "id", getattr(node.func, "attr", "")) if isinstance(node, ast.Call) else ""
             if name in ("tr", "trn"):

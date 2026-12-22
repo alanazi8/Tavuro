@@ -1,7 +1,7 @@
-StreamPilot for Mac: how to start it
-=====================================
+Tavuro for Mac: how to start it
+===============================
 
-StreamPilot is an IPTV player: it plays the channels, TV guide, catch-up, movies and series
+Tavuro is an IPTV player: it plays the channels, TV guide, catch-up, movies and series
 from your own provider (an Xtream Codes account or an M3U playlist). It comes with no channels
 of its own.
 
@@ -11,7 +11,7 @@ Setting up takes about 10 minutes the first time. After that, opening it takes s
 
 1. Install Homebrew (once)
 --------------------------
-Homebrew is a free, widely used installer for Mac tools. StreamPilot uses it to get Python and
+Homebrew is a free, widely used installer for Mac tools. Tavuro uses it to get Python and
 the video player (mpv). Skip this step if you already have it.
 
   a. Open the Terminal app (press Command + Space, type Terminal, press Return).
@@ -23,26 +23,26 @@ the video player (mpv). Skip this step if you already have it.
      run those too, then close Terminal and open it again.
 
 
-2. Unzip StreamPilot
---------------------
-Double-click the zip file. You get a folder called StreamPilot. Move it somewhere you'll keep
+2. Unzip Tavuro
+---------------
+Double-click the zip file. You get a folder called Tavuro. Move it somewhere you'll keep
 it, for example your Documents folder.
 
 
-3. Start StreamPilot
---------------------
+3. Start Tavuro
+---------------
   a. In Terminal, type   cd   followed by a space (don't press Return yet).
-  b. Drag the StreamPilot folder from Finder into the Terminal window: its location appears.
+  b. Drag the Tavuro folder from Finder into the Terminal window: its location appears.
      Now press Return.
   c. Type this and press Return:
 
         bash run-macos.sh
 
-The first time, this installs Python and mpv with Homebrew and StreamPilot's own parts
-(a few minutes, about 350 MB). Then StreamPilot opens.
+The first time, this installs Python and mpv with Homebrew and Tavuro's own parts
+(a few minutes, about 350 MB). Then Tavuro opens.
 
 Every time you want to use it later, repeat step 3 (cd to the folder, then bash run-macos.sh).
-Keep the Terminal window open while you watch: closing it closes StreamPilot.
+Keep the Terminal window open while you watch: closing it closes Tavuro.
 
 
 4. First use
@@ -51,8 +51,8 @@ Keep the Terminal window open while you watch: closing it closes StreamPilot.
     "Add M3U playlist" (a web address or a file). The channels and TV guide then load; a big
     playlist can take a minute the first time.
   - macOS may ask whether "python" can use your login keychain. Click Always Allow:
-    StreamPilot keeps your provider login there, encrypted.
-  - The menu bar says "Python" instead of StreamPilot. That's normal when it runs this way.
+    Tavuro keeps your provider login there, encrypted.
+  - The menu bar says "Python" instead of Tavuro. That's normal when it runs this way.
   - Press F1 (or the ? button) for the keyboard shortcuts.
 
 
@@ -60,9 +60,9 @@ Worth knowing
 -------------
   - Right-click almost anything for more: Record a program, Download a movie or episode,
     Add to favorites. The Recordings button at the top lists recordings and downloads; the files
-    go to Movies/StreamPilot Recordings.
-  - A recording only happens while StreamPilot is running, so leave it (and its Terminal window)
-    open. With Settings > Recording > "Closing the window keeps StreamPilot running", closing the
+    go to Movies/Tavuro Recordings.
+  - A recording only happens while Tavuro is running, so leave it (and its Terminal window)
+    open. With Settings > Recording > "Closing the window keeps Tavuro running", closing the
     window leaves an icon in the menu bar at the top of the screen instead.
   - Settings (the gear, top right) has themes, text size, picture quality, smooth motion, a
     parental PIN, and Backup to move everything to another computer.
@@ -76,24 +76,24 @@ window, which shows their colors correctly. There:
   Left / Right   back / forward (by the time set in Settings > Player, 10 seconds at first)
   Up / Down      volume
   F              leave or enter fullscreen
-  Q              close it and go back to StreamPilot (your place is saved; press Resume)
-Everything else plays inside StreamPilot.
+  Q              close it and go back to Tavuro (your place is saved; press Resume)
+Everything else plays inside Tavuro.
 
 
 If something goes wrong
 -----------------------
   - "brew: command not found": step 1 isn't finished. Run the "Next steps" commands Homebrew
     printed, then close and reopen Terminal.
-  - "No such file or directory: run-macos.sh": Terminal isn't in the StreamPilot folder.
+  - "No such file or directory: run-macos.sh": Terminal isn't in the Tavuro folder.
     Do step 3 again (cd, a space, drag the folder in, Return).
   - The app doesn't open or a video won't play: copy the last lines Terminal shows and send
-    them to whoever gave you StreamPilot.
+    them to whoever gave you Tavuro.
 
 
 Removing it
 -----------
-Delete the StreamPilot folder. To remove your saved playlists and settings too, delete
-  ~/Library/Application Support/StreamPilot
+Delete the Tavuro folder. To remove your saved playlists and settings too, delete
+  ~/Library/Application Support/Tavuro
 (in Finder: Go menu > Go to Folder, paste that, press Return), and in the Keychain Access app
-remove the item named StreamPilot. Homebrew, Python and mpv stay installed; "brew uninstall mpv
+remove the item named Tavuro. Homebrew, Python and mpv stay installed; "brew uninstall mpv
 python@3.13" removes those.

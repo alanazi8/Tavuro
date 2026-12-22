@@ -11,8 +11,8 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from streampilot import sources
-from streampilot.player import VideoView, safe_lang
+from tavuro import sources
+from tavuro.player import VideoView, safe_lang
 from test_guide import GuideCase, xmltv
 
 U, P = sources.USER_TOKEN, sources.PASS_TOKEN
@@ -40,7 +40,7 @@ class LoginGoesOnlyToItsOwnServer(unittest.TestCase):
         self.assertNotIn("pw-A", sources.stream_address(m3u, f"http://lists.test/{U}/{P}/1.ts"))
 
     def test_replays_use_the_playlist_the_row_came_from(self):
-        from streampilot import ui
+        from tavuro import ui
         win = mock.MagicMock()
         win._playing_kind.return_value = ui.LIVE
         row = {"id": 1, "name": "A one", "url": "x"}
@@ -172,7 +172,7 @@ class ImpossibleDates(GuideCase):
         self.assertEqual(sources.account_summary({"user_info": {"exp_date": "1900000000"}})["expires"], 1900000000)
 
     def test_showing_a_stored_bad_value_never_raises(self):
-        from streampilot import common, ui
+        from tavuro import common, ui
         for bad in (-62135683140, 253402387139, 10 ** 15):
             self.assertEqual(common.day_name(bad), "")
             self.assertEqual(common.day_offset(bad), 0)
@@ -183,7 +183,7 @@ class OldBackupHoldsNoLogin(unittest.TestCase):
     def test_logins_and_addresses_are_blanked_and_the_file_compacted(self):
         import sqlite3
         import tempfile
-        from streampilot import db
+        from tavuro import db
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
             path = Path(d) / db.BACKUP_NAME
             b = sqlite3.connect(path)
@@ -204,7 +204,7 @@ class OldBackupHoldsNoLogin(unittest.TestCase):
             b.close()
 
     def test_no_backup_is_fine(self):
-        from streampilot import db
+        from tavuro import db
         db.scrub_backup(Path("does-not-exist") / db.BACKUP_NAME)
 
 
@@ -228,7 +228,7 @@ class PlaylistNamedLogins(unittest.TestCase):
 
 class MacDolbyVisionWindow(unittest.TestCase):
     def test_the_window_has_the_apps_keys_and_volume(self):
-        from streampilot import player
+        from tavuro import player
         args = player.dolby_vision_args("/opt/homebrew/bin/mpv", "/tmp/sp/mpv.sock", "UA/1", "/tmp/sp/input.conf",
                                         volume=140, muted=False)
         self.assertEqual(args[0], "/opt/homebrew/bin/mpv")
@@ -245,7 +245,7 @@ class MacDolbyVisionWindow(unittest.TestCase):
         self.assertNotIn("seek", live)
 
     def test_the_address_is_not_on_the_command_line(self):
-        from streampilot import player
+        from tavuro import player
         args = player.dolby_vision_args("/opt/homebrew/bin/mpv", "/tmp/sp/mpv.sock", "UA/1")
         joined = " ".join(args)
         self.assertNotIn("http", joined.replace("protocol_whitelist=[http,https", ""))
@@ -258,19 +258,19 @@ class MacDolbyVisionWindow(unittest.TestCase):
 class PortableCopy(unittest.TestCase):
     def test_marker_next_to_the_exe_selects_its_data_folder(self):
         import tempfile
-        from streampilot import system
+        from tavuro import system
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
-            exe = Path(d) / "StreamPilot.exe"
+            exe = Path(d) / "Tavuro.exe"
             with mock.patch.object(sys, "frozen", True, create=True), mock.patch.object(sys, "executable", str(exe)):
                 self.assertIsNone(system.portable_dir())
                 (Path(d) / system.PORTABLE_MARKER).write_text("portable")
                 self.assertEqual(system.portable_dir(), Path(d).resolve() / "data")
                 with mock.patch.dict(os.environ, {}, clear=False):
-                    os.environ.pop("STREAMPILOT_DATA_DIR", None)
+                    os.environ.pop("TAVURO_DATA_DIR", None)
                     self.assertEqual(system.data_dir(), Path(d).resolve() / "data")
 
     def test_running_from_source_is_never_portable(self):
-        from streampilot import system
+        from tavuro import system
         self.assertIsNone(system.portable_dir())
 
 

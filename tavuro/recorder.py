@@ -2,7 +2,7 @@
 
 The stream is saved as the provider sends it, with nothing decoded or converted: an MPEG-TS stream is written to the
 file as it arrives; an HLS stream (.m3u8) has its segments fetched in turn and joined. That uses next to no CPU and
-keeps the full quality. The result is a .ts file that StreamPilot, mpv, VLC and most players open.
+keeps the full quality. The result is a .ts file that Tavuro, mpv, VLC and most players open.
 
 Each recording runs in a thread of its own. The window reads its progress (state, size, error) on a timer, so
 nothing here touches Qt.
@@ -17,6 +17,7 @@ import urllib.parse
 import urllib.request
 
 from .i18n import tr
+from .web import ssl_context
 
 DEFAULT_UA = "Mozilla/5.0"
 CHUNK = 1 << 16
@@ -67,8 +68,8 @@ def _web_opener():
     """urllib's default opener also opens file:, ftp: and data:, and a provider writes these addresses."""
     opener = urllib.request.OpenerDirector()
     for handler in (urllib.request.ProxyHandler(), urllib.request.UnknownHandler(), urllib.request.HTTPHandler(),
-                    urllib.request.HTTPSHandler(), urllib.request.HTTPDefaultErrorHandler(), _WebOnlyRedirects(),
-                    urllib.request.HTTPErrorProcessor()):
+                    urllib.request.HTTPSHandler(context=ssl_context()), urllib.request.HTTPDefaultErrorHandler(),
+                    _WebOnlyRedirects(), urllib.request.HTTPErrorProcessor()):
         opener.add_handler(handler)
     return opener
 
@@ -268,7 +269,7 @@ class KeepAwake:
         elif sys.platform == "darwin":
             import subprocess
             if on:
-                try:  # -i: no idle sleep, -w: only while StreamPilot runs
+                try:  # -i: no idle sleep, -w: only while Tavuro runs
                     self._process = subprocess.Popen(["/usr/bin/caffeinate", "-i", "-w", str(os.getpid())])
                 except OSError:
                     self._process = None

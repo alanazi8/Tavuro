@@ -7,7 +7,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from streampilot import externals
+from tavuro import externals
 
 URL = "http://host:8080/movie/me/s3cret/123.mkv"
 

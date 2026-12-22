@@ -7,7 +7,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from streampilot import sources
+from tavuro import sources
 from test_guide import DAY, HOUR, GuideCase, xmltv
 
 START = 1_800_000_000

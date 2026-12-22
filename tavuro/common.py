@@ -295,6 +295,8 @@ QPushButton#ListHeader {{ background: transparent; border: 1px solid transparent
     font-size: {pt(9)}; padding: {px(5)}px {px(10)}px; text-align: left; border-radius: {px(8)}px; }}
 QPushButton#ListHeader:hover {{ background: {c['hover2']}; color: {c['text']}; }}
 
+QProgressBar {{ background: {c['hover2']}; border: none; border-radius: {px(3)}px; }}
+QProgressBar::chunk {{ background: {c['accent']}; border-radius: {px(3)}px; }}
 QProgressBar#Busy {{ background: {c['hover2']}; border: none; border-radius: 2px; }}
 QProgressBar#Busy::chunk {{ background: {c['accent']}; border-radius: 2px; }}
 

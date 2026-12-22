@@ -26,7 +26,7 @@
 - **Split `ui.py`** (over 5,500 lines) into live, movies and series, search, and guide.
 
 ## Dolby Vision inside the Mac app
-Profile 5 titles open in mpv's own window, because StreamPilot's OpenGL picture shows them purple.
+Profile 5 titles open in mpv's own window, because Tavuro's OpenGL picture shows them purple.
 
 - **Check first:** has mpv added Vulkan or Metal to its render API, or window embedding on macOS? Either would solve this.
 - **Not tried yet:** FFmpeg's `libplacebo` filter, set only for these titles:

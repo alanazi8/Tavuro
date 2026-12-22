@@ -13,6 +13,7 @@ from PySide6.QtCore import QThread, Signal
 
 from . import APP_NAME, APP_VERSION, db
 from .i18n import tr
+from .web import ssl_context
 
 BASE_URL = "https://datasets.imdbws.com/"
 DB_PATH = db.data_dir() / "imdb.db"
@@ -131,7 +132,7 @@ class Updater:
 
     def _lines(self, name):
         request = urllib.request.Request(BASE_URL + name, headers={"User-Agent": f"{APP_NAME}/{APP_VERSION}"})
-        with urllib.request.urlopen(request, timeout=30) as response:
+        with urllib.request.urlopen(request, timeout=30, context=ssl_context()) as response:
             text = io.TextIOWrapper(gzip.GzipFile(fileobj=response), encoding="utf-8", newline="\n")
             next(text, None)
             for i, line in enumerate(text):

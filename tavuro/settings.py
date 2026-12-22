@@ -24,7 +24,7 @@ DEFAULTS = dict(
     live_buffer=0, mark_earlier="ask",
     decoder="hardware", guide_past_days=DEFAULT_PAST_DAYS, autoplay_catchup=True, play_last_channel=True,
     update_live=DEFAULT_UPDATE_DAYS, update_guide=DEFAULT_UPDATE_DAYS, update_movie=DEFAULT_UPDATE_DAYS,
-    update_series=DEFAULT_UPDATE_DAYS,
+    update_series=DEFAULT_UPDATE_DAYS, app_update="daily",
 )
 OLD_TEXT_SIZES = {"85": 85, "100": 100, "115": 100, "130": 115, "150": 130}
 BANNER_SECS = [0, 1, 2, 3, 5, 8, 12, 20]
@@ -70,7 +70,7 @@ def load_prefs(settings):
 
 def default_record_folder():
     videos = QStandardPaths.writableLocation(QStandardPaths.MoviesLocation) or os.path.expanduser("~")
-    return os.path.normpath(os.path.join(videos, "StreamPilot Recordings"))
+    return os.path.normpath(os.path.join(videos, "Tavuro Recordings"))
 
 
 def record_folder(prefs):
@@ -314,6 +314,7 @@ class SettingsDialog(PrefsDialog):
 
     clearGuide = Signal()
     updateNow = Signal(str)
+    checkVersion = Signal()
     setPin = Signal()
     removePin = Signal()
     backupRequested = Signal()
@@ -336,7 +337,7 @@ class SettingsDialog(PrefsDialog):
             (tr("Follow the language"), ""), (tr("Always left to right"), "ltr")])
         hint(form, tr("Arabic runs the screens from right to left. Always left to right keeps them as they are in "
                       "English, with "
-                      "Arabic text. A change shows once StreamPilot restarts."))
+                      "Arabic text. A change shows once Tavuro restarts."))
         combo(form, tr("Theme"), "theme", [(t["label"], k) for k, t in THEMES.items()])
         combo(form, tr("Accent color"), "accent", [(label, k, _swatch(color)) for k, (label, color) in ACCENTS.items()])
         combo(form, tr("Text size"), "text_scale", [(f"{n}%" + (DEFAULT_MARK if n == 100 else ""), n)
@@ -376,7 +377,7 @@ class SettingsDialog(PrefsDialog):
         self.autoplay_catchup = WrapCheckBox(tr("Play the next catch-up program automatically"))
         self.autoplay_catchup.toggled.connect(lambda on: self._set("autoplay_catchup", on))
         form.addRow("", self.autoplay_catchup)
-        self.play_last = WrapCheckBox(tr("Play the last channel when StreamPilot starts"))
+        self.play_last = WrapCheckBox(tr("Play the last channel when Tavuro starts"))
         self.play_last.toggled.connect(lambda on: self._set("play_last_channel", on))
         form.addRow("", self.play_last)
         combo(form, tr("Preferred audio"), "audio_lang", [(tr("Stream default"), "")] + LANGUAGES)
@@ -429,7 +430,7 @@ class SettingsDialog(PrefsDialog):
         self.external = QComboBox()
         self.external.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.external.setMinimumContentsLength(14)
-        self.external.addItem(tr("StreamPilot  (built in, default)"), "")
+        self.external.addItem(tr("Tavuro  (built in, default)"), "")
         for key, path in externals.installed().items():
             self.external.addItem(externals.PLAYERS[key][0], key)
         self.external.addItem(tr("Another program…"), externals.CUSTOM)
@@ -456,6 +457,19 @@ class SettingsDialog(PrefsDialog):
 
         updates, form = page()
         self.update_times = {}
+        form.addRow(QLabel(tr("New versions of Tavuro"), objectName="NowTitle"))
+        combo(form, tr("Look for one"), "app_update", [
+            (tr("Once a day  (default)"), "daily"), (tr("Once a week"), "weekly"), (tr("Never"), "never")])
+        row = QHBoxLayout()
+        self.version_status = QLabel(objectName="Dim", wordWrap=True)
+        look = QPushButton("  " + tr("Check now"), clicked=lambda: self.checkVersion.emit())
+        look.setIcon(icons.icon("download", selected_color=None))
+        row.addWidget(self.version_status, 1)
+        row.addWidget(look, 0, Qt.AlignTop)
+        form.addRow("", row)
+        hint(form, tr("Tavuro asks GitHub for its newest version and sends nothing about you. A small card tells you "
+                      "when there is one, and nothing installs by itself."))
+        form.addRow(QLabel(tr("Your playlists"), objectName="NowTitle"))
         intro = QLabel(tr("Each part of your playlists updates on its own, so a slow connection never has to download "
                           "everything at once. Choose how often each one updates by itself, or update it now."),
                        objectName="Dim", wordWrap=True)
@@ -500,13 +514,13 @@ class SettingsDialog(PrefsDialog):
         self.imdb = WrapCheckBox(tr("Show IMDb ratings on movies and series"))
         self.imdb.toggled.connect(lambda on: self._set("imdb", on))
         form.addRow(self.imdb)
-        note = QLabel(tr("Ratings come from IMDb's free datasets (information courtesy of IMDb, www.imdb.com, "
-                         "for personal and non-commercial use). It downloads about 240 MB once, in the "
-                         "background, then about 9 MB a week for new scores and the title list once a month. "
-                         "Titles are matched by name and year, so some can't be found.\n\n"
+        # IMDb asks for its first two sentences word for word, so a translation keeps them in English too.
+        note = QLabel(tr("Information courtesy of IMDb (https://www.imdb.com). Used with permission.\n\n"
+                         "Ratings come from IMDb's free datasets, for personal and non-commercial use. The app "
+                         "downloads about 240 MB once, in the background, then about 9 MB a week for new scores and "
+                         "the title list once a month. Titles are matched by name and year, so some can't be found.\n\n"
                          "Movies and series get a yellow IMDb badge next to the provider's ★ rating, and the Movies "
-                         "and "
-                         "Series sort buttons get \"Highest rated (IMDb)\"."), objectName="Dim", wordWrap=True)
+                         "and Series sort buttons get \"Highest rated (IMDb)\"."), objectName="Dim", wordWrap=True)
         form.addRow(note)
         tabs.addTab(ratings, tr("Ratings"))
 
@@ -525,7 +539,7 @@ class SettingsDialog(PrefsDialog):
                          "need "
                          "the PIN to open; until it's entered, their channels, movies and series are left out of All, "
                          "Favorites, Recently watched, Continue watching, search and channel numbers. Once entered, "
-                         "they stay open until StreamPilot closes (right-click a category › Lock again now).\n\n"
+                         "they stay open until Tavuro closes (right-click a category › Lock again now).\n\n"
                          "Only a salted hash of the PIN is stored. Removing the PIN unlocks every category."),
                       objectName="Dim", wordWrap=True)
         form.addRow(note)
@@ -546,14 +560,14 @@ class SettingsDialog(PrefsDialog):
         self.keep_awake = WrapCheckBox(tr("Keep the computer awake while recordings are waiting or recording"))
         self.keep_awake.toggled.connect(lambda on: self._set("record_keep_awake", on))
         form.addRow("", self.keep_awake)
-        self.to_tray = WrapCheckBox(tr("Closing the window keeps StreamPilot running in the system tray"))
+        self.to_tray = WrapCheckBox(tr("Closing the window keeps Tavuro running in the system tray"))
         self.to_tray.toggled.connect(lambda on: self._set("close_to_tray", on))
         form.addRow("", self.to_tray)
         form.addRow(QLabel(
             tr("Record a program from the TV guide, a channel's schedule or search (right-click › Record), or what "
                "you're watching (right-click the video). A program from the archive can be downloaded the same way. "
                "The Recordings button at the top lists them, to play, stop or delete.\n\n"
-               "StreamPilot has to be running for a recording to happen; minimized or in the tray is fine, and the "
+               "Tavuro has to be running for a recording to happen; minimized or in the tray is fine, and the "
                "screen may be off. With the first box ticked, the computer doesn't go to sleep by itself while "
                "something is waiting to record. Recordings start a minute early and run three minutes past the "
                "guide's end.\n\n"
@@ -563,7 +577,7 @@ class SettingsDialog(PrefsDialog):
 
         backup_page, form = page()
         form.addRow(QLabel(tr("Save your playlists, their logins and your own things to one file, to keep it safe or "
-                              "to move StreamPilot to another computer."), wordWrap=True))
+                              "to move Tavuro to another computer."), wordWrap=True))
         backup_buttons = QHBoxLayout()
         save = QPushButton("  " + tr("Back up to a file…"), clicked=lambda: self.backupRequested.emit())
         save.setIcon(icons.icon("folder", selected_color=None))
@@ -582,7 +596,7 @@ class SettingsDialog(PrefsDialog):
                "restore.\n\n"
                "Logins and addresses are encrypted with a password you choose; you need it to restore. Restoring adds "
                "the backup's playlists to the ones here (a playlist that's already here gets the backup's favorites "
-               "and the like added to it), replaces these settings, and restarts StreamPilot."),
+               "and the like added to it), replaces these settings, and restarts Tavuro."),
             objectName="Dim", wordWrap=True))
         tabs.addTab(backup_page, tr("Backup"))
 
@@ -599,6 +613,9 @@ class SettingsDialog(PrefsDialog):
         self.pin_state.setText(tr("A PIN is set.") if has_pin else tr("No PIN is set: nothing is locked."))
         self.pin_button.setText(tr("Change PIN…") if has_pin else tr("Set PIN…"))
         self.remove_pin_button.setEnabled(has_pin)
+
+    def set_version_status(self, text):
+        self.version_status.setText(i18n.shown(text))
 
     def set_update_times(self, times):
         for part, label in self.update_times.items():

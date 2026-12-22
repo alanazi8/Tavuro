@@ -14,11 +14,11 @@ from PySide6.QtCore import QObject, QSettings, QSize, Signal
 from PySide6.QtGui import QFontInfo, QStandardItemModel
 from PySide6.QtWidgets import QApplication
 
-from streampilot import banner, db, icons
-from streampilot.common import THEME
-from streampilot.settings import DEFAULTS, SettingsDialog, load_prefs
-from streampilot.ui import CARD_ROLE, HintListView, SourcesDialog, WelcomePage, idle_card
-from streampilot.vod import placeholder_pixmap
+from tavuro import banner, db, icons
+from tavuro.common import THEME
+from tavuro.settings import DEFAULTS, SettingsDialog, load_prefs
+from tavuro.ui import CARD_ROLE, HintListView, SourcesDialog, WelcomePage, idle_card
+from tavuro.vod import placeholder_pixmap
 
 app = QApplication.instance() or QApplication([])
 NAMES = ["live", "guide", "movie", "series", "search", "refresh", "catchup", "playlists", "settings", "help", "star",
@@ -159,7 +159,7 @@ class TextSize(unittest.TestCase):
 
 class Dialogs(unittest.TestCase):
     def test_help_finds_shortcuts(self):
-        from streampilot.help import HelpDialog
+        from tavuro.help import HelpDialog
         dialog = HelpDialog()
         dialog.show()
         dialog.filter.setText("subtitle")

@@ -14,8 +14,8 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QTextDocument
 from PySide6.QtWidgets import QApplication
 
-from streampilot import backup, db, sources, vault
-from streampilot.common import rich_safe
+from tavuro import backup, db, sources, vault
+from tavuro.common import rich_safe
 from test_guide import GuideCase
 
 app = QApplication.instance() or QApplication([])
@@ -43,13 +43,13 @@ class ProviderTextShowsAsWritten(unittest.TestCase):
         self.assertEqual(rich_safe(""), "")
 
     def test_record_dialog_label_is_plain_text(self):
-        from streampilot.ui import RecordTimeDialog
+        from tavuro.ui import RecordTimeDialog
         dialog = RecordTimeDialog(self.NAME)
         self.assertEqual(dialog.question.textFormat(), Qt.PlainText)
         self.assertIn(self.NAME, dialog.question.text())
 
     def test_recordings_tooltips_are_escaped(self):
-        from streampilot.recordings import RecordingsDialog
+        from tavuro.recordings import RecordingsDialog
         row = {"id": 1, "kind": "live", "start": time.time(), "stop": time.time() + 60, "status": "done",
                "error": "", "size": 0, "title": self.NAME, "channel": self.NAME, "path": ""}
         lib = mock.Mock(recordings=lambda: [row])
@@ -60,7 +60,7 @@ class ProviderTextShowsAsWritten(unittest.TestCase):
 
 class ExternalPlayerGetsWebAddressesOnly(unittest.TestCase):
     def test_network_and_local_paths_never_reach_the_file_system(self):
-        from streampilot import externals
+        from tavuro import externals
         program = Path(__file__)
         for url in (r"\\attacker\share\x.mkv", "//attacker/share/x.mkv", "file:////attacker/share/x.mkv",
                     r"C:\Windows\win.ini", "screen://", "dshow://"):

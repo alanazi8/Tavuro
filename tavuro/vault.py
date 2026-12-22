@@ -5,11 +5,13 @@ import hmac
 import os
 import sys
 
+from . import APP_NAME, OLD_NAME
+
 PREFIX = "dpapi:"
 KEYRING_PREFIX = "kr1:"
 PREFIXES = (PREFIX, KEYRING_PREFIX)
-KEYRING_SERVICE, KEYRING_KEY = "StreamPilot", "library-key"
-ENTROPY = b"StreamPilot library secrets v1"
+KEYRING_KEY = "library-key"
+ENTROPY = b"StreamPilot library secrets v1"  # the old name stays: saved logins open only with it
 PIN_ITERATIONS = 200_000
 # A stored hash names its own iteration count: past this many, a check would freeze the window.
 MAX_PIN_ITERATIONS = 1_000_000
@@ -65,10 +67,11 @@ class _KeyringAesGcm:
         if store is None:
             import keyring as store
         self.InvalidTag = InvalidTag
-        key = store.get_password(KEYRING_SERVICE, KEYRING_KEY)
+        key = store.get_password(APP_NAME, KEYRING_KEY)
         if not key:
-            key = base64.b64encode(AESGCM.generate_key(bit_length=256)).decode("ascii")
-            store.set_password(KEYRING_SERVICE, KEYRING_KEY, key)
+            key = (store.get_password(OLD_NAME, KEYRING_KEY)
+                   or base64.b64encode(AESGCM.generate_key(bit_length=256)).decode("ascii"))
+            store.set_password(APP_NAME, KEYRING_KEY, key)
         self.aead = AESGCM(base64.b64decode(key))
 
     def protect(self, data):

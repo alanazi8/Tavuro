@@ -9,9 +9,9 @@ import urllib.request
 from . import APP_VERSION, vault
 from .i18n import tr
 
-FORMAT = "StreamPilot backup"
+FORMAT, OLD_FORMAT = "Tavuro backup", "StreamPilot backup"
 VERSION = 2  # 2: the parental PIN hash is sealed with the logins (1 kept it with the plain settings)
-EXTENSION = ".spbackup"
+EXTENSION, OLD_EXTENSION = ".tavuro", ".spbackup"
 MAX_SIZE = 64 * 1024 * 1024
 MIN_PASSWORD = 6
 SCRYPT_N, SCRYPT_R, SCRYPT_P = 2 ** 15, 8, 1
@@ -137,15 +137,15 @@ def write(path, backup):
 def read(path):
     try:
         if os.path.getsize(path) > MAX_SIZE:
-            raise BackupError(tr("This file is too big to be a StreamPilot backup."))
+            raise BackupError(tr("This file is too big to be a Tavuro backup."))
         with open(path, encoding="utf-8") as f:
             data = json.load(f)
     except (OSError, UnicodeDecodeError, ValueError) as e:
-        raise BackupError(tr("This file isn't a StreamPilot backup, or it's damaged.")) from e
-    if not isinstance(data, dict) or data.get("format") != FORMAT:
-        raise BackupError(tr("This file isn't a StreamPilot backup."))
+        raise BackupError(tr("This file isn't a Tavuro backup, or it's damaged.")) from e
+    if not isinstance(data, dict) or data.get("format") not in (FORMAT, OLD_FORMAT):
+        raise BackupError(tr("This file isn't a Tavuro backup."))
     if not isinstance(data.get("version"), int) or data["version"] > VERSION:
-        raise BackupError(tr("This backup was made by a newer StreamPilot. Update StreamPilot first."))
+        raise BackupError(tr("This backup was made by a newer Tavuro. Update Tavuro first."))
     if not isinstance(data.get("playlists"), list) or not isinstance(data.get("settings"), dict) \
             or not isinstance(data.get("logins"), dict):
         raise BackupError(tr("This backup is damaged."))

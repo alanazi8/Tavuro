@@ -189,7 +189,7 @@ def mpv_app():
 
 
 def dolby_vision_keys(live, seek_step):
-    """input.conf for the Dolby Vision window: the arrows, wheel and + / − work as in StreamPilot's own fullscreen.
+    """input.conf for the Dolby Vision window: the arrows, wheel and + / − work as in Tavuro's own fullscreen.
     Movies and episodes: ← → skip seek_step seconds, Shift+← → a minute, ↑ ↓ volume. Live TV: the arrows are
     volume (there are no channels to change in that window). mpv's own keys (Space, M, F, Q …) stay as they are."""
     lines = ["UP add volume 5", "DOWN add volume -5", "WHEEL_UP add volume 5", "WHEEL_DOWN add volume -5",
@@ -215,7 +215,7 @@ def dolby_vision_args(program, ipc_path, user_agent, input_conf=None, volume=Non
         "--osc=yes", "--sub-auto=no", f"--sub-font={MPV_FONT}", "--cache=yes", "--demuxer-max-bytes=96MiB",
         "--network-timeout=20", f"--stream-lavf-o={MPV_OPTIONS['stream_lavf_o']}",
         f"--demuxer-lavf-o={ALLOWED_PROTOCOLS}", f"--user-agent={user_agent or 'Mozilla/5.0'}",
-        "--title=StreamPilot · Dolby Vision", f"--input-ipc-server={ipc_path}",
+        "--title=Tavuro · Dolby Vision", f"--input-ipc-server={ipc_path}",
     ]
 
 
@@ -224,7 +224,7 @@ class _DolbyVisionWindow(QObject):
 
     It's the mpv program, not libmpv in our process: only as an app of its own does mpv on macOS get the keyboard,
     and its Vulkan output (gpu-next) converts Dolby Vision's colors, which the in-app OpenGL picture can't.
-    StreamPilot talks to it over mpv's JSON control socket, in a folder only this account can open: it sends the
+    Tavuro talks to it over mpv's JSON control socket, in a folder only this account can open: it sends the
     address and start position, reads the position back for resuming, and learns whether the title reached its end."""
     position = Signal(float, float)
     closed = Signal(bool)
@@ -232,7 +232,7 @@ class _DolbyVisionWindow(QObject):
     def __init__(self, program, url, user_agent, file_options, parent=None, live=False, seek_step=10, volume=None,
                  muted=False):
         super().__init__(parent)
-        self._dir = tempfile.mkdtemp(prefix="streampilot-")
+        self._dir = tempfile.mkdtemp(prefix="tavuro-")
         self._ipc = os.path.join(self._dir, "mpv.sock")
         keys = os.path.join(self._dir, "input.conf")
         with open(keys, "w", encoding="utf-8") as f:
@@ -390,8 +390,8 @@ class VideoView(_Surface):
         self._pending_load = False
         self._dv = None
         options = dict(MPV_OPTIONS)
-        if os.environ.get("STREAMPILOT_MPV_LOG"):
-            options.update(log_file=os.environ["STREAMPILOT_MPV_LOG"], msg_level="all=v")
+        if os.environ.get("TAVURO_MPV_LOG"):
+            options.update(log_file=os.environ["TAVURO_MPV_LOG"], msg_level="all=v")
         if MACOS:
             options.pop("gpu_api", None)
             self._mpv = mpv.MPV(log_handler=diagnostics.mpv_log, loglevel="v", **dict(options, vo="libmpv"))

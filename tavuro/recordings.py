@@ -14,7 +14,7 @@ from .common import THEME, day_and_time, day_name, rich_safe
 
 STATUS = {
     "scheduled": tr("Waiting"), "recording": tr("● Recording"), "done": tr("Done"), "stopped": tr("Stopped early"),
-    "failed": tr("Failed"), "missed": tr("Missed (StreamPilot was closed)"),
+    "failed": tr("Failed"), "missed": tr("Missed (Tavuro was closed)"),
 }
 DOWNLOAD_STATUS = dict(STATUS, scheduled=tr("Waiting (one download at a time)"), recording=tr("↓ Downloading"),
                        stopped=tr("Stopped early"), missed=tr("Missed"))

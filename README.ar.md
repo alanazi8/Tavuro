@@ -2,11 +2,13 @@
 
 &rlm;[English](README.md) | **العربية**
 
-# &rlm;StreamPilot
+# &rlm;Tavuro
 
 مشغّل IPTV لأنظمة Windows وmacOS وLinux: قوائم تشغيل M3U وحسابات Xtream Codes، ودليل برامج مع الإعادة، وتسجيل، وأفلام ومسلسلات تكملها من حيث توقفت. واجهته بالعربية والإنجليزية.
 
 لا يأتي التطبيق بأي قنوات أو محتوى. أضف قائمة تشغيلك أو حسابك من مزوّد خدمة يحق لك استخدامه. اضغط **F1** داخل التطبيق لعرض الاختصارات.
+
+بُني هذا التطبيق بمساعدة [Claude](https://claude.com)، مساعد الذكاء الاصطناعي من Anthropic.
 
 ## التثبيت
 
@@ -38,11 +40,11 @@ python3 -m venv .venv
 
 يبدأ التطبيق بلغة جهازك إن كانت العربية أو الإنجليزية. لتغييرها: **الإعدادات** › **المظهر** › **اللغة**، ثم أعد تشغيل التطبيق. تُعرض الشاشات مع العربية من اليمين إلى اليسار، ويمكنك من خيار **اتجاه الواجهة** تحتها إبقاؤها من اليسار إلى اليمين مع بقاء النص بالعربية.
 
-كل النصوص العربية في الملف <code dir="ltr">streampilot/translations/ar.json</code>: النص الإنجليزي أولًا ثم ترجمته. عدّل النص العربي فقط، ثم أعد تشغيل التطبيق.
+كل النصوص العربية في الملف <code dir="ltr">tavuro/translations/ar.json</code>: النص الإنجليزي أولًا ثم ترجمته. عدّل النص العربي فقط، ثم أعد تشغيل التطبيق.
 
 ## البناء على Windows
 
-تحتاج إلى Python 3.14 (64 بت).
+تحتاج إلى Python 3.14 (64 بت)، وإلى [GitHub CLI](https://cli.github.com) مع تسجيل الدخول فيه (يسجّل المصدر الدقيق لكل نسخة من libmpv كما تطلب رخصة GPL).
 
 </div>
 
@@ -57,7 +59,7 @@ python -m venv .venv
 <div dir="rtl">
 
 - &rlm;<code dir="ltr">update_libmpv.ps1</code> ينزّل libmpv. الخيار <code dir="ltr">-Check</code> يخبرك إن وُجد إصدار أحدث، والخيار <code dir="ltr">-Rollback</code> يتراجع عن التحديث.
-- &rlm;<code dir="ltr">build.ps1</code> يبني التطبيق في <code dir="ltr">dist\StreamPilot\StreamPilot.exe</code>.
+- &rlm;<code dir="ltr">build.ps1</code> يبني التطبيق في <code dir="ltr">dist\Tavuro\Tavuro.exe</code>.
 - &rlm;<code dir="ltr">package.ps1</code> ينشئ ملفات الإصدار (يحتاج إلى Inno Setup 6).
 
 لتشغيل الاختبارات، مع وجود المجلد <code dir="ltr">vendor</code> في <code dir="ltr">PATH</code>:
@@ -74,11 +76,11 @@ python -m venv .venv
 
 ## بياناتك
 
-لا يجمع التطبيق أي بيانات عن استخدامك. كل شيء يبقى على جهازك في أحد هذه المجلدات:
+لا يجمع التطبيق أي بيانات عن استخدامك. يسأل GitHub مرة في اليوم إن كان هناك إصدار جديد، ولا يرسل شيئًا عنك (يمكن إيقاف ذلك من الإعدادات › التحديثات). كل شيء يبقى على جهازك في أحد هذه المجلدات:
 
-- &rlm;Windows: <code dir="ltr">%APPDATA%\StreamPilot</code>
-- &rlm;macOS: <code dir="ltr">~/Library/Application Support/StreamPilot</code>
-- &rlm;Linux: <code dir="ltr">~/.local/share/StreamPilot</code>
+- &rlm;Windows: <code dir="ltr">%APPDATA%\Tavuro</code>
+- &rlm;macOS: <code dir="ltr">~/Library/Application Support/Tavuro</code>
+- &rlm;Linux: <code dir="ltr">~/.local/share/Tavuro</code>
 
 بيانات الدخول إلى الحسابات مشفّرة (وعلى Linux من دون حلقة مفاتيح لتسجيل الدخول تُحفظ كما كُتبت).
 
@@ -88,6 +90,8 @@ python -m venv .venv
 
 ## الرخصة
 
-&rlm;[GPL 3 أو أحدث](LICENSE)، والبرامج المضمّنة مذكورة في [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). التقييمات: المعلومات مقدمة من IMDb (<https://www.imdb.com>)، ومستخدمة بإذن، للاستخدام الشخصي غير التجاري.
+&rlm;[GPL 3 أو أحدث](LICENSE)، والبرامج المضمّنة مذكورة في [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). التقييمات للاستخدام الشخصي غير التجاري، والمعلومات مقدمة من IMDb ومستخدمة بإذن:
 
 </div>
+
+Information courtesy of IMDb (https://www.imdb.com). Used with permission.

@@ -147,7 +147,7 @@ class HelpDialog(QDialog):
                                  app=APP_NAME, version=APP_VERSION),
                               objectName="Dim", wordWrap=True), 1)
         logs = QPushButton(tr("Open logs folder"), clicked=self._open_logs)
-        logs.setToolTip(tr("streampilot.log, and freeze.log or crash.log if StreamPilot ever froze or crashed. "
+        logs.setToolTip(tr("tavuro.log, and freeze.log or crash.log if Tavuro ever froze or crashed. "
                            "Logins and stream addresses are left out."))
         foot.addWidget(logs)
         close = QPushButton(tr("Close"), clicked=self.accept)

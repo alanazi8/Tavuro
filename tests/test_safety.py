@@ -9,8 +9,8 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from streampilot import sources
-from streampilot.logos import image_format
+from tavuro import sources
+from tavuro.logos import image_format
 
 
 class ImageFormat(unittest.TestCase):

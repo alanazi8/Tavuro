@@ -8,7 +8,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from streampilot import diagnostics
+from tavuro import diagnostics
 
 
 class NoLoginsInLogs(unittest.TestCase):
@@ -58,7 +58,7 @@ class FreezeRecorder(unittest.TestCase):
         self.assertIn("Open episode: Monster S01E12", report)
         self.assertIn("http://prov.example/…", report)
         self.assertNotIn("s3cret", report)
-        log = Path(self.folder, "logs", "streampilot.log").read_text(encoding="utf-8")
+        log = Path(self.folder, "logs", "tavuro.log").read_text(encoding="utf-8")
         self.assertIn("answered again", log)
 
 

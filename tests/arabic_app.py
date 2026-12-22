@@ -15,18 +15,18 @@ from PySide6.QtGui import QFont, QImage, QKeyEvent, QPainter, QStandardItem, QSt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QDialogButtonBox, QLabel, QListView
 
-from streampilot import i18n, rtl
+from tavuro import i18n, rtl
 
 app = QApplication([])
 LEFT_TO_RIGHT = "ltr" in sys.argv
 rtl.setup(app, "ar", "ltr" if LEFT_TO_RIGHT else "")
 mirrored = unittest.skipIf(LEFT_TO_RIGHT, "right-to-left screens")
 
-from streampilot import banner, common, db, settings, sources, ui, vod
-from streampilot.common import THEME
-from streampilot.guide import EARLIER, LATER, GuideView
-from streampilot.help import HelpDialog
-from streampilot.search import ResultRow
+from tavuro import banner, common, db, settings, sources, ui, vod
+from tavuro.common import THEME
+from tavuro.guide import EARLIER, LATER, GuideView
+from tavuro.help import HelpDialog
+from tavuro.search import ResultRow
 
 MARKS = i18n.MARKS_RE
 

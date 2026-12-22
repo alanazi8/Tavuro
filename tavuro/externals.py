@@ -28,7 +28,7 @@ PLAYERS = {
     )),
 }
 CUSTOM = "custom"
-_PLAYLIST_PREFIX = "streampilot-play-"
+_PLAYLIST_PREFIX = "tavuro-play-"
 STREAM_SCHEMES = ("http://", "https://")
 
 
@@ -88,7 +88,7 @@ def play(key, program, url, title, user_agent="", start=0.0, local=False):
     else:
         _cleanup()
         folder = tempfile.mkdtemp(prefix=_PLAYLIST_PREFIX)
-        target = os.path.join(folder, "StreamPilot.m3u")
+        target = os.path.join(folder, "Tavuro.m3u")
         lines = ["#EXTM3U", f"#EXTINF:-1,{' '.join(title.split())}"]
         if user_agent:
             lines.append(f"#EXTVLCOPT:http-user-agent={user_agent}")

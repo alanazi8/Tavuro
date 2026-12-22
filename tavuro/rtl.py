@@ -4,7 +4,7 @@ from PySide6.QtCore import QLibraryInfo, QLocale, QPoint, QPointF, QRect, QRectF
 from PySide6.QtGui import QPainterPath, QPolygonF
 from PySide6.QtWidgets import QAbstractItemView
 
-from . import APP_NAME, i18n, system
+from . import APP_NAME, OLD_NAME, i18n, system
 from .i18n import mirrored
 
 QT_CONTEXTS = ("QPlatformTheme", "QLineEdit", "QWidgetTextControl", "QAbstractSpinBox")
@@ -18,6 +18,20 @@ def app_settings():
     if system.portable_dir() is not None:
         return QSettings(str(system.data_dir() / "settings.ini"), QSettings.IniFormat)
     return QSettings(QSettings.defaultFormat(), QSettings.UserScope, APP_NAME, APP_NAME)
+
+
+def copy_old_settings():
+    """The settings from before the app was renamed, the first time it starts with its new name."""
+    if system.portable_dir() is not None:
+        return
+    old = QSettings(QSettings.defaultFormat(), QSettings.UserScope, OLD_NAME, OLD_NAME)
+    new = app_settings()
+    for settings in (old, new):
+        settings.setFallbacksEnabled(False)
+    if not new.allKeys():
+        for key in old.allKeys():
+            new.setValue(key, old.value(key))
+        new.sync()
 
 
 def system_language():

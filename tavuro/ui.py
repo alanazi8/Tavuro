@@ -38,6 +38,7 @@ from .recorder import (
 from .recordings import RecordingsDialog, open_folder
 from .player import PICTURE_MODES, SPEEDS, SUBTITLE_FILES, VideoView, speed_text, started_text, track_label, track_name
 from .search import SearchPage
+from .updates import UpdateCard, UpdateError, Updates, start_installer
 from .settings import SUB_KEYS, SettingsDialog, SubtitleDialog, load_prefs, record_folder, save_prefs
 from .vod import EpisodeDelegate, InfoFetcher, PosterDelegate, Transport, VodDetail, needs_info
 
@@ -840,7 +841,7 @@ class WelcomePage(QWidget):
         column.addLayout(brand)
         column.addSpacing(THEME.px(26))
         column.addWidget(QLabel(tr("Add your TV provider"), objectName="Hero"))
-        lead = self.lead = QLabel(tr("StreamPilot plays the subscription you already have: live channels with a TV "
+        lead = self.lead = QLabel(tr("Tavuro plays the subscription you already have: live channels with a TV "
                                      "guide "
                                      "and catch-up, movies and series. Pick how your provider gave you access."),
                                   objectName="Lead", wordWrap=True)
@@ -858,9 +859,9 @@ class WelcomePage(QWidget):
             cards.addWidget(card, 1)
         column.addLayout(cards)
         column.addSpacing(THEME.px(22))
-        promise = (tr("StreamPilot comes with no channels of its own. Your logins stay on this computer, encrypted for "
+        promise = (tr("Tavuro comes with no channels of its own. Your logins stay on this computer, encrypted for "
                       "{account}.", account=system.secret_store_name()) if vault.available() else
-                   tr("StreamPilot comes with no channels of its own. Your logins stay on this computer."))
+                   tr("Tavuro comes with no channels of its own. Your logins stay on this computer."))
         note = self.note = QLabel(promise, objectName="Dim", wordWrap=True)
         column.addWidget(note)
         column.addStretch(3)
@@ -1364,7 +1365,7 @@ class RecordTimeDialog(QDialog):
         layout = QVBoxLayout(self)
         layout.setSpacing(12)
         # The channel's name comes from the provider: plain text, so markup in it shows as written.
-        self.question = QLabel(tr("How long should StreamPilot record {channel}? It starts now.", channel=channel_name),
+        self.question = QLabel(tr("How long should Tavuro record {channel}? It starts now.", channel=channel_name),
                                wordWrap=True,
                                textFormat=Qt.PlainText)
         layout.addWidget(self.question)
@@ -1917,6 +1918,19 @@ class MainWindow(QMainWindow):
         QTimer.singleShot(0, self._tick_recordings)
         self.toast = ReminderToast(self)
         self.toast.watchRequested.connect(self._watch_reminder)
+        self.updates = Updates(self.settings, self)
+        self.update_card = UpdateCard(self)
+        self.updates.found.connect(self._on_update_found)
+        self.updates.progress.connect(self._on_update_progress)
+        self.updates.ready.connect(self._on_update_ready)
+        self.updates.failed.connect(lambda error: self._show_card(lambda: self.update_card.show_failed(error)))
+        self.updates.status.connect(self._on_version_status)
+        self.update_card.updateRequested.connect(self._download_update)
+        self.update_card.installRequested.connect(self._install_update)
+        self.update_card.skipRequested.connect(self.updates.skip)
+        self.update_card.cancelRequested.connect(self.updates.cancel)
+        self._card_later = None
+        self._version_text = ""
         self.sleep_timer = QTimer(self, singleShot=True, timeout=self._sleep_now)
         self.sleep_warn_timer = QTimer(self, singleShot=True, timeout=lambda: self._sleep_at and self.video.osd(
             tr("Sleep timer: stopping in 1 minute  ·  right-click › Sleep timer to change it"), 5000))
@@ -2393,6 +2407,10 @@ class MainWindow(QMainWindow):
         self.guide_view.reminders = self.lib.reminder_keys(self.source_id) if self.source_id is not None else set()
 
     def _startup(self):
+        before = self.updates.note_version()
+        if before:
+            self.statusBar().showMessage(tr("Tavuro was updated from {old} to {new}", old=before, new=APP_VERSION), 20000)
+        self.updates.start()
         if not self.lib.sources():
             self.open_sources()
             return
@@ -2757,7 +2775,7 @@ class MainWindow(QMainWindow):
         if vault.check_pin(pin, stored):
             self._pin_failures = 0
             self.lib.unlocked = True
-            self.statusBar().showMessage(tr("Unlocked until StreamPilot closes (right-click a category › Lock again "
+            self.statusBar().showMessage(tr("Unlocked until Tavuro closes (right-click a category › Lock again "
                                             "now)"),
                                          10000)
             return True
@@ -2815,7 +2833,7 @@ class MainWindow(QMainWindow):
         self.lib.set_groups_locked(self.source_id, self.tab, groups, lock)
         self._reload_categories(load=False)
         if lock:
-            self.statusBar().showMessage(tr("Locked “{name}”. It stays open until StreamPilot closes, or "
+            self.statusBar().showMessage(tr("Locked “{name}”. It stays open until Tavuro closes, or "
                                          "right-click › Lock again now", name=groups[0]), 10000)
 
     def _lock_now(self):
@@ -3545,7 +3563,7 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(str(e), 8000)
             return True
         except OSError as e:
-            QMessageBox.warning(self, APP_NAME, tr("The other player couldn't be opened, so StreamPilot plays it.") +
+            QMessageBox.warning(self, APP_NAME, tr("The other player couldn't be opened, so Tavuro plays it.") +
                                 f"\n\n{e}")
             return False
         if self.playing:
@@ -3947,7 +3965,7 @@ class MainWindow(QMainWindow):
             if r["status"] == "recording":
                 size = os.path.getsize(r["path"]) if r["path"] and os.path.isfile(r["path"]) else 0
                 self.lib.update_recording(r["id"], status="stopped" if size else "failed", size=size,
-                                          error=tr("StreamPilot was closed"))
+                                          error=tr("Tavuro was closed"))
 
     def _add_record_actions(self, menu, channel, programme, sid=None):
         sid = self.source_id if sid is None else sid
@@ -4225,11 +4243,11 @@ class MainWindow(QMainWindow):
             self.tray = QSystemTrayIcon(QApplication.windowIcon(), self)
             self.tray.setToolTip(APP_NAME)
             menu = QMenu(self)
-            menu.addAction(tr("Open StreamPilot"), self._from_tray)
+            menu.addAction(tr("Open Tavuro"), self._from_tray)
             menu.addAction(icons.icon("record", RECORD_RED), tr("Recordings…"), lambda: (self._from_tray(),
                                                                                       self.open_recordings()))
             menu.addSeparator()
-            menu.addAction(tr("Quit StreamPilot"), self._quit_from_tray)
+            menu.addAction(tr("Quit Tavuro"), self._quit_from_tray)
             self.tray.setContextMenu(menu)
             self.tray.activated.connect(lambda reason: self._from_tray() if reason in (
                 QSystemTrayIcon.Trigger, QSystemTrayIcon.DoubleClick) else None)
@@ -4245,13 +4263,67 @@ class MainWindow(QMainWindow):
         self.hide()
         if str(self.settings.value("tray/told", "")) != "1":
             self.settings.setValue("tray/told", "1")
-            self.tray.showMessage(APP_NAME, tr("StreamPilot is still running here, so recordings happen. Right-click "
+            self.tray.showMessage(APP_NAME, tr("Tavuro is still running here, so recordings happen. Right-click "
                                      "this icon › Quit to close it."), QSystemTrayIcon.Information, 8000)
 
     def _from_tray(self):
         self.showNormal()
         self.raise_()
         self.activateWindow()
+
+    def _show_card(self, show):
+        """Not over a film: the card waits until fullscreen ends."""
+        if self.fullscreen:
+            self._card_later = show
+        else:
+            show()
+
+    def _on_update_found(self, info):
+        self._show_card(lambda: self.update_card.show_found(info))
+
+    def _download_update(self, info):
+        self.update_card.show_progress(0)
+        self.updates.download(info)
+
+    def _on_update_progress(self, percent):
+        if not self.fullscreen and self.update_card.isVisible():
+            self.update_card.show_progress(percent)
+
+    def _on_update_ready(self, path, info):
+        if self.playing or self.recorders or self.fullscreen:
+            self._show_card(lambda: self.update_card.show_ready(path, info))
+        else:
+            self._install_update(path, info)
+
+    def _install_update(self, path, info):
+        soon = time.time() + 15 * 60
+        if self.recorders or any(r["start"] < soon for r in self.lib.scheduled_recordings()):
+            self.update_card.show_ready(path, info, tr("A recording is running or about to start. Update after it."))
+            return
+        try:
+            start_installer(path, info)
+        except (OSError, UpdateError) as e:
+            self.update_card.show_failed(str(e))
+            return
+        diagnostics.log.info("Updating to %s", info["version"])
+        self._quitting = True
+        self.close()
+
+    def _on_version_status(self, text):
+        self._version_text = text
+        if self.settings_dialog is not None:
+            self.settings_dialog.set_version_status(self._version_summary())
+
+    def _version_summary(self):
+        checked = self.updates.last_check()
+        lines = [tr("You have Tavuro {version}.", version=APP_VERSION), self._version_text or (
+            tr("Last checked: {time}", time=date_text(checked, "%a %d %b, %H:%M")) if checked else "")]
+        return "\n".join(line for line in lines if line)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if self.update_card.isVisible():
+            self.update_card.place()
 
     def _quit_from_tray(self):
         if self._confirm_quit(offer_tray=False):
@@ -4269,14 +4341,14 @@ class MainWindow(QMainWindow):
                              "{n} recordings are running now. Quitting stops them; what's saved so far is kept.", n))
         if waiting:
             nxt = waiting[0]
-            lines.append(trn("{n} scheduled recording won't happen while StreamPilot is closed.",
-                             "{n} scheduled recordings won't happen while StreamPilot is closed.", len(waiting)) + " " +
+            lines.append(trn("{n} scheduled recording won't happen while Tavuro is closed.",
+                             "{n} scheduled recordings won't happen while Tavuro is closed.", len(waiting)) + " " +
                          tr("The next: “{title}” on {channel}, {when}.", title=nxt["title"], channel=nxt["channel"],
                             when=day_and_time(nxt["start"])))
         box = QMessageBox(self)
         box.setIcon(QMessageBox.Warning)
         box.setWindowTitle(APP_NAME)
-        box.setText(tr("Quit StreamPilot? Recordings won't happen while it's closed."))
+        box.setText(tr("Quit Tavuro? Recordings won't happen while it's closed."))
         box.setInformativeText(rich_safe("\n\n".join(lines)))
         tray = None
         if offer_tray and QSystemTrayIcon.isSystemTrayAvailable():
@@ -5093,6 +5165,9 @@ class MainWindow(QMainWindow):
             return
         self.fullscreen = on
         if on:
+            if self.update_card.isVisible():
+                self.update_card.hide()
+                self._card_later = self.update_card.show_again
             self._was_maximized = self.isMaximized()
             self._splitter_state = self.splitter.saveState()
         for w in (self.topbar, self.categories_panel, self.middle_panel, self.lower, self.statusBar()):
@@ -5123,6 +5198,9 @@ class MainWindow(QMainWindow):
     def _catch_up_after_fullscreen(self):
         if self.fullscreen:
             return
+        if self._card_later is not None:
+            show, self._card_later = self._card_later, None
+            show()
         self._follow_playing()
         self._refresh_now()
         if self.tab != LIVE or self.searching:
@@ -5475,6 +5553,8 @@ class MainWindow(QMainWindow):
         if isinstance(page, str):  # a button's clicked(bool) passes False
             dialog.tabs.show_page(page)
         dialog.updateNow.connect(lambda part: self.refresh_all() if part == "all" else self.refresh_part(part))
+        dialog.checkVersion.connect(self.updates.check)
+        dialog.set_version_status(self._version_summary())
         dialog.set_update_times(self._update_times())
         dialog.changed.connect(self.apply_prefs)
         dialog.clearGuide.connect(lambda: self._clear_guide(dialog))
@@ -5495,10 +5575,10 @@ class MainWindow(QMainWindow):
     def _offer_restart(self):
         if self.recorders:
             QMessageBox.information(self, APP_NAME,
-                                    tr("The change shows the next time StreamPilot starts. A recording "
+                                    tr("The change shows the next time Tavuro starts. A recording "
                                        "is running, so it isn't restarted now."))
         elif QMessageBox.question(self, APP_NAME,
-                                  tr("Restart StreamPilot now to show the change?")) == QMessageBox.Yes:
+                                  tr("Restart Tavuro now to show the change?")) == QMessageBox.Yes:
             self._quitting = True
             self._restart()
 
@@ -5506,10 +5586,10 @@ class MainWindow(QMainWindow):
         ask = BackupPasswordDialog(parent, saving=True)
         if ask.exec() != QDialog.Accepted:
             return
-        name = f"StreamPilot backup {datetime.now():%Y-%m-%d}{backup.EXTENSION}"
+        name = f"Tavuro backup {datetime.now():%Y-%m-%d}{backup.EXTENSION}"
         start = os.path.join(QStandardPaths.writableLocation(QStandardPaths.DocumentsLocation), name)
         path, _ = QFileDialog.getSaveFileName(parent, tr("Save backup"), start,
-                                              tr("StreamPilot backup") + f" (*{backup.EXTENSION})")
+                                              tr("Tavuro backup") + f" (*{backup.EXTENSION})")
         if not path:
             return
         if not path.lower().endswith(backup.EXTENSION):
@@ -5533,7 +5613,7 @@ class MainWindow(QMainWindow):
     def restore_backup(self, parent):
         folder = QStandardPaths.writableLocation(QStandardPaths.DocumentsLocation)
         path, _ = QFileDialog.getOpenFileName(parent, tr("Restore backup"), folder,
-                                              tr("StreamPilot backup") + f" (*{backup.EXTENSION});;" +
+                                              tr("Tavuro backup") + f" (*{backup.EXTENSION} *{backup.OLD_EXTENSION});;" +
                                               tr("All files (*)"))
         if not path:
             return
@@ -5551,7 +5631,7 @@ class MainWindow(QMainWindow):
                 parent, APP_NAME, rich_safe(
                     tr("Restore this backup from {made}?\n\nPlaylists:\n{names}\n\nThey're added to the playlists "
                     "here, with their favorites, folders, resume points and the like. Your settings are replaced by "
-                    "the backup's. StreamPilot then restarts.", made=made, names=names))) != QMessageBox.Yes:
+                    "the backup's. Tavuro then restarts.", made=made, names=names))) != QMessageBox.Yes:
             return
         error = ""
         while True:
@@ -5579,7 +5659,7 @@ class MainWindow(QMainWindow):
             parent, APP_NAME, rich_safe(
                 trn("Restored: {n} playlist added", "Restored: {n} playlists added", added)
                 + (tr(", {n} already here filled in", n=merged) if merged else "") + ".\n\n" + tr(
-                    "StreamPilot restarts now. New playlists load their channels, movies and guide from the provider "
+                    "Tavuro restarts now. New playlists load their channels, movies and guide from the provider "
                     "after the restart.") + skipped))
         parent.reject()
         QTimer.singleShot(0, self._restart)
@@ -5676,6 +5756,7 @@ class MainWindow(QMainWindow):
             view.doItemsLayout()
             view.viewport().update()
         self.banner.hide_after_ms = prefs["banner_secs"] * 1000
+        self.updates.every = prefs["app_update"]
         self.banner.show_clock = prefs["show_clock"]
         self.banner.render()
         if prefs["live_buffer"] != self.video.live_buffer:
@@ -5736,13 +5817,13 @@ class MainWindow(QMainWindow):
         self.closing = True
         self.heartbeat.stop()
         self.watchdog.stop()
-        diagnostics.log.info("StreamPilot closed")
+        diagnostics.log.info("Tavuro closed")
         for rec_id, rec in self.recorders.items():
             rec.stop()
         for rec_id, rec in self.recorders.items():
             rec.join(3)
             self.lib.update_recording(rec_id, status="stopped" if rec.size else "failed", size=rec.size,
-                                      error=tr("StreamPilot was closed"))
+                                      error=tr("Tavuro was closed"))
         self.recorders.clear()
         self.keep_awake.set(False)
         if self.tray is not None:
@@ -5755,6 +5836,7 @@ class MainWindow(QMainWindow):
         self.settings.setValue("geometry", self.saveGeometry())
         if not self._restored:
             self.settings.setValue("live_view", self.live_view)
+        self.updates.stop()
         self.toast.hide()
         for layout, key in SPLITTER_KEYS:
             if layout in self.splitter_states:

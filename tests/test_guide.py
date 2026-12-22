@@ -9,7 +9,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from streampilot import db, sources
+from tavuro import db, sources
 
 HOUR, DAY = 3600, 86400
 OLD_PROGRAMMES = """CREATE TABLE programmes(source_id INTEGER NOT NULL, epg_key TEXT NOT NULL, start INTEGER NOT NULL,

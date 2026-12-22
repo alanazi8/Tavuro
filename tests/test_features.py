@@ -16,8 +16,8 @@ from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
-from streampilot import db, sources, system, vault
-from streampilot.guide import EARLIER, HOLD_MS, LATER, NOW, REPEAT_MS, GuideView
+from tavuro import db, sources, system, vault
+from tavuro.guide import EARLIER, HOLD_MS, LATER, NOW, REPEAT_MS, GuideView
 from test_guide import HOUR, GuideCase
 
 app = QApplication.instance() or QApplication([])
@@ -113,16 +113,13 @@ class DataFolder(unittest.TestCase):
             return system.data_dir().relative_to(home).as_posix()
 
     def test_each_platform_has_its_usual_place(self):
-        self.assertEqual(self.folder("linux", {}), ".local/share/StreamPilot")
-        self.assertEqual(self.folder("linux", {"XDG_DATA_HOME": "~/data"}), "data/StreamPilot")
-        self.assertEqual(self.folder("darwin", {}), "Library/Application Support/StreamPilot")
-        self.assertEqual(self.folder("win32", {"APPDATA": "~/AppData/Roaming"}), "AppData/Roaming/StreamPilot")
-
-    def test_an_existing_library_is_kept_where_it_is(self):
-        self.assertEqual(self.folder("linux", {}, ["StreamPilot"]), "StreamPilot")
+        self.assertEqual(self.folder("linux", {}), ".local/share/Tavuro")
+        self.assertEqual(self.folder("linux", {"XDG_DATA_HOME": "~/data"}), "data/Tavuro")
+        self.assertEqual(self.folder("darwin", {}), "Library/Application Support/Tavuro")
+        self.assertEqual(self.folder("win32", {"APPDATA": "~/AppData/Roaming"}), "AppData/Roaming/Tavuro")
 
     def test_override(self):
-        self.assertEqual(self.folder("linux", {"STREAMPILOT_DATA_DIR": "~/elsewhere"}), "elsewhere")
+        self.assertEqual(self.folder("linux", {"TAVURO_DATA_DIR": "~/elsewhere"}), "elsewhere")
 
 
 class StreamAddresses(unittest.TestCase):

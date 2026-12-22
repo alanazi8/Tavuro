@@ -16,7 +16,7 @@ LOG_BYTES, LOG_COPIES = 1_000_000, 3
 URL_RE = re.compile(r"\b((?:https?|rtmp|rtsp|udp|ftp)s?://[^/\s'\"]+)[^\s'\"]*", re.I)
 CREDENTIALS_RE = re.compile(r"(?i)(password|passwd|pass|username|user|token)=[^&\s'\"]+")
 
-log = logging.getLogger("streampilot")
+log = logging.getLogger("tavuro")
 _mpv_lines = collections.deque(maxlen=400)
 _app_lines = collections.deque(maxlen=300)
 _folder = None
@@ -50,7 +50,7 @@ def setup(data_dir, version):
         _folder = os.path.join(str(data_dir), "logs")
         os.makedirs(_folder, exist_ok=True)
         fmt = _Redacting("%(asctime)s %(levelname)-7s %(message)s", "%Y-%m-%d %H:%M:%S")
-        file_handler = logging.handlers.RotatingFileHandler(os.path.join(_folder, "streampilot.log"),
+        file_handler = logging.handlers.RotatingFileHandler(os.path.join(_folder, "tavuro.log"),
                                                             maxBytes=LOG_BYTES, backupCount=LOG_COPIES,
                                                             encoding="utf-8")
         file_handler.setFormatter(fmt)
@@ -62,13 +62,13 @@ def setup(data_dir, version):
         log.propagate = False
         # A native crash (mpv, Qt, a driver) leaves Python no chance to log; faulthandler still writes the stacks.
         _crash_file = open(os.path.join(_folder, "crash.log"), "a", encoding="utf-8")
-        _crash_file.write(f"\n--- StreamPilot {version} started {time.strftime('%Y-%m-%d %H:%M:%S')} ---\n")
+        _crash_file.write(f"\n--- Tavuro {version} started {time.strftime('%Y-%m-%d %H:%M:%S')} ---\n")
         _crash_file.flush()
         faulthandler.enable(file=_crash_file, all_threads=True)
         sys.excepthook = _excepthook
         threading.excepthook = lambda args: log.error("Error in a background thread:\n%s", "".join(
             traceback.format_exception(args.exc_type, args.exc_value, args.exc_traceback)))
-        log.info("StreamPilot %s started on %s (%s), Python %s", version, platform.platform(), platform.machine(),
+        log.info("Tavuro %s started on %s (%s), Python %s", version, platform.platform(), platform.machine(),
                  platform.python_version())
     except OSError:
         pass
@@ -129,7 +129,7 @@ class Watchdog(threading.Thread):
         try:
             with open(path, "a", encoding="utf-8") as f:
                 f.write(f"\n{'=' * 78}\nFreeze at {time.strftime('%Y-%m-%d %H:%M:%S')}: the window hasn't answered "
-                        f"for {stuck:.0f} s.  StreamPilot {self.version}, {platform.platform()}\n")
+                        f"for {stuck:.0f} s.  Tavuro {self.version}, {platform.platform()}\n")
                 for key, value in context.items():
                     f.write(f"{key}: {redact(value)}\n")
                 f.write("\n--- What each thread is doing (the main thread is the window) ---\n")

@@ -5,7 +5,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import (QColor, QGuiApplication, QImage, QLinearGradient, QPainter, QPainterPath, QPen,
                            QRadialGradient)
 
-OUT = Path(__file__).resolve().parent.parent / "assets" / "streampilot.ico"
+OUT = Path(__file__).resolve().parent.parent / "assets" / "tavuro.ico"
 
 
 def render(size):

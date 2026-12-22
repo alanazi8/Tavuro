@@ -14,7 +14,7 @@ if [ ! -x "$BREW/bin/python3.13" ] || [ ! -e "$BREW/lib/libmpv.dylib" ]; then
 fi
 
 if [ ! -x .venv/bin/python ]; then
-    echo "== Setting up StreamPilot's Python packages (first run only)"
+    echo "== Setting up Tavuro's Python packages (first run only)"
     "$BREW/bin/python3.13" -m venv .venv
     .venv/bin/pip install --quiet -r requirements.txt
 fi
