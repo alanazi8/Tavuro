@@ -25,6 +25,14 @@
 
 <div dir="rtl">
 
+**شاهده في 35 ثانية** (مع الصوت):
+
+</div>
+
+https://github.com/user-attachments/assets/be8c9633-77f2-4e42-88ec-3de08f06049f
+
+<div dir="rtl">
+
 ## ابدأ من هنا
 
 1. [نزّل Tavuro](../../releases/latest/download/Tavuro-Setup.exe)، ثم افتح الملف واتبع الخطوات.

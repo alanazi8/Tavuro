@@ -23,6 +23,10 @@
 
 ![Live TV in Tavuro](docs/images/live-en.png)
 
+**See it in 35 seconds** (with sound):
+
+https://github.com/user-attachments/assets/94564620-062e-4e1b-82fa-2017f2407b5e
+
 ## Start here
 
 1. [Download Tavuro](../../releases/latest/download/Tavuro-Setup.exe), open the file and follow the steps.
