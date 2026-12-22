@@ -1,5 +1,3 @@
-"""Backup and restore: one file with the playlists, their logins (encrypted with a password) and your own things.
-Run: python -m unittest discover tests"""
 import json
 import os
 import sys
@@ -10,15 +8,13 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from streampilot import backup, db, vault  # noqa: E402
+from streampilot import backup, db, vault
 
-FAST = mock.patch.multiple(backup, SCRYPT_N=2 ** 10)  # the real cost is slow on purpose; tests don't need it
+FAST = mock.patch.multiple(backup, SCRYPT_N=2 ** 10)
 PIN = vault.hash_pin("2468")
 
 
 class Library:
-    """A fresh library in a temporary folder."""
-
     def __init__(self, test):
         folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         test.addCleanup(folder.cleanup)
@@ -56,9 +52,9 @@ class BackupAndRestore(unittest.TestCase):
 
     def test_the_file_holds_no_readable_login(self):
         text = self.saved().read_text(encoding="utf-8")
-        for secret in ("s3cret", "http://host:8080", '"me"', PIN.split("$")[3]):  # the PIN hash is sealed too
+        for secret in ("s3cret", "http://host:8080", '"me"', PIN.split("$")[3]):
             self.assertNotIn(secret, text)
-        self.assertIn("beIN Sports 1", text)  # your own things are plain
+        self.assertIn("beIN Sports 1", text)
 
     def test_only_settings_that_travel(self):
         data = backup.read(self.saved())
@@ -129,8 +125,6 @@ class BackupAndRestore(unittest.TestCase):
 
 
 class MarkWatched(unittest.TestCase):
-    """Marking episodes watched (seen somewhere else) and back, and what plays next."""
-
     def setUp(self):
         self.lib = Library(self).lib
         self.sid = self.lib.add_source("My TV", "xtream", "http://host:8080", "me", "s3cret", "", "Agent/1")
@@ -150,10 +144,10 @@ class MarkWatched(unittest.TestCase):
 
     def test_marked_episodes_count_as_watched_and_up_next_follows_the_last(self):
         eps = self.episodes()
-        self.lib.set_episodes_watched(self.sid, eps[3:7], True)  # 4 to 7, as if picked "mark the ones before too"
+        self.lib.set_episodes_watched(self.sid, eps[3:7], True)
         self.assertEqual(self.watched(), [4, 5, 6, 7])
         nxt, resume = db.up_next(self.episodes())
-        self.assertEqual((nxt["episode"], resume), (8, False))  # the last one marked is the newest
+        self.assertEqual((nxt["episode"], resume), (8, False))
 
     def test_unmarking_clears_only_that_episode(self):
         eps = self.episodes()

@@ -1,10 +1,4 @@
-"""IMDb ratings for movies and series, from IMDb's free datasets (https://developer.imdb.com/non-commercial-datasets/).
-
-The datasets are for personal, non-commercial use. title.basics (about 230 MB) is read once a month for
-titles and years, and title.ratings (about 9 MB) once a week for the scores. Both are streamed and reduced
-into imdb.db next to the library, which keeps only rated movies and series. Library items are matched to
-them by name and year; the matches go into the library's `imdb` table, which the lists join.
-"""
+"""Uses https://developer.imdb.com/non-commercial-datasets/ (personal, non-commercial use only)."""
 import array
 import bisect
 import gzip
@@ -26,8 +20,8 @@ RATINGS_MAX_AGE = 7 * 86400
 MOVIE_TYPES = {"movie", "tvMovie", "video", "tvSpecial"}
 SERIES_TYPES = {"tvSeries", "tvMiniSeries"}
 MIN_VOTES = 20
-NO_YEAR_MIN_VOTES = 500   # a match on the name alone needs a well-known title
-YEAR_SLACK = 2            # festival premiere vs. release year
+NO_YEAR_MIN_VOTES = 500
+YEAR_SLACK = 2
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v);
@@ -45,10 +39,10 @@ CREATE INDEX IF NOT EXISTS ix_titles_key ON titles(key);
 CREATE INDEX IF NOT EXISTS ix_titles_tid ON titles(tid);
 """
 
-TAG_PIECE_RE = re.compile(r"^[A-Z0-9][A-Z0-9+&/-]{0,11}\s*(?:[|:]\s*|-\s*)")  # "AR-SUBS - ", "4K-D+  -", "NL| "
+TAG_PIECE_RE = re.compile(r"^[A-Z0-9][A-Z0-9+&/-]{0,11}\s*(?:[|:]\s*|-\s*)")
 YEAR_RE = re.compile(r"\(((?:19|20)\d\d)\)")
 BRACKETS_RE = re.compile(r"[(\[][^)\]]*[)\]]")
-DASH_YEAR_RE = re.compile(r"\s+[-–]\s+(?:19|20)\d\d\s*$")  # "Sintel - 2010"
+DASH_YEAR_RE = re.compile(r"\s+[-–]\s+(?:19|20)\d\d\s*$")
 NON_WORD_RE = re.compile(r"[\W_]+")
 
 
@@ -57,18 +51,13 @@ class Cancelled(Exception):
 
 
 def match_key(title):
-    """A title without accents, case or punctuation: "Quatre garçons dans le vent" -> "quatre garcons dans le vent"."""
     text = unicodedata.normalize("NFKD", title.replace("&", " and "))
     text = "".join(ch for ch in text if not unicodedata.combining(ch))
     return NON_WORD_RE.sub(" ", text.casefold()).strip()
 
 
 def library_keys(name):
-    """Keys to try for a provider name, from least to most stripped.
-
-    "IN-EN - TRON: Ares (2025)" gives "in en tron ares", "tron ares", "ares": the provider's
-    tags come off one at a time, so a title that itself looks like a tag ("TRON: ") survives.
-    """
+    """'IN-EN - TRON: Ares (2025)' gives 'in en tron ares', 'tron ares', 'ares'."""
     text = db.LEADING_RE.sub("", unicodedata.normalize("NFKC", name))
     year = YEAR_RE.search(text)
     if year and year.start() > 0:
@@ -91,7 +80,6 @@ def name_year(name):
 
 
 def pick(candidates, series, year):
-    """The IMDb title for a library item: (tid, year, series, rating, votes) or None."""
     same = [c for c in candidates if c[2] == series]
     if not same:
         return None
@@ -136,8 +124,6 @@ def has_titles():
 
 
 class Updater:
-    """Downloads and reduces the datasets, then matches the library. Runs on a worker thread."""
-
     def __init__(self, progress=lambda message: None):
         self.progress = progress
         self.stopped = False
@@ -146,14 +132,13 @@ class Updater:
         request = urllib.request.Request(BASE_URL + name, headers={"User-Agent": f"{APP_NAME}/{APP_VERSION}"})
         with urllib.request.urlopen(request, timeout=30) as response:
             text = io.TextIOWrapper(gzip.GzipFile(fileobj=response), encoding="utf-8", newline="\n")
-            next(text, None)  # header
+            next(text, None)
             for i, line in enumerate(text):
                 if i % 20000 == 0 and self.stopped:
                     raise Cancelled
                 yield line
 
     def _ratings(self):
-        """(tids, ratings, votes) arrays sorted by tid, for titles with at least MIN_VOTES votes."""
         self.progress("IMDb: downloading ratings…")
         tids, rates, votes = array.array("l"), array.array("f"), array.array("l")
         for line in self._lines("title.ratings.tsv.gz"):
@@ -217,7 +202,6 @@ class Updater:
             _set_meta(conn, "ratings_at", int(time.time()))
 
     def download(self, conn, force=False):
-        """Refresh the datasets when they are due. Returns True when anything was downloaded."""
         now = time.time()
         titles_due = force or now - _meta(conn, "titles_at") > TITLES_MAX_AGE
         ratings_due = now - _meta(conn, "ratings_at") > RATINGS_MAX_AGE
@@ -231,7 +215,6 @@ class Updater:
         return True
 
     def match(self, lib_conn, imdb_conn):
-        """Match every movie and series in the library. Returns (matched, total)."""
         self.progress("IMDb: matching titles…")
         items = lib_conn.execute("SELECT source_id, kind, xid, name, year FROM vod").fetchall()
         wanted = [library_keys(r["name"]) for r in items]
@@ -275,8 +258,6 @@ class Updater:
 
 
 class ImdbWorker(QThread):
-    """Runs Updater in the background; asking again while it runs queues one more pass."""
-
     progress = Signal(str)
     done = Signal(str)
 
@@ -284,7 +265,7 @@ class ImdbWorker(QThread):
         super().__init__(parent)
         self.updater = None
         self._download = False
-        self._again = None   # None, or the `download` flag of the pass asked for while running
+        self._again = None
         self.finished.connect(self._run_again)
 
     def request(self, download=True):

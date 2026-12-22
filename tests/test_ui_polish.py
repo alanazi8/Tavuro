@@ -1,4 +1,3 @@
-"""The look: icons, empty states, the welcome page and the Playlists cards. Run: python -m unittest discover tests"""
 import os
 import sys
 import tempfile
@@ -7,18 +6,18 @@ from pathlib import Path
 from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-if os.path.isdir(r"C:\Windows\Fonts"):  # headless Qt on Windows has no fonts of its own
+if os.path.isdir(r"C:\Windows\Fonts"):
     os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from PySide6.QtCore import QObject, QSize, Signal  # noqa: E402
-from PySide6.QtGui import QStandardItemModel  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtCore import QObject, QSize, Signal
+from PySide6.QtGui import QStandardItemModel
+from PySide6.QtWidgets import QApplication
 
-from streampilot import banner, db, icons  # noqa: E402
-from streampilot.settings import DEFAULTS, SettingsDialog  # noqa: E402
-from streampilot.ui import CARD_ROLE, HintListView, SourcesDialog, WelcomePage, idle_card  # noqa: E402
-from streampilot.vod import placeholder_pixmap  # noqa: E402
+from streampilot import banner, db, icons
+from streampilot.settings import DEFAULTS, SettingsDialog
+from streampilot.ui import CARD_ROLE, HintListView, SourcesDialog, WelcomePage, idle_card
+from streampilot.vod import placeholder_pixmap
 
 app = QApplication.instance() or QApplication([])
 NAMES = ["live", "guide", "movie", "series", "search", "refresh", "catchup", "playlists", "settings", "help", "star",
@@ -52,7 +51,7 @@ class EmptyStates(unittest.TestCase):
         view.setModel(model)
         view.set_hint("star", "No favorites yet", "Press Ctrl+D")
         view.resize(400, 300)
-        view.grab()  # paints without errors
+        view.grab()
         self.assertEqual(view.hint_title, "No favorites yet")
 
     def test_welcome_buttons_ask_for_the_right_kind(self):
@@ -77,7 +76,7 @@ class FakeVideo(QObject):
     stream_info = {}
 
     def osd_size(self):
-        return 10, 10  # too small to draw: the timing is what's tested
+        return 10, 10
 
     def remove_overlay(self, _id):
         pass
@@ -114,7 +113,7 @@ class BannerTiming(unittest.TestCase):
     def test_not_hidden_while_in_use_or_paused(self):
         b = self.banner(0)
         b.show()
-        b.keep_up = lambda: True  # dragging, a menu open, or the pointer on the banner
+        b.keep_up = lambda: True
         b.hide()
         self.assertTrue(b.visible)
         b.keep_up = lambda: False
@@ -130,7 +129,7 @@ class BannerTiming(unittest.TestCase):
         box = dialog.combos["banner_secs"]
         self.assertEqual([box.itemData(i) for i in range(4)], [0, 1, 2, 3])
         self.assertIn("Instantly", box.itemText(0))
-        self.assertEqual(box.currentData(), 5)  # the default is unchanged
+        self.assertEqual(box.currentData(), 5)
 
 
 class Dialogs(unittest.TestCase):

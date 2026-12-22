@@ -1,6 +1,3 @@
-"""Logs and the freeze recorder: a freeze is written down with where the window was stuck, and no login is ever
-written. Run: python -m unittest discover tests"""
-
 import os
 import sys
 import tempfile
@@ -11,7 +8,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from streampilot import diagnostics  # noqa: E402
+from streampilot import diagnostics
 
 
 class NoLoginsInLogs(unittest.TestCase):
@@ -43,7 +40,7 @@ class FreezeRecorder(unittest.TestCase):
         diagnostics.setup(self.folder, "test")
 
     def a_stuck_window(self, seconds):
-        time.sleep(seconds)  # stands in for the window waiting on something that doesn't answer
+        time.sleep(seconds)
 
     def test_a_freeze_is_written_down_with_where_it_was_stuck(self):
         diagnostics.mpv_log("v", "cplayer", "Opening http://prov.example/series/me/s3cret/9.mkv")
@@ -52,11 +49,11 @@ class FreezeRecorder(unittest.TestCase):
         self.addCleanup(dog.stop)
         dog.beat()
         self.a_stuck_window(5)
-        dog.beat()  # the window answers again
+        dog.beat()
         time.sleep(0.2)
         report = Path(self.folder, "logs", "freeze.log").read_text(encoding="utf-8")
         self.assertIn("hasn't answered", report)
-        self.assertIn("a_stuck_window", report)  # the stuck place, from the main thread's stack
+        self.assertIn("a_stuck_window", report)
         self.assertIn("Playing: episode: Monster S01E12", report)
         self.assertIn("Open episode: Monster S01E12", report)
         self.assertIn("http://prov.example/…", report)

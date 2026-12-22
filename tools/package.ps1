@@ -1,12 +1,3 @@
-# Builds the app and makes the release files in release\:
-#   StreamPilot-<version>-setup.exe                  installer (Inno Setup 6, per user, no admin)
-#   StreamPilot-<version>-windows-x64.zip            the app to unzip anywhere (data in %APPDATA%\StreamPilot)
-#   StreamPilot-<version>-portable-windows-x64.zip   portable copy (keeps its data in its own folder)
-#   StreamPilot-<version>-macos.zip                  the source for a Mac, run with run-macos.sh
-#   StreamPilot-<version>-HOW TO INSTALL.txt         which file to pick, in plain steps (to share with the files)
-#   StreamPilot-<version>-SHA256SUMS.txt             a fingerprint of each file, to check a download against
-# Each zip has a "START HERE.txt". The Mac zip is made from the committed source (git archive), so commit first.
-# Needs Inno Setup 6: winget install --id JRSoftware.InnoSetup -e --scope user
 $ErrorActionPreference = "Stop"
 Set-Location (Split-Path $PSScriptRoot)
 
@@ -26,11 +17,9 @@ function New-Zip($folder, $zip) {
     Compress-Archive -Path $folder -DestinationPath $zip -CompressionLevel Optimal
 }
 
-# Installer
 & $iscc /Q "/DAppVersion=$version" installer\StreamPilot.iss
 if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed" }
 
-# The two Windows zips: the built app plus START HERE.txt (and, for the portable one, portable.txt)
 foreach ($portable in $false, $true) {
     $stage = Join-Path $env:TEMP "sp-zip-$version-$portable"
     if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
@@ -44,7 +33,6 @@ foreach ($portable in $false, $true) {
     Remove-Item $stage -Recurse -Force
 }
 
-# Mac: the committed source (git keeps run-macos.sh's line endings for a Mac) plus START HERE.txt
 $mac = "release\StreamPilot-$version-macos.zip"
 if (Test-Path $mac) { Remove-Item $mac }
 git archive --format=zip --prefix=StreamPilot/ -o $mac HEAD `
@@ -57,11 +45,9 @@ try {
         "StreamPilot/START HERE.txt") | Out-Null
 } finally { $archive.Dispose() }
 
-# The guide to share with the files
 (Get-Content installer\how-to-install.txt -Raw).Replace("{version}", $version) |
     Set-Content "release\StreamPilot-$version-HOW TO INSTALL.txt" -Encoding utf8
 
-# Fingerprints of every file, to check a download against (how-to-install.txt says how)
 $sums = "release\StreamPilot-$version-SHA256SUMS.txt"
 $lines = @("SHA-256 fingerprints for StreamPilot $version. Check a download with:",
            "  Windows PowerShell:  Get-FileHash <file>        Mac Terminal:  shasum -a 256 <file>", "")

@@ -1,5 +1,3 @@
-"""Regression tests for the second security audit (December 2026): what a provider, a network attacker or someone
-else's backup file can no longer make StreamPilot do. Run: python -m unittest discover tests"""
 import os
 import sys
 import tempfile
@@ -11,22 +9,21 @@ from unittest import mock
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from PySide6 import QtGui  # noqa: E402
-from PySide6.QtCore import Qt  # noqa: E402
-from PySide6.QtGui import QTextDocument  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6 import QtGui
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QTextDocument
+from PySide6.QtWidgets import QApplication
 
-from streampilot import backup, db, sources, vault  # noqa: E402
-from streampilot.common import rich_safe  # noqa: E402
-from test_guide import GuideCase  # noqa: E402
+from streampilot import backup, db, sources, vault
+from streampilot.common import rich_safe
+from test_guide import GuideCase
 
 app = QApplication.instance() or QApplication([])
-FAST = mock.patch.multiple(backup, SCRYPT_N=2 ** 10)  # the real cost is slow on purpose; tests don't need it
+FAST = mock.patch.multiple(backup, SCRYPT_N=2 ** 10)
 U, P = sources.USER_TOKEN, sources.PASS_TOKEN
 
 
 def insert(conn, table, **values):
-    """A row with the given values and an empty or zero value in every other required column."""
     cols = [r for r in conn.execute(f"PRAGMA table_info({table})")]
     for c in cols:
         if c["name"] not in values and c["notnull"] and c["dflt_value"] is None and not c["pk"]:
@@ -36,15 +33,14 @@ def insert(conn, table, **values):
 
 
 class ProviderTextShowsAsWritten(unittest.TestCase):
-    """Names from the provider (or a backup file) in message boxes, dialog labels and tooltips: no HTML."""
     NAME = 'News <img src="file://attacker/share/x.png"> & <b>more</b>\n\n  •  second line'
 
     def test_qt_would_render_the_raw_name_but_shows_the_safe_one_as_written(self):
-        self.assertTrue(QtGui.Qt.mightBeRichText(self.NAME))  # why it matters: Qt guesses HTML from the name itself
+        self.assertTrue(QtGui.Qt.mightBeRichText(self.NAME))
         doc = QTextDocument()
         doc.setHtml(rich_safe(self.NAME))
         self.assertEqual(doc.toPlainText(), self.NAME)
-        self.assertEqual(rich_safe(""), "")  # no empty tooltip
+        self.assertEqual(rich_safe(""), "")
 
     def test_record_dialog_label_is_plain_text(self):
         from streampilot.ui import RecordTimeDialog
@@ -63,11 +59,9 @@ class ProviderTextShowsAsWritten(unittest.TestCase):
 
 
 class ExternalPlayerGetsWebAddressesOnly(unittest.TestCase):
-    """See also test_externals.py."""
-
     def test_network_and_local_paths_never_reach_the_file_system(self):
         from streampilot import externals
-        program = Path(__file__)  # any file that exists stands in for the player program
+        program = Path(__file__)
         for url in (r"\\attacker\share\x.mkv", "//attacker/share/x.mkv", "file:////attacker/share/x.mkv",
                     r"C:\Windows\win.ini", "screen://", "dshow://"):
             with mock.patch.object(externals.subprocess, "Popen") as popen, \
@@ -75,7 +69,7 @@ class ExternalPlayerGetsWebAddressesOnly(unittest.TestCase):
                 with self.assertRaises(externals.BlockedAddress, msg=url):
                     externals.play("vlc", str(program), url, "x")
             popen.assert_not_called()
-            self.assertNotIn(mock.call(url), isfile.call_args_list, url)  # no SMB connection to look
+            self.assertNotIn(mock.call(url), isfile.call_args_list, url)
 
 
 class GuideEntriesAreCappedAsTheyOpen(GuideCase):
@@ -87,7 +81,7 @@ class GuideEntriesAreCappedAsTheyOpen(GuideCase):
     def test_elements_that_never_close_are_counted(self):
         lib = self.library()
         text = "<tv><programme start='20300101000000 +0000' channel='one'>" + "<a>" * (sources.MAX_GUIDE_ITEM + 5)
-        with self.assertRaisesRegex(sources.SourceError, "too large"):  # not a parse error at the very end
+        with self.assertRaisesRegex(sources.SourceError, "too large"):
             sources.import_xmltv(lib.conn, 1, self.path(text), lambda _m: None, "guide")
 
     def test_an_entrys_own_text_counts(self):
@@ -108,8 +102,6 @@ class GuideEntriesAreCappedAsTheyOpen(GuideCase):
 
 
 class XtreamTriesHttpsFirst(GuideCase):
-    """An account saved as host:port (no http:// or https://) used to go over plain http, login and all."""
-
     def setUp(self):
         super().setUp()
         self.lib = db.Library()
@@ -120,11 +112,10 @@ class XtreamTriesHttpsFirst(GuideCase):
         insert(self.lib.conn, "vod", source_id=self.sid, kind="movie", xid="9", name="M",
                url=f"http://host:8080/movie/{U}/{P}/9.mkv")
         insert(self.lib.conn, "channels", source_id=self.sid, num=2, name="Elsewhere",
-               url="http://host:80800/live/x/y/2.ts")  # another server that merely starts the same
+               url="http://host:80800/live/x/y/2.ts")
         self.lib.conn.commit()
 
     def prefer(self, answers):
-        """answers: the schemes whose login works."""
         def login(x):
             if not x.base.startswith(answers):
                 raise sources.SourceError("login: no answer")
@@ -144,7 +135,6 @@ class XtreamTriesHttpsFirst(GuideCase):
         self.assertEqual(self.urls("channels"),
                          [f"https://host:8080/live/{U}/{P}/1.ts", "http://host:80800/live/x/y/2.ts"])
         self.assertEqual(self.urls("vod"), [f"https://host:8080/movie/{U}/{P}/9.mkv"])
-        # and they still get the login, as the account's own server's addresses
         self.assertEqual(sources.stream_address(src, self.urls("vod")[0]), "https://host:8080/movie/me/pw/9.mkv")
 
     def test_http_only_server_is_saved_as_http_with_a_note(self):
@@ -193,14 +183,13 @@ class BackupFromSomeoneElse(unittest.TestCase):
         return lib
 
     def backup_of(self, playlists, settings=None):
-        """playlists: (name, kind, url, epg_url)."""
         for name, kind, url, epg in playlists:
             self.home.add_source(name, kind, url, "me", "pw", epg)
         return backup.make_backup(self.home, settings or {}, "correct horse")
 
     def test_the_pin_hash_is_sealed_with_the_logins(self):
         data = self.backup_of([("TV", "xtream", "http://host:8080", "")], {"parental/pin": self.PIN})
-        self.assertNotIn(self.PIN.split("$")[3], str(data))  # not readable without the password
+        self.assertNotIn(self.PIN.split("$")[3], str(data))
         self.assertNotIn("parental/pin", data["settings"])
         settings, *_ = backup.restore(self.library("other"), data, "correct horse")
         self.assertEqual(settings["parental/pin"], self.PIN)
@@ -228,7 +217,7 @@ class BackupFromSomeoneElse(unittest.TestCase):
             box = dict(data["logins"], n=n, r=r, p=p)
             with self.assertRaisesRegex(backup.BackupError, "encryption settings", msg=(n, r, p)):
                 backup._open(box, "correct horse")
-        self.assertLessEqual(128 * backup.SCRYPT_R * 2 ** 15, backup.MAX_SCRYPT_MEMORY)  # the real cost still opens
+        self.assertLessEqual(128 * backup.SCRYPT_R * 2 ** 15, backup.MAX_SCRYPT_MEMORY)
 
     def test_network_share_addresses_are_left_out(self):
         shares = (r"\\attacker\share\p.m3u", "//attacker/share/p.m3u", "file:////attacker/share/p.m3u",

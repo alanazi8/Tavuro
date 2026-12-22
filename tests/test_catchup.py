@@ -1,4 +1,3 @@
-"""Catch-up: what the archive holds, how its URLs are built. Run: python -m unittest discover tests"""
 import calendar
 import os
 import sys
@@ -7,8 +6,8 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from streampilot import db, sources  # noqa: E402
-from test_guide import DAY, HOUR, GuideCase, xmltv  # noqa: E402
+from streampilot import db, sources
+from test_guide import DAY, HOUR, GuideCase, xmltv
 
 CHANNEL = {"archive_days": 3, "stream_id": 77, "catchup_mode": "xc", "catchup_source": "",
            "url": "http://host:8080/live/me/p%2Fw/77.ts"}
@@ -54,7 +53,7 @@ class Urls(unittest.TestCase):
         self.assertEqual(url, "http://host:8080/timeshift/me/p%2Fw/45/2026-10-30:12-25/77.ts")
 
     def test_clock_changes_follow_the_zone(self):
-        """Amsterdam moved from +2 to +1 on 25 Oct 2026: a fixed offset would be an hour out before it."""
+        """Amsterdam moved from +2 to +1 on 25 Oct 2026."""
         self.assertIn("/2026-10-24:14-00/", sources.catchup_url(SOURCE, CHANNEL, epoch(2026, 10, 24, 12), 30))
         self.assertIn("/2026-10-26:13-00/", sources.catchup_url(SOURCE, CHANNEL, epoch(2026, 10, 26, 12), 30))
 

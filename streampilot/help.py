@@ -1,4 +1,3 @@
-"""Shortcuts and help (F1): the keys grouped by what you're doing, in cards across a wide, short window."""
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QScrollArea, QVBoxLayout, QWidget,
@@ -7,7 +6,6 @@ from PySide6.QtWidgets import (
 from . import APP_NAME, APP_VERSION, icons
 from .common import THEME
 
-# (title, icon, [(keys, what they do)]). Keys separated by " / " show as separate key caps.
 SECTIONS = [
     ("Getting around", "all", [
         ("Ctrl+1 / Ctrl+2 / Ctrl+3", "Live TV, Movies, Series"),
@@ -69,7 +67,6 @@ COLUMNS = 3
 
 
 def key_chips(keys):
-    """Keys as small key caps, right-aligned: "PgUp / PgDn" → [PgUp] [PgDn]."""
     row = QHBoxLayout()
     row.setSpacing(4)
     row.setContentsMargins(0, 0, 0, 0)
@@ -106,7 +103,7 @@ class HelpDialog(QDialog):
         grid.setContentsMargins(0, 0, 0, 0)
         grid.setHorizontalSpacing(14)
         grid.setVerticalSpacing(14)
-        self.cards, self.rows = [], []  # rows: (card, widgets, searchable text)
+        self.cards, self.rows = [], []
         for i, (title, icon_name, entries) in enumerate(SECTIONS):
             card = QFrame(objectName="Card")
             box = QVBoxLayout(card)
@@ -126,7 +123,7 @@ class HelpDialog(QDialog):
                 chips = QWidget()
                 chips.setLayout(key_chips(keys))
                 what = QLabel(text, wordWrap=True, textFormat=Qt.PlainText)
-                table.addWidget(what, r, 0, Qt.AlignVCenter)  # what it does first, then the keys
+                table.addWidget(what, r, 0, Qt.AlignVCenter)
                 table.addWidget(chips, r, 1, Qt.AlignVCenter | Qt.AlignRight)
                 self.rows.append((card, (chips, what), f"{title} {keys} {text}".casefold()))
             box.addLayout(table)

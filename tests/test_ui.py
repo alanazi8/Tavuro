@@ -1,25 +1,24 @@
-"""Widgets that were broken once, driven the way a person drives them. Run: python -m unittest discover tests"""
 import os
 import sys
 import unittest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-if os.path.isdir(r"C:\Windows\Fonts"):  # headless Qt on Windows has no fonts of its own
+if os.path.isdir(r"C:\Windows\Fonts"):
     os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from PySide6.QtCore import QCoreApplication, QEvent, Qt  # noqa: E402
-from PySide6.QtTest import QTest  # noqa: E402
-import tempfile  # noqa: E402
-from pathlib import Path  # noqa: E402
-from unittest import mock  # noqa: E402
+from PySide6.QtCore import QCoreApplication, QEvent, Qt
+from PySide6.QtTest import QTest
+import tempfile
+from pathlib import Path
+from unittest import mock
 
-from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QPushButton, QToolButton  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QPushButton, QToolButton
 
-from streampilot import db  # noqa: E402
-from streampilot.settings import DEFAULTS, SettingsDialog  # noqa: E402
-from streampilot.ui import DayBar, SourceForm  # noqa: E402
-from streampilot.vod import Transport  # noqa: E402
+from streampilot import db
+from streampilot.settings import DEFAULTS, SettingsDialog
+from streampilot.ui import DayBar, SourceForm
+from streampilot.vod import Transport
 
 app = QApplication.instance() or QApplication([])
 
@@ -87,8 +86,6 @@ class EditPlaylist(unittest.TestCase):
 
 
 class TransportFitsNarrowColumns(unittest.TestCase):
-    """The control bar gives way when the player column is narrow, so the panel dividers can move freely."""
-
     def bar(self, width):
         bar = Transport()
         bar.set_badges(["4K", "23.98 FPS", "5.1"])
@@ -100,7 +97,7 @@ class TransportFitsNarrowColumns(unittest.TestCase):
         return bar
 
     @staticmethod
-    def close(bar):  # gone now, not when Python shuts down
+    def close(bar):
         bar.hide()
         bar.deleteLater()
         QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
@@ -112,12 +109,12 @@ class TransportFitsNarrowColumns(unittest.TestCase):
 
     def test_narrow_gives_way_and_still_fits(self):
         bar = self.bar(560)
-        self.assertTrue(bar.badge_box.isVisible())  # the stream's chips stay, whatever the width
+        self.assertTrue(bar.badge_box.isVisible())
         self.assertLessEqual(bar.minimumWidth(), 560)
         self.assertLessEqual(bar.layout().minimumSize().width(), 560)
         bar.resize(1600, 80)
         app.processEvents()
-        self.assertTrue(bar.badge_box.isVisible() and not bar.badge_box.compact)  # all back
+        self.assertTrue(bar.badge_box.isVisible() and not bar.badge_box.compact)
         self.assertGreaterEqual(bar._controls.indexOf(bar.badge_box), 0)
 
     def test_very_narrow_puts_the_chips_on_a_line_of_their_own(self):
@@ -128,8 +125,6 @@ class TransportFitsNarrowColumns(unittest.TestCase):
 
 
 class SearchSorting(unittest.TestCase):
-    """Each Search row has its own order and an arrow that flips it."""
-
     MOVIES = [
         {"xid": "10", "num": 1, "name": "UFC 333: Volkanovski", "added": 300, "year": "2026", "rating": "8.3",
          "imdb_rating": None, "imdb_votes": None},
@@ -150,7 +145,6 @@ class SearchSorting(unittest.TestCase):
                          ["UFC 289", "UFC 333", "UFC 334"])
         self.assertEqual(self.names(sort_results(self.MOVIES, db.MOVIE, "name", True)),
                          ["UFC 334", "UFC 333", "UFC 289"])
-        # Same year: the newer event first. No year: last, whichever way the arrow points.
         self.assertEqual(self.names(sort_results(self.MOVIES, db.MOVIE, "year", True)),
                          ["UFC 334", "UFC 333", "UFC 289"])
         self.assertEqual(self.names(sort_results(self.MOVIES, db.MOVIE, "year", False))[-1], "UFC 289")
@@ -165,17 +159,17 @@ class SearchSorting(unittest.TestCase):
         page.show_results("ufc", {db.MOVIE: self.MOVIES}, {})
         sort, arrow = page.sort_buttons[db.MOVIE]
         view, model = page.sections[db.MOVIE][2], page.sections[db.MOVIE][3]
-        self.assertEqual(self.names(model.rows), ["UFC 334", "UFC 333", "UFC 289"])  # year, newest first
+        self.assertEqual(self.names(model.rows), ["UFC 334", "UFC 333", "UFC 289"])
         self.assertIn("newest first", sort.text())
-        page._set_sort(db.MOVIE, "year", False)  # the menu's "Oldest first"
-        self.assertEqual(self.names(model.rows), ["UFC 333", "UFC 334", "UFC 289"])  # no year: still last
+        page._set_sort(db.MOVIE, "year", False)
+        self.assertEqual(self.names(model.rows), ["UFC 333", "UFC 334", "UFC 289"])
         self.assertEqual(arrow.toolTip(), "Hide these results")
-        arrow.click()  # collapse: only the heading stays
+        arrow.click()
         self.assertFalse(view.isVisible())
         self.assertFalse(sort.isVisible())
         self.assertTrue(page.sections[db.MOVIE][1].isVisible())
         self.assertEqual(arrow.toolTip(), "Show these results")
-        page.show_results("ufc 3", {db.MOVIE: self.MOVIES}, {})  # stays collapsed for the next search
+        page.show_results("ufc 3", {db.MOVIE: self.MOVIES}, {})
         self.assertFalse(view.isVisible())
         arrow.click()
         self.assertTrue(view.isVisible())
@@ -206,13 +200,13 @@ class SettingsTextWraps(unittest.TestCase):
         from streampilot.settings import WrapCheckBox
         box = WrapCheckBox("NVIDIA RTX Video Super Resolution: the graphics card upscales lower-resolution video")
         one_line = box.heightForWidth(4000)
-        self.assertGreater(box.heightForWidth(220), one_line)  # narrow: more lines, not more width
+        self.assertGreater(box.heightForWidth(220), one_line)
         self.assertLess(box.minimumSizeHint().width(), 300)
         toggled = []
         box.toggled.connect(toggled.append)
         box.resize(220, box.heightForWidth(220))
         QTest.mouseClick(box, Qt.LeftButton, pos=box.rect().center())
-        self.assertEqual(toggled, [True])  # the text toggles it too
+        self.assertEqual(toggled, [True])
 
 
 class LongLists(unittest.TestCase):
@@ -226,18 +220,18 @@ class LongLists(unittest.TestCase):
 
         ids = list(range(10_000))
         rows = LazyRows(ids, [f"x{i}" for i in ids], fetch)
-        self.assertEqual((len(rows), reads), (10_000, []))           # nothing read until shown
+        self.assertEqual((len(rows), reads), (10_000, []))
         self.assertEqual(rows[4321]["name"], "Film 4321")
-        self.assertEqual(reads, [LazyRows.PAGE])                       # one page for it
+        self.assertEqual(reads, [LazyRows.PAGE])
         for i in range(0, 10_000, LazyRows.PAGE):
             rows[i]
-        self.assertLessEqual(len(rows._pages), LazyRows.PAGES_KEPT)   # old pages go
+        self.assertLessEqual(len(rows._pages), LazyRows.PAGES_KEPT)
         model = RowModel(key="xid")
         model.set_rows(rows)
         before = len(reads)
         self.assertEqual(model.index_of_key("x9999"), 9999)
         self.assertEqual(model.index_of_key("nope"), -1)
-        model.set_rows(LazyRows(ids, [f"x{i}" for i in ids], fetch))  # same list again: no reset, no reading
+        model.set_rows(LazyRows(ids, [f"x{i}" for i in ids], fetch))
         self.assertEqual(len(reads), before)
 
 
@@ -245,7 +239,7 @@ class LiveBuffer(unittest.TestCase):
     def test_live_tv_waits_for_the_buffer_and_has_room_for_it(self):
         from streampilot import player
         view = mock.Mock(live_buffer=0)
-        self.assertEqual(player.VideoView._live_options(view), {})  # off: as near live as the stream allows
+        self.assertEqual(player.VideoView._live_options(view), {})
         view.live_buffer = 5
         options = player.VideoView._live_options(view)
         self.assertEqual((options["cache_pause_initial"], options["cache_pause_wait"]), ("yes", "5"))
@@ -257,9 +251,9 @@ class LiveBuffer(unittest.TestCase):
         card = banner.render_buffering(1920, 1080, 3.2, 5.0, live_buffer=True)
         small = banner.render_buffering(640, 360, 3.2, 5.0)
         self.assertFalse(card.isNull())
-        self.assertLess(card.width(), 1920 / 2)                 # a card in the middle, not a curtain
-        self.assertLessEqual(small.width(), card.width())       # smaller in the small player
-        self.assertFalse(banner.render_buffering(800, 450, 9.0, 5.0).isNull())  # more than needed: just full
+        self.assertLess(card.width(), 1920 / 2)
+        self.assertLessEqual(small.width(), card.width())
+        self.assertFalse(banner.render_buffering(800, 450, 9.0, 5.0).isNull())
 
     def test_settings_offer_off_to_a_minute(self):
         from streampilot.settings import LIVE_BUFFERS
@@ -295,9 +289,9 @@ class SeriesCards(unittest.TestCase):
         cell = QRect(0, 0, THEME.cell.width(), THEME.cell.height())
         poster = PosterDelegate.poster_rect(cell)
         button = PosterDelegate.play_rect(cell)
-        self.assertTrue(QRectF(cell).contains(button))           # clear of the next card
-        self.assertTrue(button.intersects(QRectF(poster)))      # half on the poster ...
-        self.assertGreater(button.right(), poster.right())      # ... and half off it
+        self.assertTrue(QRectF(cell).contains(button))
+        self.assertTrue(button.intersects(QRectF(poster)))
+        self.assertGreater(button.right(), poster.right())
         self.assertTrue(PosterDelegate.has_play({"kind": db.SERIES}))
         self.assertFalse(PosterDelegate.has_play({"kind": db.MOVIE}))
 
@@ -330,16 +324,16 @@ class RecordForCustomTime(unittest.TestCase):
     def test_limits(self):
         from streampilot.ui import RecordTimeDialog
         d = RecordTimeDialog("Channel")
-        self.assertEqual(d.minutes(), 60)  # starts at 1 hour
+        self.assertEqual(d.minutes(), 60)
         d.hours.setValue(99)
-        self.assertEqual(d.hours.value(), 12)  # hours stop at 12
+        self.assertEqual(d.hours.value(), 12)
         self.assertEqual(d.mins.maximum(), 59)
         d.hours.setValue(0)
-        self.assertEqual(d.mins.maximum(), 60)  # 0 h: minutes may reach 60
+        self.assertEqual(d.mins.maximum(), 60)
         d.mins.setValue(60)
         self.assertEqual(d.minutes(), 60)
         d.mins.setValue(0)
-        self.assertFalse(d.ok.isEnabled())  # 0:00 can't be recorded
+        self.assertFalse(d.ok.isEnabled())
         d.hours.setValue(2)
         d.mins.setValue(45)
         self.assertTrue(d.ok.isEnabled())
@@ -368,8 +362,6 @@ class TransportRecordButton(unittest.TestCase):
 
 
 class ReadableThemes(unittest.TestCase):
-    """Every theme with every accent keeps WCAG AA: 4.5:1 for text, 3:1 for the edges of controls."""
-
     def test_every_theme_and_accent(self):
         from streampilot.common import ACCENTS, THEME, THEMES, contrast
         try:
@@ -380,9 +372,7 @@ class ReadableThemes(unittest.TestCase):
                     where = f"{theme}/{accent}"
                     self.assertGreaterEqual(contrast(c["control"], c["input"]), 3.0, where)
                     self.assertGreaterEqual(contrast(c["control"], c["bg"]), 3.0, where)
-                    # Text on the accent is black or white, whichever reads better on it.
                     self.assertGreaterEqual(contrast(c["on_accent"], c["accent_fill"]), 4.5, where)
-                    # The focus spotlight: its ink, and the secondary text on it.
                     self.assertGreaterEqual(contrast(c["spot_ink"], c["spot"]), 7.0, where)
                     self.assertGreaterEqual(contrast(c["spot_dim"], c["spot"]), 4.5, where)
                     for ground in ("bg", "panel", "input"):
@@ -400,9 +390,9 @@ class ProviderTags(unittest.TestCase):
         from streampilot.common import name_and_tags
         self.assertEqual(name_and_tags("AR 4K: MOVIES 1 ᵁᴴᴰ ³⁸⁴⁰ᵖ"), ("AR 4K: MOVIES 1", ("UHD", "3840P")))
         self.assertEqual(name_and_tags("TUBI: UFC ᴿᴬᵂ"), ("TUBI: UFC", ("RAW",)))
-        self.assertEqual(name_and_tags("PT: RTP 1 HD ◉"), ("PT: RTP 1 HD ◉", ()))  # other symbols stay
-        self.assertEqual(name_and_tags("Tedʼs channel"), ("Tedʼs channel", ()))  # one stray mark is the name's
-        self.assertEqual(name_and_tags("ᴴᴰ"), ("ᴴᴰ", ("HD",)))  # never an empty name
+        self.assertEqual(name_and_tags("PT: RTP 1 HD ◉"), ("PT: RTP 1 HD ◉", ()))
+        self.assertEqual(name_and_tags("Tedʼs channel"), ("Tedʼs channel", ()))
+        self.assertEqual(name_and_tags("ᴴᴰ"), ("ᴴᴰ", ("HD",)))
 
 
 class ImdbLink(unittest.TestCase):
@@ -432,7 +422,6 @@ class LogoStub:
 
 class Badges(unittest.TestCase):
     def test_old_badges_leave_at_once(self):
-        """The latest stream's chips replace the last ones at once; none pile up."""
         bar = Transport()
         for badges in (["4K", "50 FPS"], ["FHD", "25 FPS"], ["SD"]):
             bar.set_badges(badges)

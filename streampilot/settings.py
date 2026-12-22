@@ -1,4 +1,3 @@
-"""Preferences: stored under "prefs/" in the app settings and applied live from the Settings dialog."""
 import os
 
 from PySide6.QtCore import QRect, QSize, QStandardPaths, Qt, Signal
@@ -20,22 +19,20 @@ DEFAULTS = dict(
     banner_secs=5, seek_step=10, show_clock=True, record_folder="", record_keep_awake=True, close_to_tray=False, autoplay_next=True, audio_lang="", subs_lang="", sub_scale=100, sub_offset=0, sub_bg="none", sub_bg_opacity=75, imdb=True,
     live_buffer=0, mark_earlier="ask",
     decoder="hardware", guide_past_days=DEFAULT_PAST_DAYS, autoplay_catchup=True, play_last_channel=True,
-    # Settings › Updates: each part on its own schedule (UPDATE_CHOICES), so a slow line isn't asked for everything
     update_live=DEFAULT_UPDATE_DAYS, update_guide=DEFAULT_UPDATE_DAYS, update_movie=DEFAULT_UPDATE_DAYS,
     update_series=DEFAULT_UPDATE_DAYS,
 )
-BANNER_SECS = [0, 1, 2, 3, 5, 8, 12, 20]  # 0: as soon as the mouse stops
-SEEK_STEPS = [3, 5, 6, 7, 8, 9, 10, 15, 20, 25, 30]  # seconds per press of ← or → in movies and episodes
-LIVE_BUFFERS = [0, 2, 3, 5, 8, 10, 15, 20, 30, 45, 60]  # seconds live TV plays behind (0: as near live as it can)
-# Marking an episode watched when earlier ones aren't: ask, mark them too, or only that one.
+BANNER_SECS = [0, 1, 2, 3, 5, 8, 12, 20]
+SEEK_STEPS = [3, 5, 6, 7, 8, 9, 10, 15, 20, 25, 30]
+LIVE_BUFFERS = [0, 2, 3, 5, 8, 10, 15, 20, 30, 45, 60]
 MARK_EARLIER = [("Ask about the episodes before it  (default)", "ask"), ("Mark the episodes before it too", "all"),
                 ("Mark only that episode", "one")]
 SUB_SCALES = [75, 90, 100, 115, 130, 150, 175, 200]
-SUB_OFFSETS = [-4, -2, 0, 3, 6, 10, 15, 20, 30]  # % of the picture height, up from the usual place
+SUB_OFFSETS = [-4, -2, 0, 3, 6, 10, 15, 20, 30]
 SUB_BACKGROUNDS = [("None  (default)", "none"), ("Black box, white text", "black"), ("White box, black text", "white")]
 SUB_BG_OPACITIES = [25, 50, 75, 90, 100]
-SUB_KEYS = ("sub_scale", "sub_offset", "sub_bg", "sub_bg_opacity")  # what the Subtitle settings window changes
-# mpv matches these against the stream's language tags; both ISO 639-1 and 639-2 codes are listed.
+SUB_KEYS = ("sub_scale", "sub_offset", "sub_bg", "sub_bg_opacity")
+# mpv matches these against the stream's tags, which use either ISO 639-1 or 639-2 codes.
 LANGUAGES = [
     ("Arabic", "ar,ara"), ("English", "en,eng"), ("French", "fr,fre,fra"), ("Spanish", "es,spa"),
     ("German", "de,ger,deu"), ("Italian", "it,ita"), ("Portuguese", "pt,por"), ("Turkish", "tr,tur"),
@@ -61,7 +58,6 @@ def load_prefs(settings):
 
 
 def default_record_folder():
-    """Videos\\StreamPilot Recordings (Movies/StreamPilot Recordings on a Mac)."""
     videos = QStandardPaths.writableLocation(QStandardPaths.MoviesLocation) or os.path.expanduser("~")
     return os.path.normpath(os.path.join(videos, "StreamPilot Recordings"))
 
@@ -93,8 +89,6 @@ PART_ICONS = {"live": "live", "guide": "guide", "movie": "movie", "series": "ser
 
 
 class SideTabs(QWidget):
-    """Settings pages listed down the side with icons (tabs across the top ran out of room)."""
-
     def __init__(self, parent=None):
         super().__init__(parent)
         row = QHBoxLayout(self)
@@ -134,8 +128,7 @@ class SideTabs(QWidget):
 
 
 class WrapCheckBox(QCheckBox):
-    """A checkbox whose text wraps to the width it gets, like the notes around it. Qt's own never wraps, so one
-    long line pushed the whole page sideways."""
+    """Qt's own checkbox never wraps, so one long line pushed the whole page sideways."""
 
     def __init__(self, text="", parent=None):
         super().__init__(text, parent)
@@ -170,7 +163,7 @@ class WrapCheckBox(QCheckBox):
         return QSize(iw + spacing + THEME.px(140), ih + 2)
 
     def hitButton(self, pos):
-        return self.rect().contains(pos)  # the text toggles it too, every line of it
+        return self.rect().contains(pos)
 
     def paintEvent(self, _event):
         p = QStylePainter(self)
@@ -179,7 +172,7 @@ class WrapCheckBox(QCheckBox):
         iw, ih, spacing = self._metrics()
         line = self.fontMetrics().height()
         box = QStyleOptionButton(opt)
-        box.rect = QRect(0, max(0, (line - ih) // 2) + 1, iw, ih)  # beside the first line
+        box.rect = QRect(0, max(0, (line - ih) // 2) + 1, iw, ih)
         p.drawPrimitive(QStyle.PE_IndicatorCheckBox, box)
         text = QRect(iw + spacing, max(0, (ih - line) // 2) + 1, self.width() - iw - spacing, self.height())
         p.drawItemText(text, Qt.AlignLeft | Qt.AlignTop | Qt.TextWordWrap, opt.palette, self.isEnabled(), self.text(),
@@ -192,8 +185,6 @@ class WrapCheckBox(QCheckBox):
 
 
 def hint(form, text):
-    """One short line right under the setting just added, saying what it does: instead of a block of notes at
-    the bottom of the page. It shares the setting's row, so it sits close to it."""
     label = QLabel(text, objectName="Hint", wordWrap=True)
     row = form.rowCount() - 1
     item = form.itemAt(row, QFormLayout.FieldRole) if row >= 0 else None
@@ -206,7 +197,7 @@ def hint(form, text):
     column = QVBoxLayout(box)
     column.setContentsMargins(0, 0, 0, 0)
     column.setSpacing(THEME.px(5))
-    if isinstance(widget, WrapCheckBox):  # no more height than its lines take, so the hint sits right under it
+    if isinstance(widget, WrapCheckBox):
         policy = widget.sizePolicy()
         policy.setVerticalPolicy(QSizePolicy.Maximum)
         widget.setSizePolicy(policy)
@@ -227,8 +218,6 @@ def page():
 
 
 class PrefsDialog(QDialog):
-    """Every change is applied immediately (`changed`), so the result is visible behind the dialog."""
-
     changed = Signal(dict)
 
     def __init__(self, prefs, parent=None):
@@ -239,7 +228,7 @@ class PrefsDialog(QDialog):
 
     def combo(self, form, label, key, items):
         box = QComboBox()
-        box.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)  # shrinks with the window
+        box.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         box.setMinimumContentsLength(14)
         for item in items:
             text, value = item[0], item[1]
@@ -266,7 +255,7 @@ class PrefsDialog(QDialog):
         self._update_enabled()
 
     def _update_enabled(self):
-        if "sub_bg_opacity" in self.combos:  # opacity only means something with a background
+        if "sub_bg_opacity" in self.combos:
             self.combos["sub_bg_opacity"].setEnabled(self.prefs["sub_bg"] != "none")
 
     def _set(self, key, value):
@@ -278,8 +267,6 @@ class PrefsDialog(QDialog):
 
 
 class SubtitleDialog(PrefsDialog):
-    """Subtitle size, position and background, opened from the Subtitles menu while watching."""
-
     def __init__(self, prefs, parent=None):
         super().__init__(prefs, parent)
         self.setWindowTitle("Subtitle settings")
@@ -312,7 +299,7 @@ class SubtitleDialog(PrefsDialog):
 class SettingsDialog(PrefsDialog):
 
     clearGuide = Signal()
-    updateNow = Signal(str)   # a part (db.PARTS), or "all"
+    updateNow = Signal(str)
     setPin = Signal()
     removePin = Signal()
     backupRequested = Signal()
@@ -581,7 +568,6 @@ class SettingsDialog(PrefsDialog):
         self.remove_pin_button.setEnabled(has_pin)
 
     def set_update_times(self, times):
-        """{part: "Thu 05 Nov, 07:43" or "not yet"} for the playlist on show."""
         for part, label in self.update_times.items():
             label.setText(f"Last updated: {times.get(part, '–')}")
 

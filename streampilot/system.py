@@ -16,7 +16,7 @@ LINUX = sys.platform.startswith("linux")
 if WINDOWS:
     UI_FONTS = ["Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI"]
     DISPLAY_FONTS = ["Segoe UI Variable Display", "Segoe UI Variable", "Segoe UI"]
-    NUMBER_FONTS = ["Bahnschrift", "Segoe UI"]  # DIN 1451, in every Windows since 10
+    NUMBER_FONTS = ["Bahnschrift", "Segoe UI"]
 elif MACOS:
     UI_FONTS = ["Helvetica Neue", "Helvetica"]
     DISPLAY_FONTS = UI_FONTS
@@ -27,10 +27,8 @@ else:
     NUMBER_FONTS = ["Barlow", "DIN", "Noto Sans Display", *UI_FONTS]
 # mpv looks fonts up itself (fontconfig on Linux, which understands the generic "sans-serif").
 MPV_FONT = "Segoe UI" if WINDOWS else "Helvetica Neue" if MACOS else "sans-serif"
-# How mpv draws: Direct3D 11 on Windows; elsewhere it picks (OpenGL or Vulkan).
 MPV_GPU_API = "d3d11" if WINDOWS else "auto"
-# Video outputs to try in order. On Linux the GPU ones refuse a software-only OpenGL (virtual machines, no driver),
-# so plain X11 output is the last resort there: slower, but it shows a picture.
+# On Linux the GPU outputs refuse a software-only OpenGL, so plain X11 is the last resort.
 MPV_VO = "gpu-next" if WINDOWS or MACOS else "gpu-next,gpu,xv,x11"
 
 
@@ -38,8 +36,7 @@ PORTABLE_MARKER = "portable.txt"
 
 
 def portable_dir():
-    """The portable copy's data folder: 'data' next to StreamPilot.exe when portable.txt is there too (the portable
-    zip ships it; the installer doesn't). None for an installed app or one run from source."""
+    """The portable zip ships portable.txt; the installer doesn't."""
     if not getattr(sys, "frozen", False):
         return None
     app_dir = Path(sys.executable).resolve().parent
@@ -62,7 +59,7 @@ def data_dir() -> Path:
         base = (Path.home() / "Library" / "Application Support" if MACOS
                 else Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share"))
         path = base / "StreamPilot"
-        legacy = Path(os.environ.get("APPDATA") or Path.home()) / "StreamPilot"  # where 1.14 and earlier put it
+        legacy = Path(os.environ.get("APPDATA") or Path.home()) / "StreamPilot"
         if legacy.is_dir() and not path.exists():
             path = legacy
     path.mkdir(parents=True, exist_ok=True)
@@ -70,5 +67,4 @@ def data_dir() -> Path:
 
 
 def secret_store_name():
-    """Where logins are protected, for messages: "your Windows account", "your login keyring"."""
     return "your Windows account" if WINDOWS else "your login keychain" if MACOS else "your login keyring"

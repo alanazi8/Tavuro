@@ -1,11 +1,4 @@
-"""Screenshots of every main screen, from a made-up library, for design reviews.
-
-    .venv\\Scripts\\python.exe tools\\ui_shots.py [out folder] [--size 1920x1080] [--theme dark] [--only live,guide]
-
-Everything happens in a temporary data folder with settings in an .ini file there, so your own library, settings and
-registry are never touched. mpv is replaced by a stand-in (nothing plays), and the "video" is a drawn still.
-Channel names, logos, posters and programs are invented here.
-"""
+"""tools\\ui_shots.py [out folder] [--size 1920x1080] [--theme dark] [--only live,guide] [--native]"""
 import argparse
 import math
 import os
@@ -18,21 +11,20 @@ from xml.sax.saxutils import escape
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-# --native: Windows' own font engine (DirectWrite), as the app really looks; windows are drawn off screen.
 NATIVE = "--native" in sys.argv
 if NATIVE:
     sys.argv.remove("--native")
 else:
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-if os.path.isdir(r"C:\Windows\Fonts"):  # headless Qt on Windows has no fonts of its own
+if os.path.isdir(r"C:\Windows\Fonts"):
     os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
 DATA = Path(tempfile.mkdtemp(prefix="sp-shots-"))
 os.environ["STREAMPILOT_DATA_DIR"] = str(DATA / "data")
 
-from PySide6.QtCore import QPointF, QRectF, QSettings, QSize, Qt, QTimer  # noqa: E402
-from PySide6.QtGui import (QColor, QFont, QImage, QLinearGradient, QPainter, QPainterPath, QPen,  # noqa: E402
+from PySide6.QtCore import QPointF, QRectF, QSettings, QSize, Qt, QTimer
+from PySide6.QtGui import (QColor, QFont, QImage, QLinearGradient, QPainter, QPainterPath, QPen,
                            QPixmap, QRadialGradient)
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtWidgets import QApplication
 
 QSettings.setDefaultFormat(QSettings.IniFormat)
 QSettings.setPath(QSettings.IniFormat, QSettings.UserScope, str(DATA / "settings"))
@@ -40,7 +32,6 @@ app = QApplication.instance() or QApplication(sys.argv)
 app.setStyle("Fusion")
 
 
-# mpv stand-in: the window is built and driven as usual, nothing is decoded.
 class FakeMPV:
     def __init__(self, *_a, **_k):
         object.__setattr__(self, "_props", dict(pause=False, mute=False, volume=100, speed=1.0, time_pos=None,
@@ -73,18 +64,17 @@ class FakeMPV:
     command_async = loadfile = seek = terminate = command
 
 
-if sys.platform == "win32":  # python-mpv looks for the DLL when it's imported (main.py does this too)
+if sys.platform == "win32":  # python-mpv looks for the DLL when it's imported
     os.environ["PATH"] = str(ROOT / "vendor") + os.pathsep + os.environ.get("PATH", "")
     os.add_dll_directory(str(ROOT / "vendor"))
-import mpv  # noqa: E402
+import mpv
 mpv.MPV = FakeMPV
 
-from streampilot import db, logos, player, sources  # noqa: E402
+from streampilot import db, logos, player, sources
 
 random.seed(7)
 NOW = int(time.time())
 
-# --- the made-up library ---------------------------------------------------------------------------------------
 CHANNELS = {
     "News": ["Meridian News", "Harbor 24", "Capital Report", "Globe Live", "Northline News HD", "Daybreak World",
              "Civic Channel", "The Wire 360"],
@@ -151,7 +141,6 @@ def _font(px, weight=QFont.Bold, family="Segoe UI"):
 
 
 def logo_image(name, i):
-    """An invented broadcaster's mark: a wordmark, a badge or a monogram."""
     img = QImage(160, 100, QImage.Format_ARGB32_Premultiplied)
     img.fill(Qt.transparent)
     p = QPainter(img)
@@ -159,21 +148,21 @@ def logo_image(name, i):
     bg, fg = PALETTES[i % len(PALETTES)]
     style = i % 3
     words = [w for w in name.replace("ᵁᴴᴰ", "").replace("³⁸⁴⁰ᵖ", "").split() if w]
-    if style == 0:  # a solid badge with a short name
+    if style == 0:
         p.setBrush(QColor(fg))
         p.setPen(Qt.NoPen)
         p.drawRoundedRect(QRectF(10, 18, 140, 64), 12, 12)
         p.setPen(QColor(bg))
         p.setFont(_font(26 if len(words[0]) < 8 else 20, QFont.Black))
         p.drawText(QRectF(10, 18, 140, 64), Qt.AlignCenter, words[0].upper()[:9])
-    elif style == 1:  # a wordmark, two lines
+    elif style == 1:
         p.setPen(QColor("#ffffff"))
         p.setFont(_font(30, QFont.Black))
         p.drawText(QRectF(0, 8, 160, 50), Qt.AlignCenter, words[0][:10])
         p.setPen(QColor(fg))
         p.setFont(_font(18, QFont.DemiBold))
         p.drawText(QRectF(0, 54, 160, 30), Qt.AlignCenter, " ".join(words[1:])[:14].upper() or "TV")
-    else:  # a monogram in a ring
+    else:
         p.setPen(Qt.NoPen)
         p.setBrush(QColor(fg))
         p.drawEllipse(QPointF(80, 50), 40, 40)
@@ -186,7 +175,6 @@ def logo_image(name, i):
 
 
 def poster_image(title, year, i, size=QSize(300, 450)):
-    """An invented poster: a graded ground, a shape, the title set large."""
     w, h = size.width(), size.height()
     img = QImage(w, h, QImage.Format_ARGB32_Premultiplied)
     bg, fg = PALETTES[i % len(PALETTES)]
@@ -237,7 +225,6 @@ def poster_image(title, year, i, size=QSize(300, 450)):
 
 
 def frame_image(w=1920, h=1080):
-    """A still for the "playing" screens: a tennis court under floodlights, with a score box."""
     img = QImage(w, h, QImage.Format_RGB32)
     p = QPainter(img)
     p.setRenderHint(QPainter.Antialiasing)
@@ -283,7 +270,6 @@ PIXMAPS = {}
 
 
 def seed(folder):
-    """Write the playlist and guide files and load them as a playlist would be."""
     folder.mkdir(parents=True, exist_ok=True)
     m3u = ["#EXTM3U"]
     xml = ['<?xml version="1.0" encoding="UTF-8"?>', "<tv>"]
@@ -354,7 +340,6 @@ def seed(folder):
 
 
 def install_fakes():
-    """Logos and posters come from PIXMAPS; the video view draws a still while something "plays"."""
     def get(self, url):
         image = PIXMAPS.get(url)
         if image is None:
@@ -453,7 +438,6 @@ def main():
         win.channels_view.setFocus()
         shoot(win, out, name("live"))
     if want("live-picked"):
-        # A click on an earlier program in the schedule: it opens in place, the block above stays put.
         from PySide6.QtTest import QTest
         if not win.playing:
             win.play_row(rows[pick], list(rows), pick)
@@ -498,7 +482,6 @@ def main():
         settle(300)
         shoot(win, out, name("guide"))
         if want("guide-later") or not only:
-            # Off to tomorrow morning: the day turns amber and "Back to now" appears on the ruler.
             win.guide_view.scroll_to_time(ui.day_bounds(1)[0] + 9 * 3600)
             settle(200)
             shoot(win, out, name("guide-later"))

@@ -1,12 +1,10 @@
-# Builds dist\StreamPilot\StreamPilot.exe (one-folder build for fast startup).
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
 $py = ".\.venv\Scripts\python.exe"
 
-if (-not (Test-Path "vendor\libmpv-2.dll")) { throw "vendor\libmpv-2.dll is missing: run .\tools\update_libmpv.ps1 (see INSTALL.md)" }
+if (-not (Test-Path "vendor\libmpv-2.dll")) { throw "vendor\libmpv-2.dll is missing: run .\tools\update_libmpv.ps1 (see README.md)" }
 if (-not (Test-Path "assets\streampilot.ico")) { & $py tools\make_icon.py }
 
-# File details (Properties > Details): name, version and publisher, the same as the installer's, instead of blanks.
 $version = (Select-String -Path streampilot\__init__.py -Pattern 'APP_VERSION = "(.+)"').Matches[0].Groups[1].Value
 $v = ($version.Split(".") + @("0", "0", "0"))[0..3] -join ", "
 New-Item -ItemType Directory -Force build | Out-Null

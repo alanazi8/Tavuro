@@ -1,4 +1,3 @@
-"""Theme (colors, text size, layout sizes), roles and the list model shared by the live and VOD views."""
 import html
 import re
 import time
@@ -19,10 +18,7 @@ ROW_ROLE = Qt.UserRole + 1
 
 
 def rich_safe(text):
-    """Text for a Qt widget that guesses its format from the text itself: message boxes, input dialog labels,
-    tooltips. Those render whatever looks like HTML, so a channel or category a provider names '<img src=…>' would
-    draw (and on Windows fetch from a network share) an image. The text is escaped and marked as rich text, so it
-    shows exactly as written, line breaks and spaces included. Empty text stays empty (no tooltip)."""
+    """Qt guesses HTML from the text: a channel named '<img src=…>' would load that image."""
     text = str(text or "")
     return f'<p style="white-space:pre-wrap">{html.escape(text, quote=False)}</p>' if text else ""
 
@@ -35,22 +31,18 @@ THEMES = {
                  hover="#19191b", hover2="#232326", selected="#2c2c30", text="#f2f0eb", dim="#a29e96",
                  faint="#77736c", status="#0e0e0f", ph1="#29282c", ph2="#151517", outline="#5a5751",
                  hover_outline="#3c3b3f", spot="#f2f0eb", spot_ink="#141414", tile="#1f1f22", raise_="#262629"),
-    # A theater with the house lights down: brown-black, warm paper text; the amber cue light sits at home in it.
     "cinema": dict(label="Cinema (warm)", bg="#110d0a", panel="#16110d", input="#201914", border="#2e251e",
                    hover="#1b1510", hover2="#261e18", selected="#31271f", text="#f4ece1", dim="#b0a291",
                    faint="#85786a", status="#110d0a", ph1="#2d241d", ph2="#18130f", outline="#6b5d4f",
                    hover_outline="#47392d", spot="#f4ece1", spot_ink="#17120e", tile="#221b16", raise_="#2a221b"),
-    # A softer dark for a bright room: the same warm grays a few steps up, so the screen isn't a black hole.
     "graphite": dict(label="Graphite (softer)", bg="#1e1d1b", panel="#242321", input="#2c2b29", border="#393735",
                      hover="#292826", hover2="#33312e", selected="#3d3b38", text="#f2f0eb", dim="#b3aea5",
                      faint="#8e8981", status="#1e1d1b", ph1="#3a3835", ph2="#262523", outline="#77726a",
                      hover_outline="#514e4a", spot="#f2f0eb", spot_ink="#1c1b19", tile="#2a2927", raise_="#34322f"),
-    # True black for OLED screens and a dark room; the grays on it lean warm like the rest.
     "midnight": dict(label="Midnight (black)", bg="#000000", panel="#070706", input="#121211", border="#1f1e1d",
                      hover="#10100f", hover2="#1a1918", selected="#252423", text="#f3f1ec", dim="#9d9a94",
                      faint="#6d6a65", status="#000000", ph1="#1d1c1b", ph2="#0b0b0a", outline="#585651",
                      hover_outline="#363533", spot="#f3f1ec", spot_ink="#000000", tile="#161615", raise_="#1c1b1a"),
-    # Cool blue-gray, kept for those who chose it.
     "slate": dict(label="Slate", bg="#15181d", panel="#1a1e24", input="#222730", border="#2d333c",
                   hover="#1f242b", hover2="#282e37", selected="#323945", text="#eef1f5", dim="#9ca5b2",
                   faint="#727b88", status="#15181d", ph1="#323946", ph2="#1f242c", outline="#69727f",
@@ -60,21 +52,18 @@ THEMES = {
                   faint="#87827a", status="#f3f1ec", ph1="#e3dfd7", ph2="#cfc9be", outline="#8c877e",
                   hover_outline="#bcb6aa", spot="#1b1a17", spot_ink="#faf9f6", tile="#25252a", raise_="#e6e2da"),
 }
-# Amber, like the cue light in a studio and the old amber displays on hi-fi and VCRs: the default. Red stays for LIVE
-# and recording (the tally light), so it isn't offered as the accent's only job; it's kept for those who chose it.
 ACCENTS = {
     "amber": ("Amber", "#f2a93b"), "blue": ("Blue", "#5b9dff"), "teal": ("Teal", "#35c6b3"),
     "green": ("Green", "#4fcf75"), "orange": ("Orange", "#ff8143"), "red": ("Red", "#f2575d"),
     "pink": ("Pink", "#f2679f"), "purple": ("Purple", "#9f86f7"),
 }
-TEXT_SIZES = [85, 100, 115, 130, 150]   # percent
+TEXT_SIZES = [85, 100, 115, 130, 150]
 POSTER_SIZES = {"small": ("Small", QSize(120, 180)), "medium": ("Medium", QSize(150, 225)),
                 "large": ("Large", QSize(190, 285))}
 DENSITIES = {"comfortable": "Comfortable", "compact": "Compact"}
 
 
 def check_image(color="#ffffff"):
-    """A tick for checked boxes (style sheets need an image file), drawn once into the data folder."""
     folder = data_dir() / "ui"
     folder.mkdir(exist_ok=True)
     path = folder / f"check-{color.lstrip('#')}.png"
@@ -91,7 +80,6 @@ def check_image(color="#ffffff"):
 
 
 def chevron_image(color):
-    """A small down chevron for drop-down boxes (style sheets need an image file), drawn once into the data folder."""
     folder = data_dir() / "ui"
     folder.mkdir(exist_ok=True)
     path = folder / f"chevron-{color.lstrip('#')}.png"
@@ -115,17 +103,14 @@ def _luminance(color):
 
 
 def contrast(a, b):
-    """WCAG contrast ratio between two colors (1 to 21)."""
     la, lb = sorted((_luminance(a), _luminance(b)), reverse=True)
     return (la + 0.05) / (lb + 0.05)
 
 
 def reach_contrast(color, against, ratio, lighter):
-    """`color` made lighter (or darker) in small steps until it has `ratio` contrast with every color in `against`,
-    keeping its hue. Returns a hex string."""
     c = QColor(color)
     for _ in range(100):
-        c = QColor(c.name())  # judged as it is stored, rounded to whole RGB steps
+        c = QColor(c.name())
         if all(contrast(c, a) >= ratio for a in against):
             break
         h, s, light, _a = c.getHslF()
@@ -135,12 +120,10 @@ def reach_contrast(color, against, ratio, lighter):
 
 
 def mix(a, b, amount):
-    """a moved `amount` (0..1) of the way toward b, as a hex string."""
     a, b = QColor(a), QColor(b)
     return QColor.fromRgbF(*(x + (y - x) * amount for x, y in zip(a.getRgbF()[:3], b.getRgbF()[:3]))).name()
 
 
-# The guidelines this theme keeps (WCAG 2.1 AA): 4.5:1 for text, 3:1 for the edges of buttons and boxes.
 TEXT_CONTRAST, CONTROL_CONTRAST = 4.5, 3.0
 
 
@@ -188,20 +171,19 @@ class Theme:
         c["dim"] = reach_contrast(c["dim"], (c["bg"], c["panel"], c["input"], c["selected"]), TEXT_CONTRAST,
                                   lighter=not light)
         c["spot_dim"] = reach_contrast(mix(c["spot_ink"], c["spot"], 0.42), (c["spot"],), TEXT_CONTRAST,
-                                       lighter=light)  # secondary text on the spotlight
+                                       lighter=light)
         c["faint"] = reach_contrast(c["faint"], (c["bg"], c["panel"], c["input"]), TEXT_CONTRAST, lighter=not light)
         for key, value in self.colors.items():
             if key != "label":
                 setattr(self, key, QColor(value))
         self.light = self.name == "light"
         self.scale = self.text_size / 100
-        self._fonts = {}  # font(): made once per size (the scale is in the key; fonts on the system don't change)
+        self._fonts = {}
         self.poster = POSTER_SIZES[self.poster_name][1]
         self._cell = None
 
     @property
     def cell(self):
-        """Poster grid cell: poster, up to two title lines and a line of facts (needs a QApplication)."""
         if self._cell is None:
             title = QFontMetrics(self.font(9.5, QFont.DemiBold)).height()
             small = QFontMetrics(self.font(8.5, QFont.Normal, "num")).height()
@@ -219,12 +201,11 @@ class Theme:
             f = fonts.make(kind, weight)
             f.setPointSizeF(points * self.scale)
             if kind == "display" and points >= 13:
-                f.setLetterSpacing(QFont.PercentageSpacing, 98.5)  # big type sits a little tighter
+                f.setLetterSpacing(QFont.PercentageSpacing, 98.5)
             self._fonts[key] = f
         return QFont(f)
 
     def label_font(self, points=7.6):
-        """Small capitals for section labels: ON NOW, CATEGORIES, UP NEXT."""
         key = ("label", points, self.scale)
         f = self._fonts.get(key)
         if f is None:
@@ -248,8 +229,6 @@ class Theme:
 QWidget {{ background: {c['bg']}; color: {c['text']}; {font('ui', 400)} font-size: {pt(10)}; }}
 QToolTip {{ background: {c['input']}; color: {c['text']}; border: 1px solid {c['control']}; padding: 6px 9px; }}
 
-/* Lists. The painted lists (categories, channels, posters, the guide) draw their own rows; these rules are for the
-   plain ones: Settings, Playlists, the schedule's fallbacks. */
 QListView, QListWidget {{ background: {c['panel']}; border: none; outline: 0; }}
 QListView#Content {{ background: {c['bg']}; }}
 QListWidget::item {{ padding: {px(9)}px {px(12)}px; border-radius: {px(9)}px; margin: 1px {px(6)}px; }}
@@ -257,7 +236,6 @@ QListWidget::item:hover {{ background: {c['hover']}; }}
 QListWidget::item:selected {{ background: {c['selected']}; color: {c['text']}; }}
 QListWidget[focused="true"]::item:selected {{ background: {c['spot']}; color: {c['spot_ink']}; }}
 
-/* Fields */
 QLineEdit, QComboBox, QSpinBox {{ background: {c['input']}; border: 1px solid {c['control']}; border-radius: {px(10)}px;
     padding: {px(7)}px {px(12)}px; selection-background-color: {c['accent_fill']}; selection-color: {on_accent}; }}
 QLineEdit:hover, QComboBox:hover, QSpinBox:hover {{ border-color: {c['outline']}; }}
@@ -270,7 +248,6 @@ QComboBox:disabled {{ background: transparent; color: {c['dim']}; border-style: 
 QComboBox QAbstractItemView {{ background: {c['input']}; border: 1px solid {c['control']}; padding: 4px;
     selection-background-color: {c['hover2']}; selection-color: {c['text']}; outline: 0; }}
 
-/* Buttons: one primary (the spotlight colors: "Play", "Add"), tonal for the rest, ghost in bars. */
 QPushButton {{ background: {c['raise_']}; border: 1px solid {c['border']}; border-radius: {px(10)}px;
     padding: {px(7)}px {px(16)}px; {font('ui', 600)} }}
 QPushButton:hover {{ background: {c['selected']}; border-color: {c['hover_outline']}; }}
@@ -290,7 +267,6 @@ QPushButton#Ghost {{ background: transparent; border: 1px solid transparent; col
 QPushButton#Ghost:hover {{ background: {c['hover2']}; color: {c['text']}; }}
 QPushButton#Ghost:checked {{ color: {c['text']}; }}
 
-/* The main tabs: words, with an accent bar under the one you're on. */
 QPushButton#Tab {{ background: transparent; border: none; border-bottom: 2px solid transparent; border-radius: 0;
     color: {c['dim']}; {font('display', 600)} font-size: {pt(11)};
     padding: {px(8)}px {px(2)}px {px(7)}px {px(2)}px; margin: 0 {px(11)}px; }}
@@ -307,7 +283,6 @@ QToolButton#IconButton::menu-arrow {{ width: {px(8)}px; height: {px(8)}px; }}
 QToolButton#ClearButton {{ background: transparent; border: none; border-radius: {px(15)}px; }}
 QToolButton#ClearButton:hover {{ background: {c['hover2']}; }}
 
-/* The small bar above each list: its name, and how it's sorted. */
 QWidget#ListHeaderRow {{ background: {c['panel']}; }}
 QWidget#ListHeaderRow[content="true"] {{ background: {c['bg']}; }}
 QPushButton#ListHeader {{ background: transparent; border: 1px solid transparent; color: {c['dim']}; {font('ui', 600)}
@@ -329,7 +304,6 @@ QFrame#Card QLabel, QFrame#Card QWidget {{ background: transparent; }}
 QLabel#Key {{ background: {c['input']}; border: 1px solid {c['outline']}; border-bottom-width: 2px; border-radius: 6px;
     padding: 1px 7px; {font('num', 600)} font-size: {pt(9)}; }}
 
-/* Pills: the player's Audio and Subtitles, Record, Watch from start. */
 QPushButton#TrackPill {{ background: {c['raise_']}; border: 1px solid {c['border']}; border-radius: {px(17)}px;
     padding: {px(7)}px {px(16)}px; {font('ui', 600)} }}
 QPushButton#TrackPill:hover {{ background: {c['selected']}; border-color: {c['hover_outline']}; }}
@@ -411,8 +385,7 @@ def hhmm(ts):
 
 
 def local_dt(ts):
-    """This moment as a local datetime, or None when it can't be one (a stored value outside what the system can
-    show: before 1970 or after 3000 on Windows). Date display uses this so a bad value never stops a window opening."""
+    """None when Windows can't show it (before 1970 or after 3000)."""
     try:
         return datetime.fromtimestamp(ts)
     except (ValueError, OSError, OverflowError, TypeError):
@@ -425,13 +398,11 @@ def date_text(ts, fmt, default=""):
 
 
 def day_offset(ts):
-    """Calendar days from today to this moment, negative in the past (0 when the moment can't be shown)."""
     dt = local_dt(ts)
     return (dt.date() - date.today()).days if dt else 0
 
 
 def day_bounds(offset):
-    """(start, end) of the calendar day this many days from today."""
     midnight = datetime.combine(date.today() + timedelta(days=offset), datetime.min.time())
     return int(midnight.timestamp()), int((midnight + timedelta(days=1)).timestamp())
 
@@ -444,7 +415,6 @@ def day_name(ts):
 
 
 def when_text(start, stop):
-    """When a program airs or aired: "Now, until 9:30 PM", "Tomorrow  8:00 AM", "Yesterday  3:04 PM"."""
     if start <= time.time() < stop:
         return f"Now, until {hhmm(stop)}"
     return f"{day_name(start)}  {hhmm(start)}"
@@ -462,9 +432,6 @@ TAG_SPLIT_RE = re.compile(r"\s+")
 
 @lru_cache(maxsize=20000)
 def name_and_tags(name):
-    """A channel name without the provider's tiny tags, and the tags as words:
-    "AR 4K: MOVIES 1 ᵁᴴᴰ ³⁸⁴⁰ᵖ" → ("AR 4K: MOVIES 1", ("UHD", "3840P")). Providers write these in superscript or
-    small-capital letters, so they're found by their characters; anything else in the name is left as it is."""
     out, tags, i = [], [], 0
     while i < len(name):
         if _is_tag_char(name[i]):
@@ -473,7 +440,7 @@ def name_and_tags(name):
                                                                  and _is_tag_char(name[j + 1]))):
                 j += 1
             run = name[i:j]
-            if sum(_is_tag_char(c) for c in run) >= 2:  # one stray mark (ʼ) is part of the name
+            if sum(_is_tag_char(c) for c in run) >= 2:
                 tags.extend(w.upper() for w in TAG_SPLIT_RE.split(unicodedata.normalize("NFKC", run)) if w)
             else:
                 out.append(run)
@@ -497,7 +464,6 @@ def tags_width(tags):
 
 
 def draw_tags(p, x, center_y, tags, color=None):
-    """The tags as small outlined badges from x, centered on center_y. Returns the x after the last one."""
     if not tags:
         return x
     p.save()
@@ -519,8 +485,6 @@ def draw_tags(p, x, center_y, tags, color=None):
 
 
 class SectionLabel(QLabel):
-    """Small capitals (CATEGORIES, ON NOW, SCHEDULE), drawn in the theme's label font so they follow the text size."""
-
     def __init__(self, text="", parent=None, color_key="dim"):
         super().__init__(text, parent)
         self.color_key = color_key
@@ -532,7 +496,7 @@ class SectionLabel(QLabel):
         return QSize(fm.horizontalAdvance(self.text().upper()) + THEME.px(6), fm.height() + THEME.px(4))
 
     def minimumSizeHint(self):
-        return QSize(0, self.sizeHint().height())  # in a tight header it gives way before the buttons do
+        return QSize(0, self.sizeHint().height())
 
     def paintEvent(self, _event):
         p = QPainter(self)
@@ -541,14 +505,7 @@ class SectionLabel(QLabel):
         p.drawText(self.rect(), Qt.AlignVCenter | (self.alignment() & Qt.AlignHorizontal_Mask), self.text())
 
 
-# Painting helpers shared by the painted lists, so every list selects, shows logos and progress the same way.
-
 def row_look(p, rect, state, focused, radius=None, tick=True):
-    """A row's or card's background in the house style; returns (ink, dim ink, spotlit).
-
-    The keyboard's row (selected, list focused) is the spotlight: a light fill with dark ink. Selected without the
-    focus: a soft fill with a short accent tick at the left, so you can still see what's picked. Under the mouse:
-    a faint fill."""
     t = THEME
     r = t.px(10) if radius is None else radius
     rect = QRectF(rect)
@@ -579,7 +536,6 @@ def initials(name):
 
 
 def paint_logo(p, box, pixmap, name, radius=None, fit=True):
-    """A channel logo on its plate: the same dark tile in every theme, so white and colored logos both show."""
     t = THEME
     box = QRectF(box)
     r = t.px(7) if radius is None else radius
@@ -602,7 +558,6 @@ def paint_logo(p, box, pixmap, name, radius=None, fit=True):
 
 
 def paint_progress(p, rect, frac, color, track=None):
-    """A thin progress line: the track, then how far."""
     rect = QRectF(rect)
     p.save()
     p.setPen(Qt.NoPen)
@@ -617,7 +572,6 @@ def paint_progress(p, rect, frac, color, track=None):
 
 
 def paint_playing(p, x, center_y, color, height=None):
-    """The "playing" mark: three short level bars, as on a mixing desk. Returns its width."""
     t = THEME
     h = height or t.px(12)
     bar, gap = max(2.0, h * 0.2), max(1.5, h * 0.14)
@@ -632,7 +586,6 @@ def paint_playing(p, x, center_y, color, height=None):
 
 
 def minutes_left(stop, now=None):
-    """'57 min' or '1 h 20' left of a program."""
     left = max(0, int((stop - (now or time.time())) // 60))
     if left >= 60:
         return f"{left // 60} h {left % 60:02d}"
@@ -640,7 +593,6 @@ def minutes_left(stop, now=None):
 
 
 def field(row, key, default=None):
-    """row[key] for sqlite rows and dicts, or default when the column is absent."""
     return row[key] if key in row.keys() else default
 
 
@@ -648,7 +600,6 @@ IMDB_YELLOW = QColor("#f5c518")
 
 
 def provider_rating(text):
-    """The provider's rating as a 0–10 score, or None when it is missing or something else (a year, a genre)."""
     try:
         value = float(text)
     except (TypeError, ValueError):
@@ -674,7 +625,7 @@ class LazyRows:
     PAGES_KEPT = 12
 
     def __init__(self, ids, keys, fetch):
-        self.ids, self.keys, self.fetch = ids, keys, fetch  # fetch(ids) -> {id: row}
+        self.ids, self.keys, self.fetch = ids, keys, fetch
         self._pages = OrderedDict()
 
     def __len__(self):
@@ -704,13 +655,10 @@ class LazyRows:
         return (self[i] for i in range(len(self.ids)))
 
     def forget(self):
-        """Read the rows again when next shown (resume points, ratings changed)."""
         self._pages.clear()
 
 
 class RowModel(QAbstractListModel):
-    """A flat list of sqlite rows. `key` names the column that identifies a row."""
-
     def __init__(self, parent=None, key="id"):
         super().__init__(parent)
         self.key = key
@@ -736,7 +684,6 @@ class RowModel(QAbstractListModel):
         old_keys = self.rows.keys if isinstance(self.rows, LazyRows) else [r[key] for r in self.rows]
         new_keys = rows.keys if isinstance(rows, LazyRows) else [r[key] for r in rows]
         if new_keys == old_keys:
-            # Same list (e.g. the minute tick): update in place, keep scroll/selection.
             self.rows = rows
             if rows:
                 self.dataChanged.emit(self.index(0), self.index(len(rows) - 1))
@@ -746,7 +693,6 @@ class RowModel(QAbstractListModel):
         self.endResetModel()
 
     def index_of_key(self, value):
-        """The row whose key column is value, or -1: without reading every row of a long list."""
         if isinstance(self.rows, LazyRows):
             try:
                 return self.rows.keys.index(value)

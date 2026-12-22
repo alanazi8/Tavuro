@@ -1,8 +1,3 @@
-; StreamPilot installer (Inno Setup 6). Built by tools\package.ps1, which passes /DAppVersion=x.y.z.
-; Installs for the current user only: no administrator prompt, into %LOCALAPPDATA%\Programs\StreamPilot
-; (a folder only that user can change). Your playlists and settings stay in %APPDATA%\StreamPilot and
-; are kept on uninstall and update.
-
 #ifndef AppVersion
   #error Pass /DAppVersion=x.y.z (tools\package.ps1 does)
 #endif

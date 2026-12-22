@@ -1,4 +1,3 @@
-"""Keeping the TV guide for a chosen number of days. Run: python -m unittest discover tests"""
 import os
 import sqlite3
 import sys
@@ -10,7 +9,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from streampilot import db, sources  # noqa: E402
+from streampilot import db, sources
 
 HOUR, DAY = 3600, 86400
 OLD_PROGRAMMES = """CREATE TABLE programmes(source_id INTEGER NOT NULL, epg_key TEXT NOT NULL, start INTEGER NOT NULL,
@@ -125,7 +124,7 @@ class Queries(GuideCase):
         return [r[3] for r in lib.conn.execute("EXPLAIN QUERY PLAN " + sql, args)]
 
     def assert_guide_ids_come_first(self, steps):
-        """Starting from the programs turned a 0.1 s list into half an hour, which only shows with a full guide."""
+        """A wrong join order only shows with a full guide: 0.1 s became half an hour."""
         keys = next(i for i, s in enumerate(steps) if s.startswith("SCAN k"))
         programmes = next(i for i, s in enumerate(steps) if s.startswith("SEARCH p "))
         self.assertLess(keys, programmes, steps)

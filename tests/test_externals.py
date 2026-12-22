@@ -1,5 +1,3 @@
-"""Another player (Settings › Video): the stream goes to it in a playlist file, never on its command line.
-Run: python -m unittest discover tests"""
 import os
 import sys
 import tempfile
@@ -9,7 +7,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from streampilot import externals  # noqa: E402
+from streampilot import externals
 
 URL = "http://host:8080/movie/me/s3cret/123.mkv"
 
@@ -29,7 +27,7 @@ class OtherPlayer(unittest.TestCase):
     def test_mpc_gets_a_playlist_and_the_start(self):
         args = self.launch("mpc-hc", start=754.2)
         self.assertEqual(args[0], self.program)
-        self.assertNotIn("s3cret", " ".join(args))  # the login stays out of the command line
+        self.assertNotIn("s3cret", " ".join(args))
         playlist = Path(args[1]).read_text(encoding="utf-8")
         self.assertIn(URL, playlist)
         self.assertIn("#EXTVLCOPT:http-user-agent=Agent/1", playlist)

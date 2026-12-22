@@ -1,5 +1,3 @@
-"""1.13: logins kept out of library.db, the TV guide grid, reminders, recently watched and parental control.
-Run: python -m unittest discover tests"""
 import base64
 import importlib.util
 import os
@@ -14,20 +12,18 @@ if os.path.isdir(r"C:\Windows\Fonts"):  # headless Qt on Windows has no fonts of
     os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from PySide6.QtCore import QObject, Qt, Signal  # noqa: E402
-from PySide6.QtTest import QTest  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtCore import QObject, Qt, Signal
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication
 
-from streampilot import db, sources, system, vault  # noqa: E402
-from streampilot.guide import GuideView  # noqa: E402
-from test_guide import HOUR, GuideCase  # noqa: E402
+from streampilot import db, sources, system, vault
+from streampilot.guide import GuideView
+from test_guide import HOUR, GuideCase
 
 app = QApplication.instance() or QApplication([])
 
 
 class FakeDpapi:
-    """Reversible, and visibly not plain text: enough to check what is stored where."""
-
     def protect(self, data):
         return b"enc:" + data[::-1]
 
@@ -44,7 +40,7 @@ class Vault(unittest.TestCase):
             self.assertTrue(secret.startswith(vault.PREFIX))
             self.assertNotIn("p@ss", secret)
             self.assertEqual(vault.unprotect(secret), "p@ss")
-            self.assertEqual(vault.protect(secret), secret)  # never twice
+            self.assertEqual(vault.protect(secret), secret)
             self.assertEqual(vault.unprotect("plain"), "plain")
             self.assertEqual(vault.protect(""), "")
 
@@ -60,7 +56,7 @@ class Vault(unittest.TestCase):
         self.assertNotIn("2468", stored)
         self.assertTrue(vault.check_pin("2468", stored))
         self.assertFalse(vault.check_pin("2469", stored))
-        self.assertNotEqual(stored, vault.hash_pin("2468"))  # salted
+        self.assertNotEqual(stored, vault.hash_pin("2468"))
         for broken in ("", "nonsense", "md5$1$00$00", None):
             self.assertFalse(vault.check_pin("2468", broken))
 
@@ -76,13 +72,11 @@ class MemoryKeyring:
         self.saved[(service, name)] = value
 
 
-HAVE_CRYPTOGRAPHY = importlib.util.find_spec("cryptography") is not None  # Linux and macOS only: Windows uses DPAPI
+HAVE_CRYPTOGRAPHY = importlib.util.find_spec("cryptography") is not None
 
 
 @unittest.skipUnless(HAVE_CRYPTOGRAPHY, "cryptography is only installed on Linux and macOS")
 class KeyringBackend(unittest.TestCase):
-    """Linux and macOS: AES-GCM under a key kept in the login keyring."""
-
     def test_round_trip_and_one_key_per_keyring(self):
         store = MemoryKeyring()
         first = vault._KeyringAesGcm(store)
@@ -91,9 +85,9 @@ class KeyringBackend(unittest.TestCase):
         self.assertTrue(secret.startswith(vault.KEYRING_PREFIX))
         self.assertNotIn("hunter2", secret)
         self.assertEqual(len(store.saved), 1)
-        with mock.patch.object(vault, "backend", vault._KeyringAesGcm(store)):  # next start: same key
+        with mock.patch.object(vault, "backend", vault._KeyringAesGcm(store)):
             self.assertEqual(vault.unprotect(secret), "hunter2")
-        with mock.patch.object(vault, "backend", vault._KeyringAesGcm(MemoryKeyring())):  # another keyring
+        with mock.patch.object(vault, "backend", vault._KeyringAesGcm(MemoryKeyring())):
             self.assertEqual(vault.unprotect(secret), "")
 
     def test_values_from_the_other_platform_read_as_empty(self):
@@ -116,7 +110,7 @@ class DataFolder(unittest.TestCase):
                 mock.patch.multiple(system, WINDOWS=platform == "win32", MACOS=platform == "darwin"):
             for path in existing:
                 (system.Path(home) / path).mkdir(parents=True)
-            return system.data_dir().relative_to(home).as_posix()  # "/" on Windows too
+            return system.data_dir().relative_to(home).as_posix()
 
     def test_each_platform_has_its_usual_place(self):
         self.assertEqual(self.folder("linux", {}), ".local/share/StreamPilot")
@@ -187,7 +181,7 @@ class Library(GuideCase):
                                                "http://h/xmltv.php?password=hunter2"))
 
     def test_older_libraries_are_encrypted_on_opening(self):
-        with mock.patch.object(vault, "backend", None):  # nothing to encrypt with: stored as typed
+        with mock.patch.object(vault, "backend", None):
             lib = db.Library()
             lib.add_source("p", "xtream", "http://h", "me", "hunter2")
             lib.conn.close()
@@ -226,7 +220,7 @@ class Library(GuideCase):
         self.assertEqual([(r["title"], r["channel"]) for r in due], [("Match", "One")])
         self.assertEqual(lib.due_reminders(start), [])
         self.assertTrue(lib.toggle_reminder(1, "One", programme))
-        self.assertFalse(lib.toggle_reminder(1, "One", programme))  # canceled
+        self.assertFalse(lib.toggle_reminder(1, "One", programme))
         self.assertEqual(lib.reminder_keys(1), set())
 
     def test_locked_categories_stay_out_until_unlocked(self):
@@ -266,7 +260,6 @@ class Grid(unittest.TestCase):
         self.now = int(time.time()) // 1800 * 1800
         self.rows = [{"id": i, "num": i, "name": f"Ch {i}", "logo": "", "epg_key": f"k{i}", "archive_days": 0}
                      for i in range(1, 4)]
-        # Half-hour programs on k1 and k2; k3 has no guide.
         self.programmes = {f"k{i}": [{"start": self.now + n * 1800, "stop": self.now + (n + 1) * 1800,
                                       "title": f"{i}/{n}", "descr": ""} for n in range(-4, 8)] for i in (1, 2)}
         self.loads = []
@@ -296,11 +289,11 @@ class Grid(unittest.TestCase):
         self.assertEqual(self.key(Qt.Key_Right)[1]["title"], "1/1")
         self.assertEqual(self.key(Qt.Key_Right)[1]["title"], "1/2")
         row, p = self.key(Qt.Key_Down)
-        self.assertEqual((row["id"], p["title"]), (2, "2/2"))  # same time on the next channel
+        self.assertEqual((row["id"], p["title"]), (2, "2/2"))
         self.assertEqual(self.key(Qt.Key_Left)[1]["title"], "2/1")
         row, p = self.key(Qt.Key_Down)
-        self.assertEqual((row["id"], p), (3, None))  # no guide
-        self.assertEqual(self.key(Qt.Key_Down)[0]["id"], 3)  # stays on the last channel
+        self.assertEqual((row["id"], p), (3, None))
+        self.assertEqual(self.key(Qt.Key_Down)[0]["id"], 3)
         self.assertEqual(self.key(Qt.Key_Home)[1], None)
 
     def test_enter_reports_the_programme(self):
@@ -322,12 +315,12 @@ class Grid(unittest.TestCase):
 
     def test_back_to_now_shows_when_the_red_line_is_off_screen(self):
         self.view.grab()
-        self.assertIsNone(self.view._now_pill)  # the red line is on screen: no button
+        self.assertIsNone(self.view._now_pill)
         self.view.scroll_to_time(self.now + 6 * HOUR)
         self.view.grab()
         pill = self.view._now_pill
         self.assertIsNotNone(pill)
-        self.assertLess(pill.center().x(), self.view.viewport().width() / 2)  # on the side where now is
+        self.assertLess(pill.center().x(), self.view.viewport().width() / 2)
         QTest.mouseClick(self.view.viewport(), Qt.LeftButton, pos=pill.center().toPoint())
         self.view.grab()
         self.assertIsNone(self.view._now_pill)

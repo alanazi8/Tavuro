@@ -1,11 +1,4 @@
-"""Info banner drawn on top of the video in fullscreen.
-
-mpv renders into a native window that Qt widgets cannot cover, so the banner
-is painted with QPainter into an image and handed to mpv as an OSD overlay
-(`overlay-add`). Layout units are for a 1920-pixel-wide picture and scale with
-the real OSD size. Its buttons (play/pause, next episode, mute, audio, subtitles, exit fullscreen), the
-volume slider and the seek bar are hit-tested by the window from the pointer position.
-"""
+"""Painted into an mpv OSD overlay: Qt widgets can't cover mpv's native window."""
 import time
 
 from PySide6.QtCore import QDateTime, QLocale, QObject, QPointF, QRect, QRectF, Qt, QTimer
@@ -14,28 +7,23 @@ from PySide6.QtGui import QColor, QFont, QFontMetrics, QImage, QLinearGradient, 
 from .system import DISPLAY_FONTS, NUMBER_FONTS, UI_FONTS
 
 BANNER_ID, CLOCK_ID, BUFFER_ID = 1, 2, 3
-ACCENT = QColor("#f2a93b")  # replaced by the window when the theme changes
+ACCENT = QColor("#f2a93b")
 LIVE_RED = QColor("#e5312f")
 HIDE_AFTER_MS = 5000
-# "Hide instantly" (0): gone this soon after the mouse stops (not at once, which would flicker during tiny pauses),
-# but up long enough to read when a key or a channel change brought it up.
+# "Hide instantly" still waits this long: hiding at once flickers during tiny pauses.
 MOUSE_GRACE_MS = 500
 READ_MS = 1500
 REF_WIDTH = 1920
-CLOCK_MIN_WIDTH = 1100  # OSD pixels; below this only the banner shows
+CLOCK_MIN_WIDTH = 1100
 PAUSE, AUDIO, SUBS, EXIT, SEEK = "pause", "audio", "subs", "exit", "seek"
 NEXT, MUTE, VOLUME = "next", "mute", "volume"
-# Volume runs 0-200%: the middle of the slider is 100%, beyond it mpv amplifies and the bar turns
-# yellow, orange, then red.
 VOLUME_MAX = 200
-VOLUME_SNAP = 4  # dragging this close to 100% lands on 100%
+VOLUME_SNAP = 4
 BOOST_COLORS = (QColor("#ffd84d"), QColor("#ff9a1f"), QColor("#ff3b30"))
 
 
 def resolution_label(width, height):
-    """4K / FHD / HD / SD by picture size. Wide films are cropped in height
-    (Foundation streams at 3840x1920), so width counts as well: a frame is
-    treated as tall as a 16:9 frame of the same width would be."""
+    """Wide films are cropped in height (3840x1920 is still 4K), so width counts too."""
     if not height:
         return ""
     height = max(height, (width or 0) * 9 // 16)
@@ -82,14 +70,13 @@ def duration_text(seconds):
 
 
 def _font(px, weight=QFont.Normal, families=None):
-    from .fonts import make  # (fonts and common import from this module's neighbors; kept local)
+    from .fonts import make
     f = make(families or UI_FONTS, weight)
     f.setPixelSize(max(9, int(px)))
     return f
 
 
 def _label_font(px):
-    """Small capitals in the DIN face: the channel line, NEXT, PAUSED."""
     f = _font(px, QFont.DemiBold, NUMBER_FONTS)
     f.setCapitalization(QFont.AllUppercase)
     f.setLetterSpacing(QFont.AbsoluteSpacing, px * 0.13)
@@ -101,7 +88,6 @@ def _initials(name):
 
 
 def draw_play_pause(p, rect, paused, color):
-    """A play triangle (when paused) or two pause bars, centered in rect."""
     p.setPen(Qt.NoPen)
     p.setBrush(color)
     c = rect.center()
@@ -115,7 +101,6 @@ def draw_play_pause(p, rect, paused, color):
 
 
 def draw_fullscreen_icon(p, rect, leave, color, k=0.2):
-    """Four corner brackets centered in rect: pointing out (enter fullscreen) or in (leave it)."""
     c = rect.center()
     size = min(rect.width(), rect.height())
     half, arm = size * k * 1.15, size * k * 0.75
@@ -126,7 +111,7 @@ def draw_fullscreen_icon(p, rect, leave, color, k=0.2):
     p.setBrush(Qt.NoBrush)
     for sx in (-1, 1):
         for sy in (-1, 1):
-            if leave:  # the corner sits near the middle and the arms reach outwards
+            if leave:
                 x, y, dx, dy = c.x() + sx * (half - arm), c.y() + sy * (half - arm), sx * arm, sy * arm
             else:
                 x, y, dx, dy = c.x() + sx * half, c.y() + sy * half, -sx * arm, -sy * arm
@@ -134,7 +119,6 @@ def draw_fullscreen_icon(p, rect, leave, color, k=0.2):
 
 
 def draw_next_icon(p, rect, color):
-    """Skip-to-next: a play triangle followed by a bar, centered in rect."""
     p.setPen(Qt.NoPen)
     p.setBrush(color)
     c = rect.center()
@@ -145,7 +129,6 @@ def draw_next_icon(p, rect, color):
 
 
 def draw_speaker(p, rect, volume, muted, color):
-    """A speaker with 0-3 sound waves for the volume, or a cross when muted."""
     size = min(rect.width(), rect.height())
     c = rect.center()
     u = lambda dx, dy: QPointF(c.x() + dx * size, c.y() + dy * size)
@@ -168,7 +151,6 @@ def draw_speaker(p, rect, volume, muted, color):
 
 
 def draw_volume_track(p, track, volume, muted, color, knob_r):
-    """The 0-200% bar: `color` up to 100% (the middle), then yellow-orange-red up to the knob."""
     mid = track.x() + track.width() / 2
     vx = track.x() + track.width() * min(1.0, max(0.0, volume / VOLUME_MAX))
     boost = QLinearGradient(mid, 0, track.right(), 0)
@@ -183,7 +165,7 @@ def draw_volume_track(p, track, volume, muted, color, knob_r):
     faint = QColor(color)
     faint.setAlpha(55)
     p.fillRect(QRectF(track.x(), track.y(), mid - track.x(), track.height()), faint)
-    p.setOpacity(0.28)  # the boost half shows its colors faintly even when unused
+    p.setOpacity(0.28)
     p.fillRect(QRectF(mid, track.y(), track.right() - mid, track.height()), boost)
     p.setOpacity(0.45 if muted else 1.0)
     p.fillRect(QRectF(track.x(), track.y(), min(vx, mid) - track.x(), track.height()), color)
@@ -197,7 +179,6 @@ def draw_volume_track(p, track, volume, muted, color, knob_r):
 
 
 def volume_color(volume, normal):
-    """Text color for a volume figure: normal up to 100%, then the boost colors."""
     return normal if volume <= 100 else BOOST_COLORS[0 if volume < 140 else 1 if volume < 175 else 2]
 
 
@@ -207,18 +188,6 @@ def snap_volume(value):
 
 
 def render_banner(data, osd_w, osd_h, info, logo):
-    """Return (image, hit rects in image coordinates: {"seek"|"pause"|"next"|"mute"|"volume"|"audio"|"subs"|"exit":
-    QRect}).
-
-    Live:    [logo]   9   ATLAS SPORTS 1   UHD  4K  50 FPS  5.1
-                      Tennis Masters Final
-                      6:45 PM ━━━━━━━━━━━━━━━━━━━━━━━──────────── 8:45 PM    54 min left
-                      (❚❚)  NEXT  8:45 PM  Golf Open: Round 3      (🔊)━━━●━━ 100%  [Audio] [Subtitles] [Exit]
-    Movies:  [poster] 2025   4K  24 FPS  5.1
-                      North of Nowhere
-                      40:10 ━━━━━━━━━━━━━━━━●──────────────────────────────── 1:45:00
-                      (❚❚) (▶|)                                    (🔊)━━━●━━ 100%  [Audio] [Subtitles] [Exit]
-    """
     s = max(0.5, osd_w / REF_WIDTH)
     height = int(min(osd_h * 0.56, 300 * s))
     img = QImage(osd_w, height, QImage.Format_ARGB32_Premultiplied)
@@ -245,7 +214,6 @@ def render_banner(data, osd_w, osd_h, info, logo):
     title_rect = QRect(0, int(progress_cy - 26 * s - 58 * s), 0, int(58 * s))
     label_rect = QRect(0, title_rect.top() - int(34 * s), 0, int(30 * s))
 
-    # The logo on its plate (live), or the poster (movies, episodes, catch-up).
     if live:
         box = QRectF(pad, 0, 224 * s, 140 * s)
     else:
@@ -289,7 +257,6 @@ def render_banner(data, osd_w, osd_h, info, logo):
     label = _label_font(18 * s)
     label_fm = QFontMetrics(label)
 
-    # The first line: the channel (or the year / episode), then the stream's badges, outlined.
     lx = x
     if data.get("paused"):
         text = "Paused"
@@ -302,10 +269,10 @@ def render_banner(data, osd_w, osd_h, info, logo):
         p.setPen(QColor("#121212"))
         p.drawText(tag, Qt.AlignCenter, text)
         lx = int(tag.right() + 18 * s)
-    from .common import name_and_tags  # (common imports this module)
+    from .common import name_and_tags
     tags = ()
     if live:
-        name, tags = name_and_tags(data["name"])  # the provider's own tags (ᵁᴴᴰ): part of the channel's name
+        name, tags = name_and_tags(data["name"])
         line = f"{data['number']}     {name}" if data.get("number") else name
     else:
         line = data.get("subtitle") or ""
@@ -349,7 +316,6 @@ def render_banner(data, osd_w, osd_h, info, logo):
     p.drawText(title_rect, Qt.AlignLeft | Qt.AlignVCenter,
                QFontMetrics(title_font).elidedText(data["title"], Qt.ElideRight, width))
 
-    # The progress line: how far into the program, or where you are in the film.
     p.setFont(num)
     if live:
         if data.get("now"):
@@ -413,10 +379,8 @@ def render_banner(data, osd_w, osd_h, info, logo):
             p.setBrush(white)
             knob = (12 if hover == SEEK else 9) * s
             p.drawEllipse(QRectF(head - knob, bar.center().y() - knob, 2 * knob, 2 * knob))
-        # Generous hit area so the thin bar is easy to click.
         hits[SEEK] = QRect(int(bar.x()), int(bar.y() - 16 * s), int(bar.width()), int(bar.height() + 32 * s))
 
-    # The controls row: play / pause (and next) on the left, volume and the track buttons on the right.
     def round_button(bx, key, draw_icon, enabled=True, filled=False):
         size = 54 * s if filled else 48 * s
         button = QRectF(bx, controls_cy - size / 2, size, size)
@@ -446,7 +410,7 @@ def render_banner(data, osd_w, osd_h, info, logo):
     if data.get("subs"):
         pills.append((SUBS, f"Subtitles   {data['subs']}"))
     pills.append((EXIT, "Exit fullscreen"))
-    icon_w = int(30 * s)  # room for the exit pill's corner icon
+    icon_w = int(30 * s)
     pill_w = lambda text, key=None: pill_fm.horizontalAdvance(text) + 2 * pill_pad + (icon_w if key == EXIT else 0)
     px = right - sum(pill_w(t, k) for k, t in pills) - pill_gap * (len(pills) - 1)
 
@@ -492,7 +456,6 @@ def render_banner(data, osd_w, osd_h, info, logo):
         hits[key] = r.toAlignedRect()
         px += w + pill_gap
 
-    # Live: what's on next, between the buttons and the volume.
     nxt = data.get("next") if live else None
     if nxt:
         start, stop, title = nxt
@@ -517,8 +480,6 @@ def render_banner(data, osd_w, osd_h, info, logo):
 
 
 def render_buffering(osd_w, osd_h, have, need, live_buffer=False):
-    """The card in the middle of the picture while the stream fills its buffer: a ring filling up in the accent,
-    "Buffering", and how far along: 3 of 5 s. So a wait for the buffer doesn't look like a broken stream."""
     s = max(0.62, min(osd_w / 1920, osd_h / 1080))
     title_font = _font(30 * s, QFont.DemiBold, DISPLAY_FONTS)
     sub_font = _font(19 * s, QFont.Normal, NUMBER_FONTS)
@@ -552,7 +513,6 @@ def render_buffering(osd_w, osd_h, have, need, live_buffer=False):
 
 
 def render_clock(osd_w, live, ends_at=None):
-    """Top right: the time, large, with the date above it; under it LIVE, or when the film ends."""
     s = max(0.5, osd_w / REF_WIDTH)
     w, h = int(520 * s), int(170 * s)
     img = QImage(w, h, QImage.Format_ARGB32_Premultiplied)
@@ -571,7 +531,7 @@ def render_clock(osd_w, live, ends_at=None):
         path.addText(right - fm.horizontalAdvance(text), top + fm.ascent(), font, text)
         p.setPen(Qt.NoPen)
         p.setBrush(QColor(0, 0, 0, 120))
-        p.drawPath(path.translated(0, 2 * s))  # a soft shadow keeps it readable on bright video
+        p.drawPath(path.translated(0, 2 * s))
         p.setBrush(color)
         p.drawPath(path)
         return top + fm.height()
@@ -600,13 +560,6 @@ def render_clock(osd_w, live, ends_at=None):
 
 
 class Banner(QObject):
-    """Shows, refreshes and auto-hides the banner and clock overlays on a VideoView.
-
-    `content` is a callable returning the banner data dict (or None), so every
-    repaint shows fresh guide/position data. Nothing is drawn while `enabled` is
-    False: the windowed player has its own controls under the video.
-    """
-
     def __init__(self, video, images, content, parent=None):
         super().__init__(parent)
         self.video, self.images, self.content = video, images, content
@@ -616,14 +569,14 @@ class Banner(QObject):
         self.hover = None
         self.hits = {}
         self._top = 0
-        self.keep_up = lambda: False  # the window says when not to hide yet: dragging, a menu open, pointer on it
+        self.keep_up = lambda: False
         self._hide_timer = QTimer(self, singleShot=True, interval=HIDE_AFTER_MS, timeout=self.hide)
         self._tick = QTimer(self, interval=1000, timeout=self.render)
         video.osdResized.connect(self._repaint_if_visible)
         video.streamInfo.connect(self._repaint_if_visible)
         video.tracksChanged.connect(self._repaint_if_visible)
 
-    hide_after_ms = HIDE_AFTER_MS  # the viewer's setting; 0 = hide as soon as the mouse stops
+    hide_after_ms = HIDE_AFTER_MS
 
     def _delay(self, by_mouse):
         if self.hide_after_ms:
@@ -644,7 +597,6 @@ class Banner(QObject):
         self.render()
 
     def poke(self):
-        """Mouse movement: show if hidden, otherwise just keep it up."""
         if not self.visible:
             self.show()
         self._hide_timer.start(self._delay(by_mouse=True))
@@ -652,14 +604,13 @@ class Banner(QObject):
     def hide(self):
         data = self.content() if self.visible else None
         if data and (data.get("paused") or self.keep_up()):
-            # Up while paused, and while the viewer is using it: try again shortly.
             self._hide_timer.start(max(MOUSE_GRACE_MS, min(self._delay(by_mouse=True), 1000)))
             return
         self.clear()
 
     def toggle(self):
         if self.visible:
-            self.clear()  # an explicit toggle hides even while paused
+            self.clear()
         else:
             self.show()
 
@@ -674,13 +625,11 @@ class Banner(QObject):
         self.video.lift_subtitles(0)
 
     def hit_at(self, x, y):
-        """Name of the button or bar under OSD pixel (x, y), or None."""
         if not self.visible:
             return None
         return next((key for key, r in self.hits.items() if r.translated(0, self._top).contains(x, y)), None)
 
     def covers(self, x, y):
-        """Whether OSD pixel (x, y) is on the banner, button or not."""
         return self.visible and y >= self._top
 
     def set_hover(self, x, y):
@@ -690,27 +639,23 @@ class Banner(QObject):
             self.render()
 
     def seek_fraction(self, x, y):
-        """Fraction of the seek bar under OSD pixel (x, y), or None when outside it."""
         if self.hit_at(x, y) != SEEK:
             return None
         return self.fraction_at_x(x)
 
     def fraction_at_x(self, x):
-        """While dragging: the bar fraction for OSD x, wherever the pointer is vertically."""
         r = self.hits.get(SEEK)
         if r is None:
             return None
         return min(1.0, max(0.0, (x - r.left()) / max(1, r.width())))
 
     def volume_at_x(self, x):
-        """While dragging the volume: the volume for OSD x, wherever the pointer is vertically."""
         r = self.hits.get(VOLUME)
         if r is None:
             return None
         return snap_volume((x - r.left()) / max(1, r.width()) * VOLUME_MAX)
 
     def button_rect(self, key):
-        """A button's rect in OSD pixels (for placing its menu), or None."""
         r = self.hits.get(key)
         return r.translated(0, self._top) if r is not None else None
 
@@ -733,7 +678,7 @@ class Banner(QObject):
         img, self.hits = render_banner(data, w, h, self.video.stream_info, logo)
         self._top = h - img.height()
         self.video.set_overlay(BANNER_ID, img, 0, self._top)
-        self.video.lift_subtitles(img.height() / h * 0.8)  # the banner's top fifth is a transparent fade
+        self.video.lift_subtitles(img.height() / h * 0.8)
         if self.show_clock and w >= CLOCK_MIN_WIDTH:
             clock = render_clock(w, data["live"], data.get("ends_at"))
             self.video.set_overlay(CLOCK_ID, clock, w - clock.width(), 0)

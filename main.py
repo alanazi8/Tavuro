@@ -3,7 +3,6 @@ import sys
 
 
 def _bundle_dir():
-    # PyInstaller unpacks next to the exe (sys._MEIPASS); in development libmpv lives in vendor/.
     if hasattr(sys, "_MEIPASS"):
         return sys._MEIPASS
     return os.path.join(os.path.dirname(os.path.abspath(__file__)), "vendor")
@@ -23,15 +22,14 @@ def main():
     from PySide6.QtWidgets import QApplication
 
     if sys.platform == "darwin":
-        # macOS draws video through OpenGL (see player.py); mpv's renderer needs a modern core profile,
-        # which has to be asked for before the application starts.
+        # mpv's macOS renderer needs a core profile, which has to be requested before the application starts.
         fmt = QSurfaceFormat()
         fmt.setVersion(4, 1)
         fmt.setProfile(QSurfaceFormat.CoreProfile)
         QSurfaceFormat.setDefaultFormat(fmt)
 
     from streampilot import APP_NAME, APP_VERSION, diagnostics, system
-    diagnostics.setup(system.data_dir(), APP_VERSION)  # logs, freeze and crash reports (Help › Open logs folder)
+    diagnostics.setup(system.data_dir(), APP_VERSION)
     from streampilot.ui import MainWindow
 
     app = QApplication(sys.argv)

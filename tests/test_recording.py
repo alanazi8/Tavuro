@@ -1,5 +1,3 @@
-"""Recording: live streams saved as they air, archive downloads, HLS, and the recordings list.
-Run: python -m unittest discover tests"""
 import http.server
 import os
 import sys
@@ -12,8 +10,8 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from streampilot import db, recorder  # noqa: E402
-from streampilot.recorder import Recorder, RecordingError, file_name  # noqa: E402
+from streampilot import db, recorder
+from streampilot.recorder import Recorder, RecordingError, file_name
 
 SEGMENTS = {f"/seg{i}.ts": bytes([i]) * 1000 for i in range(6)}
 
@@ -23,7 +21,7 @@ MOVIE = bytes(range(256)) * 1200
 
 class Handler(http.server.BaseHTTPRequestHandler):
     plain_requests = {}
-    live_window = [0]  # first segment of the live playlist's sliding window
+    live_window = [0]
 
     def log_message(self, *args):
         pass
@@ -39,7 +37,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         p = self.path
         if p == "/archive.ts":
             self.send(b"A" * 50_000)
-        elif p == "/live.ts":  # a live channel: data until the client hangs up
+        elif p == "/live.ts":
             self.send_response(200)
             self.send_header("Content-Type", "video/mp2t")
             self.end_headers()
@@ -59,7 +57,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 "application/vnd.apple.mpegurl")
         elif p == "/low.m3u8":
             self.send(b"#EXTM3U\n#EXTINF:2,\nseg5.ts\n#EXT-X-ENDLIST\n", "application/vnd.apple.mpegurl")
-        elif p == "/livehls.m3u8":  # a sliding window that moves one segment each time it's asked for
+        elif p == "/livehls.m3u8":
             first = min(self.live_window[0], 3)
             self.live_window[0] += 1
             self.send(b"#EXTM3U\n#EXT-X-TARGETDURATION:1\n" + b"".join(
@@ -67,7 +65,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         elif p == "/locked.m3u8":
             self.send(b"#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"k\"\n#EXTINF:2,\nseg0.ts\n#EXT-X-ENDLIST\n",
                       "application/vnd.apple.mpegurl")
-        elif p in ("/movie.mkv", "/no-range.mp4"):  # a 300 kB file; the first plain request drops halfway
+        elif p in ("/movie.mkv", "/no-range.mp4"):
             body = MOVIE
             ranged = self.headers.get("Range") if p == "/movie.mkv" else None
             if ranged:
@@ -83,12 +81,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.end_headers()
             Handler.plain_requests[p] = Handler.plain_requests.get(p, 0) + 1
             if Handler.plain_requests[p] == 1:
-                self.wfile.write(body[:len(body) // 2])  # and the connection drops
+                self.wfile.write(body[:len(body) // 2])
                 self.wfile.flush()
                 self.connection.close()
                 return
             self.wfile.write(body)
-        elif p == "/master-to-file.m3u8":  # the best quality named as a file (a network share on Windows)
+        elif p == "/master-to-file.m3u8":
             self.send(b"#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=500000\nlow.m3u8\n"
                       b"#EXT-X-STREAM-INF:BANDWIDTH=9000000\nfile:///C:/Windows/win.ini\n",
                       "application/vnd.apple.mpegurl")
@@ -155,13 +153,13 @@ class Recording(unittest.TestCase):
         rec, data = self.run_recorder("/livehls.m3u8", until=time.time() + 3)
         self.assertIn(rec.state, ("done",))
         chunks = [data[i:i + 1000] for i in range(0, len(data), 1000)]
-        self.assertEqual(chunks, [SEGMENTS[f"/seg{i}.ts"] for i in range(len(chunks))])  # 0,1,2,3,… no repeats
+        self.assertEqual(chunks, [SEGMENTS[f"/seg{i}.ts"] for i in range(len(chunks))])
 
     def test_encrypted_hls_is_refused(self):
         rec, data = self.run_recorder("/locked.m3u8", deadline=time.time() + 30)
         self.assertEqual(rec.state, "failed")
         self.assertIn("encrypted", rec.error)
-        self.assertFalse(os.path.exists(os.path.join(self.folder, "out.ts")))  # nothing saved: no empty file
+        self.assertFalse(os.path.exists(os.path.join(self.folder, "out.ts")))
 
     def test_a_redirect_off_the_web_is_not_followed(self):
         with mock.patch.object(recorder, "RETRY_PAUSE", 0.01):
@@ -174,7 +172,7 @@ class Recording(unittest.TestCase):
         with mock.patch.object(recorder, "RETRY_PAUSE", 0.01), \
                 mock.patch.object(urllib.request.FileHandler, "file_open", side_effect=OSError("opened")) as f:
             rec, data = self.run_recorder("/master-to-file.m3u8", deadline=time.time() + 30)
-        f.assert_not_called()  # on Windows a file: address can name a network share
+        f.assert_not_called()
         self.assertEqual(rec.state, "failed")
         self.assertIn("isn't a web address", rec.error)
         self.assertEqual(data, b"")
@@ -200,13 +198,13 @@ class Recording(unittest.TestCase):
         with mock.patch.object(recorder, "RETRY_PAUSE", 0.01):
             rec, data = self.run_recorder("/movie.mkv", resumable=True)
         self.assertEqual(rec.state, "done")
-        self.assertEqual(data, MOVIE)  # the second half came from where it stopped: no repeat, nothing missing
+        self.assertEqual(data, MOVIE)
         self.assertEqual(rec.total, len(MOVIE))
         self.assertEqual(Handler.plain_requests["/movie.mkv"], 1)
 
     def test_resume_a_stopped_download(self):
         out = os.path.join(self.folder, "out.ts")
-        Path(out).write_bytes(MOVIE[:100_000])  # what an earlier, stopped download saved
+        Path(out).write_bytes(MOVIE[:100_000])
         rec = Recorder(self.base + "/movie.mkv", "UA", out, resumable=True)
         rec.start()
         rec.join(20)
@@ -253,7 +251,7 @@ class RecordingsList(unittest.TestCase):
     def test_listed_once_and_found(self):
         rid = self.lib.add_recording(self.sid, "live", "Sport 1", self.prog)
         self.assertIsNotNone(rid)
-        self.assertIsNone(self.lib.add_recording(self.sid, "live", "Sport 1", self.prog))  # already there
+        self.assertIsNone(self.lib.add_recording(self.sid, "live", "Sport 1", self.prog))
         self.assertEqual(self.lib.find_recording(self.sid, "Sport 1", self.prog["start"])["id"], rid)
         self.assertEqual(self.lib.recording_keys(self.sid), {("Sport 1", self.prog["start"])})
         self.assertEqual([r["id"] for r in self.lib.scheduled_recordings()], [rid])

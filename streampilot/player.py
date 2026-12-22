@@ -23,11 +23,8 @@ from . import diagnostics
 from .banner import BUFFER_ID, VOLUME_MAX, render_buffering
 from .system import MACOS, MPV_FONT, MPV_GPU_API, MPV_VO, WINDOWS
 
-# How the picture reaches the screen. Windows and Linux hand mpv a native window to draw into (wid). macOS mpv
-# no longer embeds into another app's window, so there mpv renders each frame through its render API into a Qt
-# OpenGL widget. That path only has mpv's older "gpu" renderer (its "gpu-next" needs Vulkan, which the render API
-# doesn't offer), which can't show Dolby Vision profile 5: such a title moves to mpv's own window (see
-# VideoView._hand_off_dolby_vision). docs/MACOS-DOLBY-VISION.md has the background and the option left to try.
+# macOS: mpv can't draw into another app's window, so it renders into a Qt OpenGL widget. That can't show Dolby Vision
+# profile 5, which plays in mpv's own window instead.
 if MACOS:
     from PySide6.QtOpenGLWidgets import QOpenGLWidget as _Surface
 else:
@@ -36,7 +33,6 @@ _GL_LIB = None
 
 
 def _gl_proc_address(_ctx, name):
-    """OpenGL function addresses for mpv's renderer, from macOS's OpenGL framework."""
     global _GL_LIB
     if _GL_LIB is None:
         _GL_LIB = ctypes.CDLL("/System/Library/Frameworks/OpenGL.framework/OpenGL")
@@ -51,8 +47,7 @@ LANG_CODE_RE = re.compile(r"[A-Za-z]{2,3}(?:[-_][A-Za-z0-9]{1,8})*")
 
 
 def safe_lang(code):
-    """A track's language as the stream states it, kept only when it looks like a language code ('en', 'eng',
-    'pt-BR'). The value goes into mpv's options, so anything else a stream claims (commas, '=') is dropped."""
+    """Goes into mpv's option string, so a stream's commas or '=' must not get through."""
     code = (code or "").strip()
     return code if LANG_CODE_RE.fullmatch(code) else ""
 
@@ -80,18 +75,16 @@ MPV_OPTIONS = dict(
     demuxer_lavf_o=ALLOWED_PROTOCOLS,
     hls_bitrate="max",
     ytdl="no",
-    # The app owns all input; mpv only forwards keys/mouse to us.
     osc="no",
     input_default_bindings="no",
     input_vo_keyboard="yes",
-    # Mouse input reaches the Qt widget, not mpv; VideoView handles it (and hides the cursor).
     input_cursor="no",
     cursor_autohide="no",
     audio_display="no",
     sub_auto="no",
     sub_font=MPV_FONT,
     sub_border_size=2.5,
-    volume_max=VOLUME_MAX,  # above 100% mpv amplifies
+    volume_max=VOLUME_MAX,
     osd_font=MPV_FONT,
     osd_font_size=36,
     osd_border_size=2,
@@ -101,7 +94,6 @@ MPV_OPTIONS = dict(
 # Settings › Video decoding. "auto-safe" uses the graphics card's decoder (D3D11VA/NVDEC) and falls back to
 # software for codecs it can't handle.
 HWDEC = {"hardware": "auto-safe", "software": "no"}
-# Per-file options for movies/episodes: keep more behind the playhead for seeking back.
 VOD_FILE_OPTIONS = dict(demuxer_max_back_bytes="64MiB")
 
 FORWARDED_KEYS = [
@@ -120,17 +112,16 @@ CODEC_NAMES = {
 CHANNEL_NAMES = {1: "Mono", 2: "Stereo", 6: "5.1", 8: "7.1"}
 
 CURSOR_HIDE_MS = 2000
-SPEED_SAMPLE_MS = 2000  # after the first picture, while the cache is still filling
+SPEED_SAMPLE_MS = 2000
 MAX_RETRY_DELAY_MS = 10_000
 STALL_TIMEOUT_MS = 12_000
-BUFFER_POLL_MS = 250           # how often the buffering card updates
-BUFFER_CARD_AFTER = 0.6        # seconds a stall lasts before the card shows (a live buffer filling shows at once)
+BUFFER_POLL_MS = 250
+BUFFER_CARD_AFTER = 0.6
 POSITION_POLL_MS = 500
-MAX_REOPENS = 4  # catch-up: tries before giving up on a stream that keeps failing
+MAX_REOPENS = 4
 
 
 def language_name(code):
-    """'ara' / 'ar' -> 'Arabic'; unknown codes come back upper-cased, missing ones as ''."""
     code = (code or "").strip()
     if not code or code.lower() in ("und", "unk", "mis", "zxx"):
         return ""
@@ -141,17 +132,14 @@ def language_name(code):
 
 
 def track_name(track):
-    """Short name for a track: its language, else its title, else 'Track N'."""
     return language_name(track.get("lang")) or track.get("title") or f"Track {track['id']}"
 
 
 def track_label(track):
-    """Menu text, e.g. 'Arabic · AC3 5.1', 'English (SDH) · SRT · Forced'."""
     name = track_name(track)
     title = track.get("title") or ""
     if title and title.lower() not in name.lower():
         language = language_name(track.get("lang"))
-        # "Arabic dub" already says Arabic; "SDH" alone becomes "English (SDH)".
         name = f"{language} ({title})" if language and language.lower() not in title.lower() else title
     codec = CODEC_NAMES.get(track.get("codec") or "", (track.get("codec") or "").upper())
     if track["type"] == "audio":
@@ -165,14 +153,12 @@ def track_label(track):
     return "  ·  ".join(p for p in parts if p)
 
 
-# What the subtitle background changes (put back to mpv's own values for "no background").
 SUB_STYLE_KEYS = ("sub-border-style", "sub-outline-color", "sub-outline-size", "sub-shadow-offset", "sub-color")
-SUB_BOX_PADDING = 8  # in mpv's subtitle units (scaled with the picture)
-MPV_APP_PATHS = ("/opt/homebrew/bin/mpv", "/usr/local/bin/mpv")  # Homebrew on Apple Silicon, on Intel Macs
+SUB_BOX_PADDING = 8
+MPV_APP_PATHS = ("/opt/homebrew/bin/mpv", "/usr/local/bin/mpv")
 
 
-SPEEDS = (0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0)  # movies, episodes and catch-up; live TV always plays at 1×
-# Picture shape: key -> (menu label, mpv properties). Fit keeps the video's own shape inside the window.
+SPEEDS = (0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0)
 PICTURE_MODES = {
     "fit": ("Fit  (original shape)", {"keepaspect": True, "panscan": 0.0, "video-aspect-override": "-1"}),
     "fill": ("Fill  (crop the edges)", {"keepaspect": True, "panscan": 1.0, "video-aspect-override": "-1"}),
@@ -180,8 +166,7 @@ PICTURE_MODES = {
     "16:9": ("Force 16:9", {"keepaspect": True, "panscan": 0.0, "video-aspect-override": "16:9"}),
     "4:3": ("Force 4:3", {"keepaspect": True, "panscan": 0.0, "video-aspect-override": "4:3"}),
 }
-# Settings › Video. Each is a group of mpv options; "standard" / off puts back what mpv started with.
-HDR_HINT = {"auto": "auto", "on": "yes", "off": "no"}  # target-colorspace-hint: HDR to an HDR screen
+HDR_HINT = {"auto": "auto", "on": "yes", "off": "no"}
 SMOOTH_MOTION = {"video-sync": "display-resample", "interpolation": True, "tscale": "oversample"}
 HIGH_QUALITY = {"scale": "ewa_lanczossharp", "cscale": "ewa_lanczossharp", "dscale": "mitchell", "deband": True}
 VSR_MIN_GAIN = 1.1  # NVIDIA RTX Video Super Resolution only when the screen is at least this much taller
@@ -193,7 +178,6 @@ def speed_text(speed):
 
 
 def mpv_app():
-    """The mpv player program (not libmpv) on macOS, or None."""
     return shutil.which("mpv") or next((p for p in MPV_APP_PATHS if os.access(p, os.X_OK)), None)
 
 
@@ -212,9 +196,8 @@ def dolby_vision_keys(live, seek_step):
 
 
 def dolby_vision_args(program, ipc_path, user_agent, input_conf=None, volume=None, muted=False):
-    """mpv's command line for the Dolby Vision window. The stream address (which can hold a provider login) is
-    sent over the private control socket instead: another account on the Mac can read any program's arguments."""
-    extra = [f"--volume-max={VOLUME_MAX}", f"--mute={'yes' if muted else 'no'}"]  # up to 200%, as in the app
+    """The address goes over the control socket: other accounts can read a program's arguments."""
+    extra = [f"--volume-max={VOLUME_MAX}", f"--mute={'yes' if muted else 'no'}"]
     if input_conf:
         extra.append(f"--input-conf={input_conf}")
     if volume is not None:
@@ -236,13 +219,13 @@ class _DolbyVisionWindow(QObject):
     and its Vulkan output (gpu-next) converts Dolby Vision's colors, which the in-app OpenGL picture can't.
     StreamPilot talks to it over mpv's JSON control socket, in a folder only this account can open: it sends the
     address and start position, reads the position back for resuming, and learns whether the title reached its end."""
-    position = Signal(float, float)   # seconds, duration
-    closed = Signal(bool)             # True when the title played to its end
+    position = Signal(float, float)
+    closed = Signal(bool)
 
     def __init__(self, program, url, user_agent, file_options, parent=None, live=False, seek_step=10, volume=None,
                  muted=False):
         super().__init__(parent)
-        self._dir = tempfile.mkdtemp(prefix="streampilot-")  # private to this account (0700)
+        self._dir = tempfile.mkdtemp(prefix="streampilot-")
         self._ipc = os.path.join(self._dir, "mpv.sock")
         keys = os.path.join(self._dir, "input.conf")
         with open(keys, "w", encoding="utf-8") as f:
@@ -250,7 +233,7 @@ class _DolbyVisionWindow(QObject):
         self._load = {"command": ["loadfile", url, "replace", -1,
                                   ",".join(f"{k}={v}" for k, v in file_options.items() if v != "")]}
         self._pos = self._dur = None
-        self.volume = None  # the window's volume, as last read
+        self.volume = None
         self._eof = False
         self._buf = b""
         self._socket = QLocalSocket(self)
@@ -291,7 +274,7 @@ class _DolbyVisionWindow(QObject):
                 elif msg.get("request_id") == 2:
                     self._dur = float(msg["data"])
                 elif msg.get("request_id") == 3:
-                    self.volume = float(msg["data"])  # kept when the window closes
+                    self.volume = float(msg["data"])
                     continue
                 if self._pos is not None:
                     self.position.emit(self._pos, self._dur or 0.0)
@@ -302,7 +285,6 @@ class _DolbyVisionWindow(QObject):
         self.closed.emit(self._eof)
 
     def close(self):
-        """Close the window from the app (another title, quitting): no closed signal."""
         self.closed.disconnect()
         self._timer.stop()
         if self._process.state() != QProcess.NotRunning:
@@ -318,14 +300,14 @@ class _DolbyVisionWindow(QObject):
 class VideoView(_Surface):
     keyPressed = Signal(str)
     status = Signal(str)
-    finished = Signal()                 # a movie/episode reached its end
-    failed = Signal()                   # catch-up: the stream kept failing, so playback stopped
-    position = Signal(float, float)     # VOD time-pos, duration (seconds)
-    streamInfo = Signal(dict)           # w, h, fps, channels of the playing stream
-    tracksChanged = Signal()            # audio/subtitle tracks appeared or the selection changed
+    finished = Signal()
+    failed = Signal()
+    position = Signal(float, float)
+    streamInfo = Signal(dict)
+    tracksChanged = Signal()
     osdResized = Signal()
-    started = Signal(dict)              # a new stream is showing: start-up timings, download speed, decoder
-    volumeChanged = Signal(int, bool)   # volume (0-200), muted
+    started = Signal(dict)
+    volumeChanged = Signal(int, bool)
     _ended = Signal(int)
     _loaded = Signal(float)
     _restarted = Signal(float)
@@ -333,8 +315,8 @@ class VideoView(_Surface):
     _params = Signal()
     _tracks = Signal(object)
     _volume = Signal()
-    handedBack = Signal()               # macOS: the Dolby Vision window was closed before the end
-    _frame = Signal()                   # macOS: mpv has a new frame to draw
+    handedBack = Signal()
+    _frame = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -346,37 +328,35 @@ class VideoView(_Surface):
         self.setMinimumSize(320, 180)
         self.setMouseTracking(True)
         self._last_press, self._last_press_pos = 0.0, QPointF()
-        self.hdr_output = "auto"  # Settings › Video (see set_video_options)
+        self.hdr_output = "auto"
         self.smooth_motion = False
         self.picture_quality = "standard"
         self.super_resolution = False
         self._mpv_defaults = {}
-        self._vsr = None          # the upscale factor in use, or None
-        self.speed = 1.0          # kept while the app runs; applies to everything but live TV
-        self.picture = "fit"      # PICTURE_MODES key, kept while the app runs
-        self._extra_subs = []     # subtitle files loaded for the current title (added again after a reconnect)
-        self.seek_step = 10  # seconds per ← →: Settings › Player (also used by the macOS Dolby Vision window)
+        self._vsr = None
+        self.speed = 1.0
+        self.picture = "fit"
+        self._extra_subs = []
+        self.seek_step = 10
         self._cursor_timer = QTimer(self, singleShot=True, interval=CURSOR_HIDE_MS, timeout=self._hide_cursor)
 
         self._url = None
         self._user_agent = ""
         self._live = True
         self._last_pos = 0.0
-        self._window = 0.0     # catch-up: seconds this URL covers; the stream's own duration can be far off
-        self._reopen = None    # catch-up: called with the position to reconnect, as the URL has to be rebuilt
+        self._window = 0.0
+        self._reopen = None
         self._retries = 0
         self._info = {}
         self._tracks_list = []
         self._overlay_buffers = {}
-        # Track choice. Preferred languages come from the settings; picking a track
-        # in a menu carries its language over to the next episode/channel this session.
         self.preferred_audio, self.preferred_subs = "", ""
-        self.live_buffer = 0  # Settings › Player › Live TV buffer: seconds live TV plays behind, to ride out dips
-        self._session_audio = self._session_subs = None   # language code, or "" for subtitles off
-        self._sub_offset = 0   # % of the picture height the viewer moved subtitles up (negative: down)
-        self._sub_lift = 0.0   # fraction of the picture covered by the fullscreen banner
+        self.live_buffer = 0
+        self._session_audio = self._session_subs = None
+        self._sub_offset = 0
+        self._sub_lift = 0.0
         self._sub_style_defaults = None
-        self._chosen = {}                                  # aid/sid picked for the current URL
+        self._chosen = {}
         self._retry_timer = QTimer(self, singleShot=True, timeout=self._reload)
         self._stall_timer = QTimer(self, singleShot=True, interval=STALL_TIMEOUT_MS, timeout=self._on_stall_timeout)
         # While mpv waits for its cache: a "Buffering  3 of 5 s" card over the picture (after a moment, so a short
@@ -386,7 +366,6 @@ class VideoView(_Surface):
         self._pos_timer = QTimer(self, interval=POSITION_POLL_MS, timeout=self._poll_position)
         # container-fps is missing on some streams; the decoder's estimate needs a moment.
         self._fps_timer = QTimer(self, singleShot=True, interval=1500, timeout=self._read_stream_info)
-        # Start-up timing for the status bar and Playback info.
         self._load_t0 = self._opened_t = None
         self._timing = {}
         self._speed_timer = QTimer(self, singleShot=True, interval=SPEED_SAMPLE_MS, timeout=self._report_start)
@@ -400,11 +379,11 @@ class VideoView(_Surface):
         self._tracks.connect(self._on_tracks)
         self._volume.connect(lambda: self.volumeChanged.emit(self.volume, self.muted))
 
-        self._render = None          # macOS: mpv's OpenGL render context, made once the widget has a GL context
-        self._pending_load = False   # macOS: a file to open once that exists
-        self._dv = None              # macOS: the Dolby Vision window (the mpv app), while it's open
+        self._render = None
+        self._pending_load = False
+        self._dv = None
         options = dict(MPV_OPTIONS)
-        if os.environ.get("STREAMPILOT_MPV_LOG"):  # troubleshooting: mpv's own log, e.g. to see which renderer runs
+        if os.environ.get("STREAMPILOT_MPV_LOG"):
             options.update(log_file=os.environ["STREAMPILOT_MPV_LOG"], msg_level="all=v")
         if MACOS:
             options.pop("gpu_api", None)
@@ -415,7 +394,6 @@ class VideoView(_Surface):
         self._register(self._mpv)
 
     def _register(self, player):
-        """Key bindings, events and watched properties (on macOS this runs on mpv's own thread)."""
         for key in FORWARDED_KEYS:
             player.register_key_binding(key, partial(self._on_mpv_key, KEY_ALIASES.get(key, key)))
         player.event_callback("end-file")(lambda ev: self._ended.emit(ev.data.reason))
@@ -429,9 +407,7 @@ class VideoView(_Surface):
         for prop in ("volume", "mute"):
             player.observe_property(prop, lambda _n, _v: self._volume.emit())
 
-    # Public API
     def play(self, url, user_agent="", live=True, start=0.0, window=0.0, reopen=None, retries=0, local=False):
-        """local=True: a file on this computer (a recording); anything else must be an http(s) stream."""
         if local:
             if not os.path.isfile(url):
                 self.stop()
@@ -443,11 +419,11 @@ class VideoView(_Surface):
             return
         self._close_dolby_vision()
         if url != self._url:
-            self._extra_subs = []  # another title: its own subtitles only
-        if self._vsr:  # the upscaler is set again once the new stream's size is known
+            self._extra_subs = []
+        if self._vsr:
             try:
                 self._mpv.command_async("vf", "clr", "")  # not waited for: the window never stalls on it
-            except Exception:  # noqa: BLE001
+            except Exception:
                 pass
             self._vsr = None
         diagnostics.log.info("Play %s%s", "live" if live else "file" if local else "on demand",
@@ -464,7 +440,7 @@ class VideoView(_Surface):
         self._speed_timer.stop()
         self._load()
         self._load_t0, self._opened_t = time.monotonic(), None
-        self._pos_timer.stop()  # restarts with the first picture: until then mpv may still report the old stream
+        self._pos_timer.stop()  # until the first picture mpv may still report the old stream
 
     def stop(self):
         self._close_dolby_vision()
@@ -485,14 +461,12 @@ class VideoView(_Surface):
         return dict(self._info)
 
     def tracks(self, kind):
-        """'audio' or 'sub' tracks of the current stream: dicts with id, lang, title, codec, selected..."""
         return [t for t in self._tracks_list if t["type"] == kind]
 
     def current_track(self, kind):
         return next((t for t in self.tracks(kind) if t["selected"]), None)
 
     def select_track(self, kind, track_id):
-        """Switch audio ('audio') or subtitles ('sub', None = off) and remember the language."""
         prop = "aid" if kind == "audio" else "sid"
         value = track_id if track_id is not None else "no"
         try:
@@ -508,14 +482,11 @@ class VideoView(_Surface):
         else:
             self._session_subs = lang if track else ""
 
-    # Speed, picture shape and subtitle files
     def set_speed(self, speed):
-        """Playback speed for movies, episodes and catch-up (live TV stays at 1×)."""
         self.speed = min(max(float(speed), SPEEDS[0]), SPEEDS[-1])
         self._apply_speed()
 
     def step_speed(self, step):
-        """One step faster (+1) or slower (-1) through SPEEDS; returns the new speed."""
         i = min(range(len(SPEEDS)), key=lambda k: abs(SPEEDS[k] - self.speed))
         self.set_speed(SPEEDS[max(0, min(len(SPEEDS) - 1, i + step))])
         return self.speed
@@ -539,12 +510,11 @@ class VideoView(_Surface):
                 pass
 
     def add_subtitle(self, path):
-        """Show a subtitle file with the current title. False when mpv couldn't read it."""
         if not self._url or not os.path.isfile(path):
             return False
         try:
             self._mpv.command("sub-add", path, "select")
-        except Exception:  # noqa: BLE001 - mpv reports a file it can't parse as a failed command
+        except Exception:
             return False
         if path not in self._extra_subs:
             self._extra_subs.append(path)
@@ -552,26 +522,22 @@ class VideoView(_Surface):
         return True
 
     def lift_subtitles(self, fraction):
-        """Raise subtitles above the bottom `fraction` of the picture (the banner), 0 to put them back."""
         self._sub_lift = fraction
         self._apply_sub_pos()
 
     def set_sub_offset(self, percent):
-        """The viewer's subtitle height: % of the picture above (positive) or below (negative) the usual place."""
         self._sub_offset = percent
         self._apply_sub_pos()
 
     def set_sub_background(self, style, opacity):
-        """style: 'none' (mpv's usual outlined text), 'black' (white text on a black box) or 'white' (black text on
-        a white box); opacity: the box's, in %. Styled (ASS) subtitles keep their own look."""
-        if self._sub_style_defaults is None:  # mpv's own look, to go back to
+        if self._sub_style_defaults is None:
             try:
                 self._sub_style_defaults = {k: self._mpv[k] for k in SUB_STYLE_KEYS}
             except (AttributeError, SystemError):
                 return
         values = dict(self._sub_style_defaults)
         if style in ("black", "white"):
-            # An opaque box is drawn in the outline color, the outline size being its padding (no text outline).
+            # An opaque box is drawn in the outline color, the outline size being its padding.
             shade = 0 if style == "black" else 1
             values["sub-border-style"] = "opaque-box"
             values["sub-outline-color"] = f"{shade}/{shade}/{shade}/{max(0, min(100, opacity)) / 100:.2f}"
@@ -595,16 +561,15 @@ class VideoView(_Surface):
 
     def set_video_options(self, hdr_output="auto", smooth_motion=False, picture_quality="standard",
                           super_resolution=False):
-        """Settings › Video, applied to what's playing as well."""
         self.hdr_output, self.smooth_motion = hdr_output, smooth_motion
         self.picture_quality, self.super_resolution = picture_quality, super_resolution
         diagnostics.log.info("Video settings: HDR %s, smooth motion %s, quality %s, super resolution %s",
                              hdr_output, smooth_motion, picture_quality, super_resolution)
-        for key in ("target-colorspace-hint", *SMOOTH_MOTION, *HIGH_QUALITY):  # mpv's own, to put back
+        for key in ("target-colorspace-hint", *SMOOTH_MOTION, *HIGH_QUALITY):
             if key not in self._mpv_defaults:
-                try:  # as text: python-mpv reads cscale's default ("", the same scaler as scale) as 0, which mpv refuses
+                try:  # as text: python-mpv reads cscale's default ("") as 0, which mpv refuses
                     self._mpv_defaults[key] = self._mpv.command("expand-text", "${" + key + "}")
-                except Exception:  # noqa: BLE001 - an option this mpv doesn't have
+                except Exception:
                     pass
         wanted = {"target-colorspace-hint": HDR_HINT.get(hdr_output, "auto")}
         for group, on in ((SMOOTH_MOTION, smooth_motion), (HIGH_QUALITY, picture_quality == "high")):
@@ -616,7 +581,7 @@ class VideoView(_Surface):
             text = ("yes" if value else "no") if isinstance(value, bool) else str(value)
             try:
                 self._mpv.command("set", key, text)
-            except Exception:  # noqa: BLE001 - not every mpv build or platform takes every option
+            except Exception:  # not every mpv build or platform takes every option
                 pass
         self._apply_super_resolution()
 
@@ -629,7 +594,7 @@ class VideoView(_Surface):
             screen = self.screen()
             try:
                 decoding = str(self._mpv.hwdec_current or "")
-            except Exception:  # noqa: BLE001
+            except Exception:
                 decoding = ""
             if height and screen is not None and decoding.startswith("d3d11va") and not decoding.endswith("copy"):
                 screen_h = screen.size().height() * screen.devicePixelRatio()
@@ -644,14 +609,13 @@ class VideoView(_Surface):
                 self._mpv.command_async("vf", "clr", "")
             self._vsr = factor
             diagnostics.log.info("RTX Super Resolution %s", f"x{factor}" if factor else "off")
-        except Exception:  # noqa: BLE001 - an older driver or another graphics card: play without it
+        except Exception:
             self._vsr = None
 
     def super_resolution_text(self):
         return f"RTX Super Resolution ×{self._vsr:g}" if self._vsr else ""
 
     def set_decoder(self, mode):
-        """'hardware' or 'software'; mpv switches the running stream over too."""
         self._mpv["hwdec"] = HWDEC.get(mode, HWDEC["hardware"])
 
     def decoder_text(self):
@@ -664,7 +628,6 @@ class VideoView(_Surface):
         return f"Hardware (graphics card, {current.replace('-copy', '').upper()})"
 
     def download_speed(self):
-        """Recent input rate in MB/s, or None when unknown."""
         try:
             rate = (self._mpv.demuxer_cache_state or {}).get("raw-input-rate")
         except (AttributeError, SystemError):
@@ -672,7 +635,6 @@ class VideoView(_Surface):
         return rate / 1e6 if rate is not None else None
 
     def playback_info(self):
-        """Lines for right-click › Playback info."""
         lines = [f"Decoding: {self.decoder_text()}"]
         try:
             codec = (self._mpv.video_format or "").upper()
@@ -715,7 +677,7 @@ class VideoView(_Surface):
         if self._url and not self._live:
             try:
                 self._mpv.seek(seconds, "absolute" if absolute else "relative", "keyframes")
-            except SystemError:  # nothing seekable loaded yet
+            except SystemError:
                 pass
 
     @property
@@ -731,7 +693,6 @@ class VideoView(_Surface):
         return bool(self._mpv.mute)
 
     def buffered(self, pos):
-        """True when this position is in memory, so jumping to it needs nothing from the server."""
         try:
             ranges = (self._mpv.demuxer_cache_state or {}).get("seekable-ranges") or []
         except (AttributeError, SystemError):
@@ -758,13 +719,11 @@ class VideoView(_Surface):
         return int(dims.get("w") or self.width()), int(dims.get("h") or self.height())
 
     def mouse_pos(self):
-        """Pointer position in OSD pixels (the overlay coordinate space)."""
         pos = self.mapFromGlobal(QCursor.pos())
         dpr = self.devicePixelRatioF()
         return int(pos.x() * dpr), int(pos.y() * dpr)
 
     def set_overlay(self, overlay_id, image, x, y):
-        """Show a premultiplied-ARGB QImage on top of the video at OSD pixel (x, y)."""
         image = image.convertToFormat(QImage.Format_ARGB32_Premultiplied)
         bits = image.constBits()
         buf = (ctypes.c_char * image.sizeInBytes()).from_buffer_copy(bits)
@@ -786,7 +745,6 @@ class VideoView(_Surface):
         self._free_render()
         self._mpv.terminate()
 
-    # macOS drawing (QOpenGLWidget); never called on Windows and Linux, where mpv draws into the window itself
     def initializeGL(self):
         self._free_render()
         self._gl_proc = mpv.MpvGlGetProcAddressFn(_gl_proc_address)  # kept: mpv calls it later
@@ -814,13 +772,12 @@ class VideoView(_Surface):
         self._render = None
         self.doneCurrent()
 
-    # macOS: Dolby Vision profile 5 in mpv's own window
     def _hand_off_dolby_vision(self):
         """The in-app picture (OpenGL) can't convert Dolby Vision's colors, so the title continues in the mpv app's
         own window, which can (gpu-next on Vulkan): fullscreen, from where it is, with mpv's own keys and controls.
         Closing that window or pressing Q comes back here (handedBack), with the position kept for resuming."""
         program = mpv_app()
-        if program is None:  # keep playing here (colors off) rather than stop
+        if program is None:
             self.status.emit("This title is Dolby Vision: install mpv (brew install mpv) to see its colors right")
             return
         start = self._mpv.time_pos or self._last_pos
@@ -831,7 +788,7 @@ class VideoView(_Surface):
         file_options = dict(self._track_options())
         if not self._live:
             file_options.update(VOD_FILE_OPTIONS, start=f"{start:.1f}", speed=f"{self.speed:g}")
-        for prop, value in PICTURE_MODES[self.picture][1].items():  # the same picture shape in mpv's window
+        for prop, value in PICTURE_MODES[self.picture][1].items():
             file_options[prop] = ("yes" if value else "no") if isinstance(value, bool) else str(value)
         self._dv = _DolbyVisionWindow(program, self._url, self._user_agent, file_options, self, live=self._live,
                                       seek_step=self.seek_step, volume=self.volume, muted=self.muted)
@@ -854,26 +811,22 @@ class VideoView(_Surface):
         dv, self._dv = self._dv, None
         if dv is not None:
             if dv.volume is not None:
-                self.volume = dv.volume  # a change made in mpv's window carries on here
+                self.volume = dv.volume
             dv.deleteLater()
         self._url = None
         if reached_end and not self._live:
-            self.finished.emit()  # the end of the episode: autoplay goes on as usual
+            self.finished.emit()
         else:
             self.handedBack.emit()
 
-    # Internals
     def _live_options(self):
-        """Live TV with a buffer: wait until that many seconds are in hand before the first picture (and after a
-        stall), so playback runs that far behind the live edge and a slow patch eats the buffer, not the picture.
-        The cache gets room for it: 96 MiB holds about a minute at 13 Mbit/s, short of a long buffer in 4K."""
+        """96 MiB holds about a minute at 13 Mbit/s, too little for a long buffer in 4K."""
         if not self.live_buffer:
             return {}
         return {"cache_pause_initial": "yes", "cache_pause_wait": str(self.live_buffer),
                 "demuxer_max_bytes": f"{max(96, 32 + self.live_buffer * 5)}MiB"}
 
     def restart_live(self):
-        """Open the live channel again (a new buffer applies straight away)."""
         if self._url and self._live:
             self._load()
 
@@ -881,10 +834,8 @@ class VideoView(_Surface):
         """Per-file track selection: a reconnect keeps the picked tracks, a new file follows the languages."""
         audio = ",".join(x for x in (safe_lang(self._session_audio), safe_lang(self.preferred_audio)) if x)
         subs = self._session_subs if self._session_subs is not None else self.preferred_subs
-        # The "Off" preference means no language; a picked language this session wins over it.
         subs = "" if subs == "off" else safe_lang(subs)
-        # python-mpv joins per-file options as "k=v,k=v" without escaping, so each list value is bracket-quoted:
-        # its commas then separate languages instead of starting another option.
+        # python-mpv joins options as "k=v,k=v" without escaping, so list values are bracket-quoted.
         options = {"alang": f"[{audio}]" if audio else "", "slang": f"[{subs}]" if subs else ""}
         if self._session_subs == "" or (self._session_subs is None and self.preferred_subs == "off"):
             options["sid"] = "no"
@@ -893,7 +844,7 @@ class VideoView(_Surface):
         return options
 
     def _load(self):
-        if MACOS and self._render is None:  # the picture has nowhere to go yet: open it once the widget is set up
+        if MACOS and self._render is None:
             self._pending_load = True
             return
         self._mpv["user-agent"] = self._user_agent or "Mozilla/5.0"
@@ -901,7 +852,7 @@ class VideoView(_Surface):
         self._apply_speed()
         self._apply_picture()
         if self._live:
-            self._stall_timer.setInterval(STALL_TIMEOUT_MS + self.live_buffer * 1000)  # filling it isn't a stall
+            self._stall_timer.setInterval(STALL_TIMEOUT_MS + self.live_buffer * 1000)
             self._mpv.loadfile(self._url, **self._live_options(), **self._track_options())
         else:
             self._stall_timer.setInterval(STALL_TIMEOUT_MS)
@@ -919,7 +870,6 @@ class VideoView(_Surface):
         if state[:1] in ("d", "r", "p"):
             self.keyPressed.emit(name)
 
-    # Mouse: the native widget receives it, so translate to the same names as keys.
     def mousePressEvent(self, event):
         self._show_cursor()
         if event.button() == Qt.LeftButton:
@@ -958,7 +908,7 @@ class VideoView(_Surface):
         return self.cursor().shape() == Qt.BlankCursor
 
     def _hide_cursor(self):
-        if not QGuiApplication.mouseButtons():  # never mid-drag
+        if not QGuiApplication.mouseButtons():
             self.setCursor(Qt.BlankCursor)
 
     def _poll_position(self):
@@ -992,10 +942,10 @@ class VideoView(_Surface):
     def _on_file_loaded(self, when):
         if self._load_t0 is not None and self._opened_t is None:
             self._opened_t = when
-        for i, path in enumerate(self._extra_subs):  # reopened after a dropout: the loaded files come back
+        for i, path in enumerate(self._extra_subs):
             try:
                 self._mpv.command("sub-add", path, "select" if i == len(self._extra_subs) - 1 else "auto")
-            except Exception:  # noqa: BLE001 - the file moved or went away since
+            except Exception:
                 pass
 
     def _on_restart(self, when):
@@ -1003,7 +953,7 @@ class VideoView(_Surface):
         self._stall_timer.stop()
         if self._url and not self._live and not self._pos_timer.isActive():
             self._pos_timer.start()
-        if self._load_t0 is not None and self._opened_t is not None:  # first picture of a new stream
+        if self._load_t0 is not None and self._opened_t is not None:
             self._timing = {"opened": self._opened_t - self._load_t0, "first": when - self._load_t0}
             self._load_t0 = None
             self._speed_timer.start()
@@ -1023,7 +973,6 @@ class VideoView(_Surface):
             self._hide_buffering()
 
     def _show_buffering(self):
-        """The buffering card: how much is in hand of what mpv waits for (the live buffer, or its usual 1.5 s)."""
         if not self._url or self._buffer_since is None:
             self._hide_buffering()
             return

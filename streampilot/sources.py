@@ -29,29 +29,26 @@ EPG_KEEP_FUTURE = 4 * 86400
 MAX_DOWNLOAD = 2 << 30
 MAX_UNPACKED = 4 << 30
 MAX_API_RESPONSE = 512 << 20
-# Bytes alone don't bound memory: a few bytes of JSON or playlist each become a Python object of hundreds of bytes,
-# so the number of things a server can make the app build is capped too (still well above real providers).
+# A few bytes of JSON become hundreds of bytes of objects, so counts are capped too, not just bytes.
 MAX_API_OBJECTS = 1_000_000    # JSON objects and arrays in one Xtream answer
-MAX_M3U_ENTRIES = 1_000_000    # channels, movies and episodes in one playlist
-MAX_M3U_LINE = 64 << 10        # longer #EXTINF / #EXTM3U lines are cut: real ones are a few hundred characters
-MAX_M3U_FIELD = 4096           # one name, group, logo or address
+MAX_M3U_ENTRIES = 1_000_000
+MAX_M3U_LINE = 64 << 10
+MAX_M3U_FIELD = 4096
 MAX_GUIDE_CHANNELS = 200_000
-MAX_LINKED_LOGINS = 3          # Xtream servers a plain playlist's addresses may send the app to (see link_xtream_channels)
-MAX_GUIDE_ITEM = 1000          # elements inside one <program> or <channel>
-MAX_GUIDE_TEXT = 256 << 10     # text inside one <program> or <channel>
-# Guide times and account expiry come from the provider as moments in time. Anything outside 1970-3000 is impossible
-# and would also break date display (Windows can't show dates outside that range), so it's dropped or treated as
-# unknown. Times that are merely wrong (an hour off, wrong time zone) are kept as they are.
-MAX_EPOCH = 32503680000        # 1 January 3000
+MAX_LINKED_LOGINS = 3
+MAX_GUIDE_ITEM = 1000
+MAX_GUIDE_TEXT = 256 << 10
+# Windows can't show dates outside 1970-3000, so impossible times from a provider are dropped.
+MAX_EPOCH = 32503680000
 # Time limits, so a server that sends a trickle of data can't keep a refresh (and closing the app) waiting for ever.
-READ_TIMEOUT = 30              # seconds with no data at all
-DOWNLOAD_DEADLINE = 20 * 60    # a whole playlist or guide: generous even for a slow line
-API_DEADLINE = 5 * 60          # one Xtream API answer
+READ_TIMEOUT = 30
+DOWNLOAD_DEADLINE = 20 * 60
+API_DEADLINE = 5 * 60
 WEB_SCHEMES = ("http://", "https://")
 GAP_AGE = 20 * 3600  # guides reach back about a day, so a longer break than this can leave a hole
-FILL_PAUSE = 0.05    # seconds between guide requests when filling in: gentle on the provider
+FILL_PAUSE = 0.05
 FILL_MAX_FAILURES = 3
-DEFAULT_CATCHUP_DAYS = 5  # for a playlist that says how to reach its archive but not how far back it goes
+DEFAULT_CATCHUP_DAYS = 5
 CATCHUP_MODES = {
     "default": "default", "append": "append", "shift": "shift", "timeshift": "shift", "xc": "xc", "xtream": "xc",
     "xtreamcodes": "xc", "flussonic": "flussonic", "flussonic-hls": "flussonic", "flussonic-ts": "flussonic",
@@ -60,14 +57,12 @@ CATCHUP_MODES = {
 XTREAM_STREAM_RE = re.compile(r"^(https?://[^/]+)/(?:live/)?([^/]+)/([^/]+)/(\d+)(?:\.\w+)?$")
 FLUSSONIC_HLS_RE = re.compile(r"^(.+)/(index|video|mono|playlist)\.m3u8(\?.*)?$")
 CATCHUP_FIELD_RE = re.compile(r"\$?\{(\w+)(?::(\d+))?\}")
-# Both patterns run on text a provider writes, so they're built to take time linear in its length: the attribute
-# name can't start inside another name, and the episode marker is searched for instead of reached through a lazy prefix.
+# These run on text a provider writes: keep them linear-time (no lazy prefixes).
 ATTR_RE = re.compile(r'(?<![\w-])([\w-]+)="([^"]*)"')
 YEAR_RE = re.compile(r"[(\[]((?:19|20)\d\d)[)\]]|\s-\s((?:19|20)\d\d)\s*$")
 EPISODE_RE = re.compile(r"\bS(?P<season>\d{1,3})\s*(?:[._-]\s*)?E(?P<episode>\d{1,4})", re.I)
-MAX_NAME_SCAN = 1024  # an episode marker further into a name than this isn't looked for
-# Xtream stream addresses are stored with these in place of the login, so library.db holds no password in its
-# channel, movie and episode rows; stream_address() puts the login back just before playing.
+MAX_NAME_SCAN = 1024
+# Stored in place of the login, so Xtream rows in library.db hold no password; stream_address() puts it back.
 USER_TOKEN, PASS_TOKEN = "{sp-user}", "{sp-pass}"
 VOD_EXTENSIONS = (".mp4", ".mkv", ".avi", ".mov", ".m4v", ".wmv", ".mpg", ".mpeg", ".webm")
 
@@ -88,7 +83,6 @@ def _int(value):
 
 
 def _epoch(value):
-    """A provider's moment in time (seconds), or 0 when it's missing or impossible (before 1970, after 3000)."""
     t = _int(value)
     return t if 0 < t <= MAX_EPOCH else 0
 
@@ -102,9 +96,7 @@ def _year(name, *candidates):
 
 
 def chunks(resp, label, deadline, stopped=lambda: False):
-    """A response's data as it arrives, ending with SourceError once `deadline` seconds have gone by or `stopped()`
-    says the app is closing. read1 returns what has arrived rather than waiting for a full megabyte, so the checks
-    run even when a server sends a byte at a time."""
+    """read1 returns what has arrived, so the deadline holds even when a server sends a byte at a time."""
     end = time.monotonic() + deadline
     read = resp.read1 if hasattr(resp, "read1") else resp.read
     while chunk := read(1 << 20):
@@ -116,7 +108,6 @@ def chunks(resp, label, deadline, stopped=lambda: False):
 
 
 def download(url, user_agent, progress, label, stopped=lambda: False):
-    """Fetch url (or copy a local file) into a temp file and return its path."""
     fd, tmp = tempfile.mkstemp(prefix="sp_", suffix=".dl")
     os.close(fd)
     try:
@@ -181,10 +172,7 @@ def read_limited(resp, label, deadline=API_DEADLINE, stopped=lambda: False):
     return body
 
 
-# M3U
-
 def _split_extinf(line):
-    """Return (attribute part, display name) splitting on the first comma outside quotes."""
     quoted = False
     for i, ch in enumerate(line):
         if ch == '"':
@@ -195,7 +183,6 @@ def _split_extinf(line):
 
 
 def catchup_fields(attrs, header):
-    """A playlist entry's catch-up tags, which the #EXTM3U line can set for every channel. Empty when it has none."""
     def tag(*names):
         return next((found[name] for found in (attrs, header) for name in names if found.get(name)), "")
 
@@ -252,13 +239,11 @@ def parse_m3u(path, stopped=lambda: False):
 
 
 def episode_of(name):
-    """(match, show name) for an 'S01E02'-style name; match is None when it has no episode marker."""
     m = EPISODE_RE.search(name[:MAX_NAME_SCAN])
     return m, (name[:m.start()].strip(" \t._|:-") if m else "")
 
 
 def classify_entry(entry):
-    """'live', MOVIE or SERIES for one M3U entry, from its tags or its URL."""
     tag = entry.get("type", "")
     if tag in ("movie", "movies", "vod", "film"):
         return MOVIE
@@ -277,7 +262,6 @@ def classify_entry(entry):
 
 
 def split_m3u(entries):
-    """Split playlist entries into live channels, movies, series and their episodes."""
     channels, movies, series, episodes = [], [], {}, []
     for e in entries:
         kind = classify_entry(e)
@@ -308,8 +292,6 @@ def split_m3u(entries):
     return channels, movies, list(series.values()), episodes
 
 
-# Xtream Codes
-
 def xtream_base(server):
     server = server.strip().rstrip("/")
     if not re.match(r"^https?://", server):
@@ -318,8 +300,6 @@ def xtream_base(server):
 
 
 class Xtream:
-    """player_api.php client. Errors become SourceError with the real cause and no credentials."""
-
     def __init__(self, src, stopped=lambda: False):
         self.src, self.stopped = src, stopped
         self.base = xtream_base(src["url"])
@@ -348,13 +328,13 @@ class Xtream:
             raise SourceError(f"{label}: HTTP {e.code} {e.reason}") from None
         except urllib.error.URLError as e:
             raise SourceError(self._redact(f"{label}: {e.reason}")) from None
-        except OSError as e:  # timeouts, resets
+        except OSError as e:
             raise SourceError(self._redact(f"{label}: {e or type(e).__name__}")) from None
         if body.count(b"{") + body.count(b"[") > MAX_API_OBJECTS:
             # Checked before parsing: json.loads alone builds ~24 bytes of objects per byte of '{},{},...'.
             raise SourceError(f"{label}: the server sent more than {MAX_API_OBJECTS:,} entries")
         text = body.decode("utf-8", "replace").strip()
-        del body  # don't hold the bytes and the text at once while parsing
+        del body
         if not text:
             raise SourceError(f"{label}: empty response from server")
         try:
@@ -368,7 +348,7 @@ class Xtream:
         return data
 
     def items(self, action, **params):
-        """A list action; some panels return a dict keyed by index, or null when empty."""
+        """Some panels return a dict keyed by index, or null when empty."""
         data = self.call(action, **params)
         if isinstance(data, dict):
             data = list(data.values())
@@ -390,7 +370,6 @@ class Xtream:
         return {str(c.get("category_id")): c.get("category_name") or "" for c in self.items(action)}
 
     def stream_url(self, kind, stream_id, ext):
-        """The stored address: the login stays out of it (see stream_address)."""
         return f"{self.base}/{kind}/{USER_TOKEN}/{PASS_TOKEN}/{stream_id}.{ext or 'mp4'}"
 
 
@@ -398,10 +377,7 @@ PLAIN_HTTP_NOTE = "the server only answers over http, so its login is sent unenc
 
 
 def prefer_https(conn, src, stopped=lambda: False):
-    """An Xtream server saved without http:// or https:// (as providers often write it) is tried over https first,
-    so the login doesn't cross the network in the clear when the server can do better. What answers is saved with
-    its scheme, so this happens once per account: https (stored stream addresses move along), else http with a note
-    for the status line. Returns (source, note); when neither answers, the source as it was, to try again next time."""
+    """Tries https first, so the login doesn't cross the network in the clear."""
     address = (src.get("url") or "").strip()
     if src.get("kind") != "xtream" or not address or re.match(r"^https?://", address):
         return src, ""
@@ -409,7 +385,7 @@ def prefer_https(conn, src, stopped=lambda: False):
         candidate = dict(src, url=scheme + address)
         try:
             Xtream(candidate, stopped).login()
-        except (SourceError, ValueError):  # ValueError: an address urllib can't use (http.client.InvalidURL)
+        except (SourceError, ValueError):
             continue
         save_server(conn, src["id"], candidate["url"], xtream_base(address), xtream_base(candidate["url"]))
         return load_source(conn, src["id"]), "" if scheme == "https://" else PLAIN_HTTP_NOTE
@@ -417,9 +393,7 @@ def prefer_https(conn, src, stopped=lambda: False):
 
 
 def stream_address(src, url):
-    """A stored stream address made playable: an Xtream account's login put back in, but only on that account's own
-    server. A row from another playlist, or one stored for the server an edited account used before, gets no login
-    (it fails to play rather than handing this account's password to someone else). Others come back as they are."""
+    """The login goes only to that account's own server; any other address comes back without it."""
     if not url or USER_TOKEN not in url and PASS_TOKEN not in url:
         return url
     src = src or {}
@@ -430,7 +404,6 @@ def stream_address(src, url):
 
 
 def account_summary(info):
-    """What the panel says about the account: expiry (epoch, 0 = never or unknown), connections, status, trial."""
     user = info.get("user_info") if isinstance(info, dict) else None
     user = user if isinstance(user, dict) else {}
     return {"expires": _epoch(user.get("exp_date")), "max_connections": _int(user.get("max_connections")),
@@ -439,7 +412,6 @@ def account_summary(info):
 
 
 def server_clock(info):
-    """(time zone name, seconds ahead of UTC) from a login response; ("", 0) when the panel doesn't say."""
     server = info.get("server_info") if isinstance(info, dict) else None
     server = server if isinstance(server, dict) else {}
     try:
@@ -450,18 +422,17 @@ def server_clock(info):
 
 
 def server_time(epoch, zone, offset):
-    """This moment on the server's clock. The zone name also gets clock changes right; a fixed offset can't."""
+    """The zone name follows clock changes; a fixed offset can't."""
     try:
         return datetime.fromtimestamp(epoch, ZoneInfo(zone))
-    except (KeyError, ValueError, OSError, OverflowError):  # no zone given, or one we have no data for
+    except (KeyError, ValueError, OSError, OverflowError):
         try:
             return datetime.fromtimestamp(epoch + offset, timezone.utc)
-        except (ValueError, OSError, OverflowError):  # an impossible clock offset from the panel: use UTC
+        except (ValueError, OSError, OverflowError):
             return datetime.fromtimestamp(epoch, timezone.utc)
 
 
 def fill_catchup_template(template, start, minutes):
-    """Put times into a playlist's catch-up URL: {utc} ${start} {lutc} {duration} {duration:60} {Y}{m}{d}{H}{M}{S}…"""
     now, stop, seconds = int(time.time()), start + minutes * 60, minutes * 60
     when = time.gmtime(start)
     values = {"utc": start, "start": start, "utcend": stop, "end": stop, "lutc": now, "now": now, "timestamp": now,
@@ -478,7 +449,6 @@ def fill_catchup_template(template, start, minutes):
 
 
 def catchup_url(src, channel, start, minutes):
-    """One channel's archive from `start` (epoch, to the minute) for `minutes`."""
     mode, url = channel["catchup_mode"], stream_address(src, channel["url"])
     if mode == "xc":
         m = XTREAM_STREAM_RE.match(url)
@@ -500,7 +470,6 @@ def catchup_url(src, channel, start, minutes):
 
 
 def fetch_xtream(src, progress, account=None):
-    """Channels, the guide address and the server clock; `account` (a dict) is filled with account_summary."""
     x = Xtream(src)
     info = x.login()
     clock = server_clock(info)
@@ -520,22 +489,18 @@ def fetch_xtream(src, progress, account=None):
             "stream_id": _int(s.get("stream_id")),
             **archive_of(s),
         }
-        for s in streams if s.get("stream_id") is not None  # like movies and series: no id, nothing to play
+        for s in streams if s.get("stream_id") is not None
     ]
     return channels, xtream_epg_url(src), clock
 
 
 def xtream_epg_url(src):
-    """An Xtream account's own XMLTV guide."""
     x = Xtream(src)
     return f"{x.base}/xmltv.php?" + urllib.parse.urlencode({"username": x.user, "password": x.password})
 
 
 def link_xtream_channels(src, channels, stopped=lambda: False):
-    """A plain M3U from an Xtream panel has no catch-up tags, but its URLs name the server, the login and the stream,
-    so that server can be asked. Returns its clock, or None. A login whose playlist has tags of its own is left alone.
-    A real panel playlist names one login (a few with mirrors), so only the MAX_LINKED_LOGINS with the most channels
-    are asked: a playlist can't send the app to any number of servers. Closing the app stops it at once."""
+    """Only MAX_LINKED_LOGINS are asked: a playlist can't send the app to any number of servers."""
     accounts, clock = {}, None
     for channel in channels:
         m = XTREAM_STREAM_RE.match(channel["url"])
@@ -553,7 +518,7 @@ def link_xtream_channels(src, channels, stopped=lambda: False):
             clock = server_clock(x.login())
             streams = {str(s.get("stream_id")): s for s in x.items("get_live_streams")}
         except SourceError:
-            continue  # not an Xtream server after all
+            continue
         for channel, stream_id in found:
             stream = streams.get(stream_id)
             if stream:
@@ -562,13 +527,11 @@ def link_xtream_channels(src, channels, stopped=lambda: False):
 
 
 def archive_of(stream):
-    """The catch-up fields of one get_live_streams entry."""
     days = _int(stream.get("tv_archive_duration")) if str(stream.get("tv_archive")) == "1" else 0
     return {"archive_days": days, "catchup_mode": "xc" if days else ""}
 
 
 def _decoded(text):
-    """get_simple_data_table sends titles and descriptions in base64."""
     try:
         return base64.b64decode(text or "", validate=True).decode("utf-8", "replace").strip()
     except ValueError:
@@ -674,7 +637,6 @@ def _save_info(conn, source_id, kind, xid, details, plot):
 
 
 def fetch_vod_info(conn, src, xid):
-    """get_vod_info: plot, genre, cast and duration for one movie."""
     info = _info_dict(Xtream(src).call("get_vod_info", vod_id=xid))
     details = {
         "genre": info.get("genre") or "",
@@ -689,7 +651,6 @@ def fetch_vod_info(conn, src, xid):
 
 
 def fetch_series_info(conn, src, series_xid):
-    """get_series_info: seasons and episodes for one series. Returns the episode count."""
     x = Xtream(src)
     data = x.call("get_series_info", series_id=series_xid)
     if not isinstance(data, dict):
@@ -729,8 +690,6 @@ def fetch_series_info(conn, src, series_xid):
     return len(rows)
 
 
-# XMLTV
-
 def parse_xmltv_time(value):
     value = value.strip()
     stamp, tz = value[:14], value[14:].strip()
@@ -743,8 +702,7 @@ def parse_xmltv_time(value):
 
 
 def _store_incoming(conn, source_id, keep_days):
-    """Swap in the parsed guide. Each channel's rows starting at or after the feed's first program are replaced;
-    earlier ones stay, because a feed only reaches back about a day and the history has to build up here."""
+    """A feed reaches back about a day, so earlier rows stay and the history builds up here."""
     conn.execute("CREATE INDEX IF NOT EXISTS temp.ix_incoming ON incoming(epg_key, start)")
     conn.execute("DELETE FROM programmes WHERE source_id=? AND start>="
                  "(SELECT MIN(i.start) FROM incoming i WHERE i.epg_key=programmes.epg_key)", (source_id,))
@@ -755,7 +713,6 @@ def _store_incoming(conn, source_id, keep_days):
 
 
 def _title_ids(conn, source_id):
-    """A function giving a title's row in epg_titles, adding it when new."""
     titles = {r["title"]: r["id"] for r in conn.execute("SELECT id, title FROM epg_titles WHERE source_id=?",
                                                         (source_id,))}
 
@@ -774,7 +731,7 @@ def import_xmltv(conn, source_id, path, progress, label, keep_days=DEFAULT_PAST_
     capped, so a small gzip can't build an unbounded tree."""
     now = int(time.time())
     keep_from, keep_to = now - keep_days * 86400, now + EPG_KEEP_FUTURE
-    display_names = {}  # lowercased display-name -> xmltv channel id
+    display_names = {}
     xml_ids = set()
     batch, total = [], 0
     insert = "INSERT INTO incoming VALUES(?,?,?,?,?)"
@@ -790,20 +747,19 @@ def import_xmltv(conn, source_id, path, progress, label, keep_days=DEFAULT_PAST_
             for event, el in events:
                 if event == "start":
                     depth += 1
-                    # Counted as it opens, not as it ends: elements opened inside one entry and never closed
-                    # (<a><a><a>…) stay in the tree until the entry ends, so the cap has to apply before that.
+                    # Counted as it opens: unclosed elements (<a><a><a>…) stay in the tree until the entry ends.
                     if depth > 2:
                         inner += 1
                         if inner > MAX_GUIDE_ITEM:
                             raise SourceError(f"{label}: guide entry is too large")
                     continue
                 depth -= 1
-                if depth > 1:  # inside one entry: bound the text it can hold
+                if depth > 1:
                     text += len(el.text or "") + len(el.tail or "")
                     if text > MAX_GUIDE_TEXT:
                         raise SourceError(f"{label}: guide entry is too large")
                     continue
-                if text + len(el.text or "") > MAX_GUIDE_TEXT:  # the entry's own text, outside its children
+                if text + len(el.text or "") > MAX_GUIDE_TEXT:
                     raise SourceError(f"{label}: guide entry is too large")
                 inner = text = 0
                 seen += 1
@@ -816,7 +772,7 @@ def import_xmltv(conn, source_id, path, progress, label, keep_days=DEFAULT_PAST_
                     except ValueError:
                         root.clear()
                         continue
-                    if not (0 < start <= MAX_EPOCH and 0 < stop <= MAX_EPOCH):  # an impossible time: skip it
+                    if not (0 < start <= MAX_EPOCH and 0 < stop <= MAX_EPOCH):
                         root.clear()
                         continue
                     if stop >= keep_from and start <= keep_to:
@@ -841,7 +797,7 @@ def import_xmltv(conn, source_id, path, progress, label, keep_days=DEFAULT_PAST_
                             display_names.setdefault(dn.text.strip().lower(), cid)
                     root.clear()
                 else:
-                    root.clear()  # anything else under <tv>: nothing to keep
+                    root.clear()
         if batch:
             conn.executemany(insert, batch)
             total += len(batch)
@@ -852,15 +808,12 @@ def import_xmltv(conn, source_id, path, progress, label, keep_days=DEFAULT_PAST_
 
 
 def link_epg(conn, source_id, xml_ids, display_names):
-    """Point each channel at its XMLTV id: tvg-id first, then by display name."""
     updates = []
     for row in conn.execute("SELECT id, name, tvg_id FROM channels WHERE source_id=?", (source_id,)):
         key = row["tvg_id"] if row["tvg_id"] in xml_ids else display_names.get(row["name"].strip().lower(), "")
         updates.append((key or row["tvg_id"], row["id"]))
     conn.executemany("UPDATE channels SET epg_key=? WHERE id=?", updates)
 
-
-# Refresh
 
 def store_channels(conn, source_id, channels):
     with conn:
@@ -884,7 +837,6 @@ def store_clock(conn, source_id, clock):
 
 
 def store_vod(conn, source_id, kind, items):
-    """Replace one source's movies or series, keeping details already fetched on demand."""
     with conn:
         kept = {
             r["xid"]: (r["plot"], r["info"], r["info_at"])
@@ -983,7 +935,7 @@ def refresh_source(conn, source_id, progress, changed=lambda: None, keep_days=DE
             lines.append(f"{len(series):,} series")
         changed()
     else:
-        auto_epg = get_state(conn, source_id, "auto_epg")  # named by the playlist when it was last loaded
+        auto_epg = get_state(conn, source_id, "auto_epg")
 
     if GUIDE in parts and not stopped():
         has_channels = conn.execute("SELECT 1 FROM channels WHERE source_id=? LIMIT 1", (source_id,)).fetchone()
@@ -1005,11 +957,11 @@ def refresh_source(conn, source_id, progress, changed=lambda: None, keep_days=DE
             except Exception as e:  # guide failure must not lose the channel list
                 failures.append(f"guide failed: {e}")
         if src["kind"] == "xtream" and missed_days and has_channels and not stopped():
-            changed()  # this can take minutes: show the new guide first
+            changed()
             try:
                 added = fill_gaps(conn, load_source(conn, source_id), progress, keep_days, stopped)
                 if added:
                     lines.append(f"{added:,} past programs filled in")
-            except Exception as e:  # the guide itself is already in; the next refresh can try again
+            except Exception as e:
                 failures.append(f"filling in past programs failed: {e}")
     return f"{name}: " + (", ".join(lines) or "nothing new") + "".join(f"  ·  {f}" for f in failures)

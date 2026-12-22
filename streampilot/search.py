@@ -1,4 +1,3 @@
-"""Search everywhere: one row of results each for Live TV, movies, series and the TV guide, each scrolling sideways."""
 import time
 
 from PySide6.QtCore import QEvent, QRect, QRectF, QSize, Qt, Signal
@@ -13,10 +12,10 @@ from .common import ROW_ROLE, THEME, RowModel, SectionLabel, paint_logo, paint_p
 from .vod import PosterDelegate
 
 LIVE = "live"
-RESULT_LIMIT = 500  # per row; the heading gives the full count
+RESULT_LIMIT = 500
 SECTIONS = [(LIVE, "Live TV"), (db.EPG, "TV guide"), (db.CATCHUP, "Catch-up"), (db.MOVIE, "Movies"),
             (db.SERIES, "Series")]
-CARD_KINDS = (LIVE, db.EPG, db.CATCHUP)  # the rows drawn as cards rather than posters
+CARD_KINDS = (LIVE, db.EPG, db.CATCHUP)
 
 
 def _int(text):
@@ -29,7 +28,7 @@ def _rating(row):
         value = float(row["rating"] or 0)
     except (TypeError, ValueError):
         return None
-    return value if 0 < value <= 10 else None  # some panels send vote counts or 0-100 scores
+    return value if 0 < value <= 10 else None
 
 
 def _imdb(row):
@@ -38,12 +37,10 @@ def _imdb(row):
 
 
 def _added(row):
-    xid = _int(row["xid"])  # Xtream ids grow as titles are added: the order when the provider sends no date
+    xid = _int(row["xid"])
     return None if not row["added"] and xid is None else (row["added"] or 0, xid or 0)
 
 
-# Each row's sort choices: key -> (label, sort value of a row (None: has none, goes last), newest/highest first
-# by default). The arrow next to the choice flips the order.
 NAME = ("Name", lambda r: db.title_key(r["name"]), False)
 PREFIX = ("Prefix", lambda r: db.prefix_key(r["name"]), False)
 TITLE = ("Title", lambda r: db.title_key(r["title"]), False)
@@ -67,7 +64,6 @@ SEARCH_SORTS = {
 
 
 def sort_results(rows, kind, key, descending):
-    """The results in this order; rows without the value (no year, no rating …) last either way. Ties go by name."""
     _label, value, _desc = SEARCH_SORTS[kind][key]
     name = (lambda r: db.title_key(r["title"])) if kind in (db.EPG, db.CATCHUP) else (lambda r: db.title_key(r["name"]))
     keyed = [(value(r), r) for r in rows]
@@ -76,9 +72,6 @@ def sort_results(rows, kind, key, descending):
 
 
 class ChannelCardDelegate(QStyledItemDelegate):
-    """A channel as a card:  [logo]  Name
-                                     What's on now"""
-
     def __init__(self, view, model, logos):
         super().__init__(view)
         self.view, self.model, self.logos = view, model, logos
@@ -91,7 +84,6 @@ class ChannelCardDelegate(QStyledItemDelegate):
         return self.card_size()
 
     def _card(self, p, option):
-        """Draw the card's background and selection; returns (its rectangle, ink, dim ink, spotlit)."""
         t = THEME
         p.setRenderHint(QPainter.Antialiasing)
         p.setRenderHint(QPainter.SmoothPixmapTransform)
@@ -150,9 +142,6 @@ class ChannelCardDelegate(QStyledItemDelegate):
 
 
 class ProgrammeCardDelegate(ChannelCardDelegate):
-    """A program as a card:  [logo]  Title
-                                       Now, until 9:30 PM  ·  Channel"""
-
     @staticmethod
     def card_size():
         return QSize(THEME.px(330), THEME.px(86))
@@ -173,8 +162,6 @@ class ProgrammeCardDelegate(ChannelCardDelegate):
 
 
 class ResultRow(QListView):
-    """One row of results. ↑ ↓ ask to move to the row above or below; the mouse wheel scrolls sideways."""
-
     moveRow = Signal(int)
 
     def __init__(self, parent=None):
@@ -204,31 +191,23 @@ class ResultRow(QListView):
             bar.setValue(bar.value() - delta)
             event.accept()
         else:
-            event.ignore()  # nothing to scroll sideways: the page scrolls instead
+            event.ignore()
 
 
 class SearchPage(QScrollArea):
-    """Search: “wwe”
-         Live TV:  12      [card] [card] [card] …
-         TV guide:  8      [card] [card] …
-         Catch-up:  4      [card] [card] …
-         Movies:  3        [poster] [poster] …
-         Series:  1        [poster]
-    """
-
-    selected = Signal(str, object)                # kind, row: the highlighted result changed
-    activated = Signal(str, object, list, int)    # kind, row, the row's results, index (Enter / double-click)
-    menuRequested = Signal(str, object, object)   # kind, row, global position
-    focusSearch = Signal()                        # ↑ from the top row
+    selected = Signal(str, object)
+    activated = Signal(str, object, list, int)
+    menuRequested = Signal(str, object, object)
+    focusSearch = Signal()
 
     def __init__(self, logos, posters, parent=None, settings=None):
         super().__init__(parent)
-        self.settings = settings  # remembers each row's order (QSettings); None in tests
+        self.settings = settings
         self.show_imdb = True
-        self.sorts = {}           # kind -> [sort key, descending]
-        self._results = {}        # kind -> every result, as found
-        self.sort_buttons = {}    # kind -> (sort button, collapse arrow)
-        self.collapsed = {}       # kind -> True when only the row's heading shows
+        self.sorts = {}
+        self._results = {}
+        self.sort_buttons = {}
+        self.collapsed = {}
         self.setWidgetResizable(True)
         self.setFrameShape(QFrame.NoFrame)
         body = QWidget()
@@ -241,7 +220,7 @@ class SearchPage(QScrollArea):
         layout.addWidget(self.empty)
         self.sections = {}
         self._text = None
-        self._last = None  # kind of the row that had focus last
+        self._last = None
         for kind, label in SECTIONS:
             header = QWidget()
             line = QHBoxLayout(header)
@@ -251,7 +230,7 @@ class SearchPage(QScrollArea):
             choice = QPushButton(clicked=lambda _=False, k=kind: self._sort_menu(k), objectName="ListHeader")
             arrow = QPushButton(clicked=lambda _=False, k=kind: self._toggle(k), objectName="IconButton")
             for button in (choice, arrow):
-                button.setFocusPolicy(Qt.NoFocus)  # ↑ ↓ keep moving between the rows
+                button.setFocusPolicy(Qt.NoFocus)
                 button.setCursor(Qt.PointingHandCursor)
             line.addWidget(arrow)
             line.addWidget(count)
@@ -288,14 +267,14 @@ class SearchPage(QScrollArea):
         return [s[2] for s in self.sections.values()]
 
     def apply_theme(self, show_imdb=None):
-        bar = THEME.px(14) + 8  # the horizontal scroll bar and its margins
+        bar = THEME.px(14) + 8
         if show_imdb is not None:
             self.show_imdb = show_imdb
         for kind, (choice, arrow) in self.sort_buttons.items():
             choice.setMinimumHeight(THEME.px(32))
             arrow.setFixedSize(THEME.px(32), THEME.px(32))
             self._update_sort_buttons(kind)
-            if self.sorts[kind][0] == "imdb" and not self.show_imdb:  # IMDb ratings switched off
+            if self.sorts[kind][0] == "imdb" and not self.show_imdb:
                 self._set_sort(kind, "rating")
         for kind, (_label, _header, view, _model, delegate) in self.sections.items():
             if kind in CARD_KINDS:
@@ -308,7 +287,6 @@ class SearchPage(QScrollArea):
             view.viewport().update()
 
     def show_results(self, text, results, favorites):
-        """results / favorites: kind -> rows / favorite set. A new text starts every row at its beginning."""
         new = text != self._text
         self._text = text
         self.title.setText(f"Results for “{text}”")
@@ -328,7 +306,6 @@ class SearchPage(QScrollArea):
             self.verticalScrollBar().setValue(0)
 
     def _fill(self, kind, start):
-        """Show this row's results in its chosen order. start: from the beginning, else the highlight stays put."""
         label, header, view, model, _delegate = self.sections[kind]
         rows = self._results.get(kind) or []
         current = view.currentIndex().data(ROW_ROLE)
@@ -350,7 +327,6 @@ class SearchPage(QScrollArea):
             if start:
                 view.horizontalScrollBar().setValue(0)
 
-    # Each row's order: a choice (Date added, Name …) and an arrow that flips it
     def _saved_sort(self, kind):
         choices = SEARCH_SORTS[kind]
         key, _, way = str(self.settings.value(f"search_sort/{kind}", "") if self.settings else "").partition(":")
@@ -373,12 +349,11 @@ class SearchPage(QScrollArea):
         return bool(self.settings) and str(self.settings.value(name, False)).lower() in ("true", "1")
 
     def _toggle(self, kind):
-        """Collapse the row to its heading, or open it again."""
         self.collapsed[kind] = not self.collapsed[kind]
         if self.settings is not None:
             self.settings.setValue(f"search_collapsed/{kind}", self.collapsed[kind])
         view = self.sections[kind][2]
-        if self.collapsed[kind] and view.hasFocus():  # the highlight moves to the nearest open row
+        if self.collapsed[kind] and view.hasFocus():
             order = list(self.sections)
             here = order.index(kind)
             open_ = sorted(self._visible_kinds(), key=lambda k: (order.index(k) < here, abs(order.index(k) - here)))
@@ -417,7 +392,6 @@ class SearchPage(QScrollArea):
 
     @staticmethod
     def _direction(kind, key, descending):
-        """The order in words: "Newest first", "A to Z" …"""
         if key in ("name", "prefix", "title", "channel"):
             return "Z to A" if descending else "A to Z"
         if key == "time":
@@ -441,7 +415,6 @@ class SearchPage(QScrollArea):
                 model.refresh_all()
 
     def current(self):
-        """(kind, row) of the highlighted result in the row used last, or (None, None)."""
         kind = self._last if self._last in self.sections else None
         if kind is None:
             return None, None
@@ -451,7 +424,6 @@ class SearchPage(QScrollArea):
         return [k for k, s in self.sections.items() if s[3].rows and not self.collapsed[k]]
 
     def focus_current(self):
-        """Focus the row used last (else the first with results); False when there are no results."""
         kinds = self._visible_kinds()
         if not kinds:
             return False

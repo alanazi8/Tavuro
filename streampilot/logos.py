@@ -1,8 +1,3 @@
-"""Asynchronous channel-logo loader with a disk cache and an in-memory LRU.
-
-Requests are served newest-first so the rows currently on screen load before
-rows the user already scrolled past.
-"""
 from collections import OrderedDict, deque
 
 from PySide6.QtCore import QObject, QSize, Qt, QTimer, QUrl, Signal
@@ -18,7 +13,7 @@ MAX_IMAGE_BYTES = 10 << 20
 
 
 def image_format(head):
-    """Qt's name for the image format these first bytes start, or None: anything else is never decoded."""
+    """None for anything else: it is never decoded."""
     if head.startswith(b"\x89PNG\r\n\x1a\n"):
         return "PNG"
     if head.startswith(b"\xff\xd8\xff"):
@@ -44,14 +39,12 @@ class LogoCache(QObject):
         self._nam.setCache(disk)
         self._pixmaps = OrderedDict()
         self._queue = deque()
-        self._waiting = set()   # queued or in flight
+        self._waiting = set()
         self._failed = set()
         self._active = 0
-        # Coalesce repaint notifications so a burst of logos causes one repaint.
         self._notify = QTimer(self, singleShot=True, interval=60, timeout=self.changed.emit)
 
     def set_size(self, size):
-        """Change the size images are scaled to; they reload from the disk cache."""
         if size != self._size:
             self._size = size
             self._pixmaps.clear()

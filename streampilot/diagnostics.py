@@ -1,13 +1,4 @@
-"""Logs for finding problems later, kept in the data folder's "logs" folder (Help › Open logs folder):
-
-- streampilot.log   what happened: what played, stream details, warnings and errors (rotated, about 1 MB each).
-- freeze.log        written when the window stops responding for FREEZE_SECONDS: what every thread was doing then,
-                    with the recent app and mpv messages. The next freeze says where it was stuck.
-- crash.log         a hard crash (inside mpv, Qt or the graphics driver): the stack of every thread.
-
-Stream addresses can carry a provider login, so web addresses are cut down to their server in everything written.
-No Qt here: the window calls beat() from a timer, and a thread of this module watches the beats.
-"""
+"""Stream addresses can hold a login: everything written goes through redact()."""
 import collections
 import faulthandler
 import logging
@@ -20,14 +11,14 @@ import threading
 import time
 import traceback
 
-FREEZE_SECONDS = 8       # the window not answering this long counts as a freeze
+FREEZE_SECONDS = 8
 LOG_BYTES, LOG_COPIES = 1_000_000, 3
 URL_RE = re.compile(r"\b((?:https?|rtmp|rtsp|udp|ftp)s?://[^/\s'\"]+)[^\s'\"]*", re.I)
 CREDENTIALS_RE = re.compile(r"(?i)(password|passwd|pass|username|user|token)=[^&\s'\"]+")
 
 log = logging.getLogger("streampilot")
-_mpv_lines = collections.deque(maxlen=400)   # recent mpv messages, in memory only
-_app_lines = collections.deque(maxlen=300)   # recent app messages, for a freeze report
+_mpv_lines = collections.deque(maxlen=400)
+_app_lines = collections.deque(maxlen=300)
 _folder = None
 _crash_file = None
 _watchdog = None
@@ -35,7 +26,6 @@ _freeze_file = None
 
 
 def redact(text):
-    """Web addresses down to their server, and login-looking parameters blanked: nothing written holds a login."""
     text = URL_RE.sub(lambda m: m.group(1) + "/…", str(text))
     return CREDENTIALS_RE.sub(lambda m: m.group(1) + "=…", text)
 
@@ -55,7 +45,6 @@ def folder():
 
 
 def setup(data_dir, version):
-    """Start logging into data_dir/logs. Never stops the app starting."""
     global _folder, _crash_file
     try:
         _folder = os.path.join(str(data_dir), "logs")
@@ -71,7 +60,7 @@ def setup(data_dir, version):
         log.addHandler(recent)
         log.setLevel(logging.INFO)
         log.propagate = False
-        # A crash in native code (mpv, Qt, a driver) leaves Python no chance to log: faulthandler writes the stacks.
+        # A native crash (mpv, Qt, a driver) leaves Python no chance to log; faulthandler still writes the stacks.
         _crash_file = open(os.path.join(_folder, "crash.log"), "a", encoding="utf-8")
         _crash_file.write(f"\n--- StreamPilot {version} started {time.strftime('%Y-%m-%d %H:%M:%S')} ---\n")
         _crash_file.flush()
@@ -91,7 +80,6 @@ def _excepthook(kind, value, tb):
 
 
 def mpv_log(level, prefix, text):
-    """python-mpv's log_handler (called on mpv's threads): kept in memory; warnings and errors also go to the log."""
     line = f"{time.strftime('%H:%M:%S')} [{prefix}] {level}: {text.rstrip()}"
     _mpv_lines.append(redact(line))
     if level in ("error", "fatal", "warn"):
@@ -110,8 +98,7 @@ class Watchdog(threading.Thread):
         self._stop = threading.Event()
 
     def beat(self):
-        # Also armed in faulthandler, which needs no Python to run: even if the window is stuck somewhere that
-        # holds Python's lock (so this thread can't run either), the stacks still reach freeze.log.
+        # faulthandler needs no Python to run, so it works even if the stuck code holds Python's lock.
         if _freeze_file is not None:
             faulthandler.dump_traceback_later(FREEZE_SECONDS + 2, repeat=False, file=_freeze_file)
         now = time.monotonic()
@@ -136,7 +123,7 @@ class Watchdog(threading.Thread):
             return
         try:
             context = self.context() or {}
-        except Exception:  # noqa: BLE001 - the window is stuck: what it would say may not be readable now
+        except Exception:
             context = {}
         path = os.path.join(_folder, "freeze.log")
         try:

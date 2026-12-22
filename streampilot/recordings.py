@@ -1,4 +1,3 @@
-"""The Recordings window: what's waiting to record, recording now, and done, with Play, Stop, Delete and the folder."""
 import os
 
 from PySide6.QtCore import QFile, QTimer, QUrl, Signal
@@ -25,16 +24,13 @@ def size_text(size):
 
 
 class RecordingsDialog(QDialog):
-    """Opened from the Recordings button; it refreshes itself while open."""
-
-    playRequested = Signal(object)    # a recordings row
-    stopRequested = Signal(int)       # recording id: stop now, keep what's saved
-    cancelRequested = Signal(int)     # recording id: a waiting one, taken off the list
-    resumeRequested = Signal(int)     # recording id: a stopped or failed download, carried on
+    playRequested = Signal(object)
+    stopRequested = Signal(int)
+    cancelRequested = Signal(int)
+    resumeRequested = Signal(int)
     folderRequested = Signal()
 
     def __init__(self, lib, live_sizes, parent=None):
-        """live_sizes(): {recording id: (bytes so far, whole size or 0)} for the ones recording now."""
         super().__init__(parent)
         self.lib, self.live_sizes = lib, live_sizes
         self.setWindowTitle("Recordings")

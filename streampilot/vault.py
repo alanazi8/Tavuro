@@ -1,30 +1,21 @@
-"""Secrets at rest: logins encrypted for this user, and parental-control PIN hashes.
-
-library.db is the one file a viewer might copy or back up, so the addresses and logins in it are encrypted:
-- Windows: with the Data Protection API (DPAPI), so only the same Windows account on the same PC can read them.
-- Linux and macOS: with AES-GCM, under a key kept in the login keyring / Keychain (the `keyring` and
-  `cryptography` packages). Without them, or without a keyring (a bare server), values are stored as they are.
-"""
+"""DPAPI on Windows; elsewhere AES-GCM with a key in the login keyring, or as typed without one."""
 import base64
 import hashlib
 import hmac
 import os
 import sys
 
-PREFIX = "dpapi:"            # DPAPI
-KEYRING_PREFIX = "kr1:"      # AES-GCM with the key in the keyring
+PREFIX = "dpapi:"
+KEYRING_PREFIX = "kr1:"
 PREFIXES = (PREFIX, KEYRING_PREFIX)
 KEYRING_SERVICE, KEYRING_KEY = "StreamPilot", "library-key"
 ENTROPY = b"StreamPilot library secrets v1"
 PIN_ITERATIONS = 200_000
-# A stored PIN hash names its own iteration count, and a restored backup can bring any stored value: past this
-# many a check would freeze the window, so such a value opens nothing.
+# A stored hash names its own iteration count: past this many, a check would freeze the window.
 MAX_PIN_ITERATIONS = 1_000_000
 
 
 class _Dpapi:
-    """CryptProtectData / CryptUnprotectData through ctypes (no extra packages)."""
-
     def __init__(self):
         import ctypes
         from ctypes import wintypes
@@ -66,8 +57,6 @@ class _Dpapi:
 
 
 class _KeyringAesGcm:
-    """AES-256-GCM with a random key stored in the user's keyring (GNOME Keyring, KWallet, macOS Keychain)."""
-
     prefix = KEYRING_PREFIX
 
     def __init__(self, store=None):
@@ -89,19 +78,19 @@ class _KeyringAesGcm:
     def unprotect(self, data):
         try:
             return self.aead.decrypt(data[:12], data[12:], ENTROPY)
-        except self.InvalidTag as e:  # another key: another user or PC, or a reset keyring
+        except self.InvalidTag as e:
             raise OSError("wrong key") from e
 
 
 def _default_backend():
     try:
         return _Dpapi() if sys.platform == "win32" else _KeyringAesGcm()
-    except Exception:  # noqa: BLE001 - no packages, no keyring daemon, a locked keyring: store as typed
+    except Exception:
         return None
 
 
 _UNSET = object()
-backend = _UNSET  # found on first use (opening the keyring can ask to unlock it); tests swap in their own
+backend = _UNSET
 
 
 def _backend():
@@ -120,7 +109,6 @@ def available():
 
 
 def protect(text):
-    """Encrypt for this user; unchanged when empty, already encrypted or when there's nothing to encrypt with."""
     if not text or is_protected(text):
         return text
     b = _backend()
@@ -133,7 +121,7 @@ def protect(text):
 
 
 def unprotect(text):
-    """The plain value. Something encrypted by another user, PC or keyring reads as "" (re-enter it)."""
+    """'' when it was encrypted by another user, PC or keyring."""
     if not is_protected(text):
         return text
     b = _backend()
@@ -149,8 +137,6 @@ def is_protected(text):
     return bool(text) and text.startswith(PREFIXES)
 
 
-# Parental control PIN: only a salted, slow hash is stored.
-
 def hash_pin(pin):
     salt = os.urandom(16)
     digest = hashlib.pbkdf2_hmac("sha256", pin.encode("utf-8"), salt, PIN_ITERATIONS)
@@ -158,7 +144,6 @@ def hash_pin(pin):
 
 
 def _pin_parts(stored):
-    """(iterations, salt, digest) of a stored PIN hash in the form hash_pin writes, or None."""
     try:
         scheme, iterations, salt, digest = (stored if isinstance(stored, str) else "").split("$")
         iterations, salt = int(iterations), bytes.fromhex(salt)
@@ -171,7 +156,6 @@ def _pin_parts(stored):
 
 
 def is_pin_hash(stored):
-    """Whether a value (from a backup, say) is a PIN hash this app can check without hanging."""
     return _pin_parts(stored) is not None
 
 

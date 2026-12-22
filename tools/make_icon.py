@@ -1,4 +1,3 @@
-"""Render assets/streampilot.ico (multi-size) with Qt."""
 import sys
 from pathlib import Path
 
@@ -10,7 +9,6 @@ OUT = Path(__file__).resolve().parent.parent / "assets" / "streampilot.ico"
 
 
 def render(size):
-    """The mark: a dark tile, a light play button, and the amber cue light in the corner (as in the app's top bar)."""
     img = QImage(size, size, QImage.Format_ARGB32)
     img.fill(Qt.transparent)
     p = QPainter(img)

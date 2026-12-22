@@ -34,19 +34,16 @@ IMDB_ID_RE = re.compile(r"tt\d{7,10}")
 
 
 def imdb_url(imdb_id):
-    """The title's IMDb page, or None for anything that isn't an IMDb id."""
     return f"https://www.imdb.com/title/{imdb_id}/" if imdb_id and IMDB_ID_RE.fullmatch(str(imdb_id)) else None
 
 
 def open_imdb(url):
-    """Open an IMDb title page in the browser; nothing else gets through."""
     if re.fullmatch(r"https://www\.imdb\.com/title/tt\d{7,10}/", url or ""):
         QDesktopServices.openUrl(QUrl(url))
 INFO_MAX_AGE = {db.MOVIE: 7 * 86400, db.SERIES: 12 * 3600}
 
 
 def watch_fraction(position, duration):
-    """None when unwatched, 1.0 when finished, otherwise how far in."""
     if not position or not duration:
         return None
     if position >= duration - db.WATCHED_TAIL:
@@ -71,7 +68,6 @@ def two_lines(fm, text, width):
 
 
 def paint_placeholder(p, rect, name, kind):
-    """A poster for a title the provider has no picture for: a soft gradient, an icon and the name."""
     t = THEME
     grad = QLinearGradient(rect.topLeft(), rect.bottomRight())
     grad.setColorAt(0, t.ph1)
@@ -100,14 +96,11 @@ def placeholder_pixmap(size, name, kind):
 
 
 class PosterDelegate(QStyledItemDelegate):
-    """A poster, its title (up to two lines) and one line of facts: 2025 · ★ 7.8 · IMDb 8.1.
-    The poster keeps only what belongs on it: how far you got, watched, favorite."""
-
     def __init__(self, view, model, posters):
         super().__init__(view)
         self.view, self.model, self.posters = view, model, posters
         self.show_imdb = False
-        self.play_hover = None  # the series whose play button is under the mouse (its xid)
+        self.play_hover = None
 
     def sizeHint(self, option, index):
         return THEME.cell
@@ -124,8 +117,6 @@ class PosterDelegate(QStyledItemDelegate):
 
     @staticmethod
     def play_rect(cell):
-        """A series card's play button: on the poster's bottom-right corner, half on it and half off, still
-        inside the card's own cell (clear of the next poster and of the title)."""
         poster = PosterDelegate.poster_rect(cell)
         r = THEME.px(20)
         return QRectF(poster.right() - THEME.px(6) - r, poster.bottom() - THEME.px(8) - r, 2 * r, 2 * r)
@@ -138,7 +129,7 @@ class PosterDelegate(QStyledItemDelegate):
         p.save()
         p.setPen(Qt.NoPen)
         p.setBrush(QColor(0, 0, 0, 110))
-        p.drawEllipse(button.translated(0, t.px(3)))  # it sits on the poster's corner, lifted off it
+        p.drawEllipse(button.translated(0, t.px(3)))
         p.setBrush(t.accent_fill if hot else t.spot)
         p.drawEllipse(button)
         p.setBrush(t.on_accent if hot else t.spot_ink)
@@ -161,7 +152,7 @@ class PosterDelegate(QStyledItemDelegate):
         focused = selected and self.view.hasFocus()
         poster = self.poster_rect(r)
         radius = t.px(10)
-        if focused or hover:  # a soft shadow lifts the poster you're on
+        if focused or hover:
             for i, alpha in enumerate((70, 40, 20)):
                 spread = t.px(3) * (i + 1)
                 p.setPen(Qt.NoPen)
@@ -193,7 +184,6 @@ class PosterDelegate(QStyledItemDelegate):
             p.drawRoundedRect(QRectF(bar.x(), bar.y(), max(bar.height(), bar.width() * frac), bar.height()),
                               bar.height() / 2, bar.height() / 2)
         p.setClipping(False)
-        # The poster's edge: a light ring where the keyboard is, a quiet one where the mouse is.
         if focused:
             p.setPen(QPen(t.spot, t.px(3)))
             p.setBrush(Qt.NoBrush)
@@ -269,7 +259,6 @@ EPISODE_PREFIX_RE = re.compile(r"^[\s._|:–—-]+|[\s._|:–—-]+$")
 
 
 def episode_title(title, number):
-    """What an episode is called without the show's name and its S01E02 marker: "The Storm", else "Episode 2"."""
     match, _show = sources.episode_of(title or "")
     rest = title[match.end():] if match else title
     rest = EPISODE_PREFIX_RE.sub("", rest or "")
@@ -277,20 +266,16 @@ def episode_title(title, number):
 
 
 class EpisodeDelegate(QStyledItemDelegate):
-    """  3    The Storm                                       42 min
-              A widowed lighthouse keeper takes in…   ━━━━━━──── """
-
     def __init__(self, view, model):
         super().__init__(view)
         self.view, self.model = view, model
-        self.mark_hover = None  # the episode whose watched circle is under the mouse (its xid)
+        self.mark_hover = None
 
     def sizeHint(self, option, index):
         return QSize(0, THEME.px(66))
 
     @staticmethod
     def mark_rect(cell):
-        """The watched circle at the row's right end: filled once watched, a ring to click before."""
         t = THEME
         r = QRect(cell).adjusted(t.px(8), t.px(2), -t.px(8), -t.px(2))
         size = t.px(24)
@@ -397,17 +382,14 @@ def rounded_pixmap(pixmap, radius):
 
 
 def ambient_of(pixmap):
-    """The poster's colors as a soft field: shrunk to a few pixels, then smoothed back up."""
     tiny = pixmap.scaled(6, 9, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
     return tiny.scaled(60, 90, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
 
 
 class VodDetail(QWidget):
-    """Poster, facts and plot for the selected movie or series, over a soft wash of the poster's own colors."""
-
-    playRequested = Signal(bool)     # True = start over
+    playRequested = Signal(bool)
     episodesRequested = Signal()
-    continueRequested = Signal()     # series: play the next-up episode
+    continueRequested = Signal()
     favoriteRequested = Signal()
     downloadRequested = Signal()
 
@@ -417,7 +399,7 @@ class VodDetail(QWidget):
         self.posters = posters
         self._poster_url = ""
         self._ambient = None
-        self._tall = False  # the details have the whole column (nothing playing above them)
+        self._tall = False
         outer = QVBoxLayout(self)
         outer.setContentsMargins(THEME.px(16), THEME.px(18), THEME.px(16), THEME.px(8))
         outer.addStretch(0)
@@ -431,7 +413,7 @@ class VodDetail(QWidget):
         col.setSpacing(THEME.px(7))
         self.title = QLabel(objectName="DetailTitle", wordWrap=True, textFormat=Qt.PlainText)
         self.meta = QLabel(objectName="NowTitle", wordWrap=True, textFormat=Qt.RichText)
-        self.meta.setTextInteractionFlags(Qt.LinksAccessibleByMouse)  # the IMDb badge is a link
+        self.meta.setTextInteractionFlags(Qt.LinksAccessibleByMouse)
         self.meta.linkActivated.connect(open_imdb)
         self.meta.linkHovered.connect(lambda url: self.meta.setToolTip("Open on IMDb" if url else ""))
         self.show_imdb = False
@@ -457,7 +439,7 @@ class VodDetail(QWidget):
             buttons.addWidget(b)
         buttons.addStretch()
         col.addLayout(buttons)
-        col.addStretch()  # buttons right under the details, not pinned to the bottom of the panel
+        col.addStretch()
         layout.addLayout(col, 1)
         self._kind = None
         self._next_up = None
@@ -466,14 +448,13 @@ class VodDetail(QWidget):
         self.apply_theme()
         self.clear()
 
-    POSTER_TALL = 1.4  # how much bigger the poster is when the details have the whole column
+    POSTER_TALL = 1.4
 
     def poster_size(self):
         size = THEME.poster
         return size * self.POSTER_TALL if self._tall else size
 
     def set_tall(self, tall):
-        """The details alone in the column: a bigger poster and title, the whole block a little above the middle."""
         if tall == self._tall:
             return
         self._tall = tall
@@ -555,7 +536,6 @@ class VodDetail(QWidget):
         p.fillRect(self.rect(), fade)
 
     def show_item(self, item, favorite, resume_at=0.0, episodes=None, loading=False, next_up=None):
-        """item: a full `vod` row. next_up: (episode row, resume?) from db.up_next for a series."""
         self._kind = item["kind"]
         self._next_up = next_up
         self._poster_url = item["poster"]
@@ -572,7 +552,7 @@ class VodDetail(QWidget):
             badge = (f'<span style="background:{IMDB_YELLOW.name()}; color:#000000; font-weight:700">'
                      f"&nbsp;IMDb&nbsp;</span> {score_text(imdb)}")
             url = imdb_url(field(item, "imdb_id"))
-            if url:  # the badge and score open the title's IMDb page
+            if url:
                 badge = f'<a href="{url}" style="color:{THEME.text.name()}; text-decoration:none">{badge}</a>'
             facts.append(badge + f'<span style="color:{THEME.dim.name()}">'
                                  f'&nbsp;({votes_text(item["imdb_votes"])}&nbsp;votes)</span>')
@@ -624,8 +604,6 @@ class VodDetail(QWidget):
 
 
 class SeekSlider(QSlider):
-    """Click or drag anywhere on the bar to seek; reports a 0..1 fraction on release."""
-
     seekRequested = Signal(float)
     RANGE = 1000
 
@@ -655,8 +633,6 @@ class SeekSlider(QSlider):
 
 
 class RoundButton(QAbstractButton):
-    """A round icon button: a ghost (a soft disc under the mouse), or filled for the main one (play / pause)."""
-
     filled = False
 
     def __init__(self, parent=None):
@@ -776,9 +752,6 @@ class StreamChips(QWidget):
 
 
 class VolumeControl(QWidget):
-    """(speaker) ━━━━━━●━━━━ 100%   The middle of the bar is 100%; the right half boosts up to 200% and
-    turns yellow, orange, then red. Click the speaker to mute; drag, click or scroll the bar."""
-
     volumeRequested = Signal(int)
     muteRequested = Signal()
 
@@ -800,7 +773,6 @@ class VolumeControl(QWidget):
         self.update()
 
     def set_compact(self, compact):
-        """A shorter bar when the player is narrow (the same 0 to 200%, in less room)."""
         if compact != getattr(self, "compact", False):
             self.compact = compact
             self.apply_theme()
@@ -889,14 +861,6 @@ class VolumeControl(QWidget):
 
 
 class Transport(QWidget):
-    """Controls under the windowed player.
-
-    Movies:    (❚❚)        0:05:25 ━━━━━●──────── 1:41:46                         (⤢)
-                           (🔊) ━━━●━━ 100%  [4K] [24 FPS] [5.1]   (Audio · English ▾) (Subtitles · Off ▾)
-    Episodes:  (❚❚) (▶|)   the same, with the next-episode button
-    Live TV:   (❚❚)        (🔊) ━━━●━━ 100%  LIVE [FHD] [50 FPS] [STEREO]   Audio ▾  Subtitles ▾  (⤢)
-    """
-
     seekRequested = Signal(float)
     pauseRequested = Signal()
     nextRequested = Signal()
@@ -954,25 +918,22 @@ class Transport(QWidget):
         self.live_button.setToolTip("Back to the channel live  (L)")
         self.live_button.hide()
         controls.addWidget(self.live_button)
-        # Record what's on (live) or save the program (catch-up): opens the same choices as right-click.
         self.record_button = QPushButton(GAP + "Record", objectName="TrackPill",
                                          clicked=lambda: self.recordRequested.emit())
         self.record_button.setFocusPolicy(Qt.NoFocus)
         self.record_button.hide()
         controls.addWidget(self.record_button)
-        # What the player measured (FHD, 30 FPS, STEREO): kept whatever the width, on their own line if need be.
         self.badge_box = StreamChips()
         controls.addWidget(self.badge_box, 0, Qt.AlignVCenter)
         controls.addStretch(1)
         self._controls = controls
-        # Boxed like the fullscreen banner's pills, so they don't get lost under the picture.
         self.audio_button = QPushButton("Audio", objectName="TrackPill", clicked=lambda: self.audioRequested.emit())
         self.subs_button = QPushButton("Subtitles", objectName="TrackPill", clicked=lambda: self.subsRequested.emit())
         for b in (self.audio_button, self.subs_button):
             b.setFocusPolicy(Qt.NoFocus)
             controls.addWidget(b)
         col.addLayout(controls)
-        self.chip_line = QHBoxLayout()  # the chips' own line, for a player too narrow to have them beside the rest
+        self.chip_line = QHBoxLayout()
         self.chip_line.setContentsMargins(0, 0, 0, 0)
         col.addLayout(self.chip_line)
         self.full_button = FullscreenButton()
@@ -999,7 +960,7 @@ class Transport(QWidget):
         self._fit_width()
 
     def _fit_width(self):
-        if not self.isVisible() or QCoreApplication.closingDown():  # fitted when shown; never while shutting down
+        if not self.isVisible() or QCoreApplication.closingDown():
             return
         layouts = [self.layout(), *self.findChildren(QLayout)]
         for level in range(self.FIT_LEVELS):
@@ -1013,11 +974,11 @@ class Transport(QWidget):
         audio, subs = self._track_texts
         self.audio_button.setText(audio if level < 1 else "Audio  ▾")
         self.subs_button.setText(subs if level < 1 else "Subs  ▾")
-        self.badge_box.set_compact(2 <= level < 6)  # on a line of their own they have room again
+        self.badge_box.set_compact(2 <= level < 6)
         self.volume.set_compact(level >= 3)
         for b in (self.audio_button, self.subs_button):
             b.setVisible(level < 4)
-        self.record_button.setText(self._record_text if level < 5 else "")  # "Recording" stays as long as it can
+        self.record_button.setText(self._record_text if level < 5 else "")
         own_line = level >= 6
         if own_line != (self.chip_line.indexOf(self.badge_box) >= 0):
             (self._controls if own_line else self.chip_line).removeWidget(self.badge_box)
@@ -1035,7 +996,6 @@ class Transport(QWidget):
             widget.apply_theme()
 
     def set_next(self, available):
-        """None: not a series (no button). True/False: an episode, with or without one after it."""
         self.next_button.setVisible(available is not None)
         self.next_button.setEnabled(bool(available))
         if not available:
@@ -1052,7 +1012,6 @@ class Transport(QWidget):
         self.set_recording(False, catchup)
 
     def set_recording(self, recording, catchup=False):
-        """The Record button's look: red "Recording" while this channel records."""
         self.record_button.setIcon(icons.icon("record", RECORD_RED, selected_color=None))
         self._record_text = GAP + ("Recording" if recording else "Save" if catchup else "Record")
         self.record_button.setText(self._record_text)
@@ -1070,7 +1029,6 @@ class Transport(QWidget):
             self._fit_width()
 
     def set_tracks(self, audio, audio_count, subs, subs_count):
-        """audio/subs: short names of the selected tracks ('' when none / subtitles off)."""
         self._track_texts = (f"Audio  ·  {audio}  ▾" if audio else "Audio  ▾", f"Subtitles  ·  {subs or 'Off'}  ▾")
         self.audio_button.setText(self._track_texts[0])
         self.audio_button.setEnabled(audio_count > 1)
@@ -1093,9 +1051,7 @@ class Transport(QWidget):
 
 
 class InfoFetcher(QThread):
-    """Background get_vod_info / get_series_info calls, newest request first."""
-
-    done = Signal(int, str, str, str)  # source_id, kind, xid, error ('' on success)
+    done = Signal(int, str, str, str)
 
     def __init__(self, parent=None):
         super().__init__(parent)

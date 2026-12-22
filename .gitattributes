@@ -1,2 +1,1 @@
-# Shell scripts run on macOS and Linux: keep Unix line endings everywhere.
 *.sh text eol=lf

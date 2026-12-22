@@ -1,4 +1,3 @@
-"""Regression tests for the security audit fixes (run-1, findings 1, 2 and 5-8). Run: python -m unittest discover tests"""
 import gzip
 import json
 import os
@@ -12,15 +11,14 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from streampilot import sources  # noqa: E402
-from streampilot.player import VideoView, safe_lang  # noqa: E402
-from test_guide import GuideCase, xmltv  # noqa: E402
+from streampilot import sources
+from streampilot.player import VideoView, safe_lang
+from test_guide import GuideCase, xmltv
 
 U, P = sources.USER_TOKEN, sources.PASS_TOKEN
 
 
 class LoginGoesOnlyToItsOwnServer(unittest.TestCase):
-    """Finding 1: one account's login must never be put into another server's address."""
     A = {"kind": "xtream", "url": "prov-a.test:8080", "username": "alice", "password": "pw-A"}
     B = {"kind": "xtream", "url": "http://prov-b.test:8080", "username": "bob", "password": "pw-B"}
 
@@ -59,8 +57,6 @@ class LoginGoesOnlyToItsOwnServer(unittest.TestCase):
 
 
 class TrackLanguagesStayLanguages(unittest.TestCase):
-    """Finding 2: a stream's track language can't add mpv options."""
-
     def test_only_language_codes_are_kept(self):
         for good in ("en", "eng", "pt-BR", "zh_Hant"):
             self.assertEqual(safe_lang(good), good)
@@ -76,7 +72,7 @@ class TrackLanguagesStayLanguages(unittest.TestCase):
         opts = self.options(session_audio="eng", audio="deu", subs="fra")
         self.assertEqual(opts["alang"], "[eng,deu]")
         self.assertEqual(opts["slang"], "[fra]")
-        joined = ",".join(f"{k}={v}" for k, v in opts.items())  # how python-mpv builds the option string
+        joined = ",".join(f"{k}={v}" for k, v in opts.items())
         self.assertEqual(joined.count("="), len(opts))
 
     def test_a_poisoned_language_never_reaches_mpv(self):
@@ -89,8 +85,6 @@ class TrackLanguagesStayLanguages(unittest.TestCase):
 
 
 class PlaylistParsingIsLinear(unittest.TestCase):
-    """Finding 5: long provider lines can't make the parsers take quadratic time."""
-
     def test_long_attribute_and_name_runs_are_fast(self):
         t = time.monotonic()
         sources.ATTR_RE.findall("#EXTINF:" + "a" * 200_000)
@@ -114,8 +108,6 @@ class PlaylistParsingIsLinear(unittest.TestCase):
 
 
 class ParsedSizeIsCapped(GuideCase):
-    """Findings 6-8: what a server can make the app build is capped, not just the bytes it sends."""
-
     def gz(self, name, text):
         path = Path(self.dir.name) / name
         path.write_bytes(gzip.compress(text.encode()))
@@ -139,7 +131,7 @@ class ParsedSizeIsCapped(GuideCase):
         sources.import_xmltv(lib.conn, 1, path, lambda _m: None, "guide")
         peak = tracemalloc.get_traced_memory()[1]
         tracemalloc.stop()
-        self.assertLess(peak, 8 << 20)  # it grew ~20 bytes per byte before
+        self.assertLess(peak, 8 << 20)
 
     def test_wrapped_guide_entries_are_refused(self):
         lib = self.library()
@@ -165,8 +157,6 @@ class ParsedSizeIsCapped(GuideCase):
 
 
 class ImpossibleDates(GuideCase):
-    """Finding 10: an impossible provider time is dropped or unknown, and showing a date never raises."""
-
     def test_impossible_programme_times_are_skipped(self):
         lib = self.library()
         now = self.now
@@ -190,8 +180,6 @@ class ImpossibleDates(GuideCase):
 
 
 class OldBackupHoldsNoLogin(unittest.TestCase):
-    """Finding 4: the pre-1.9 backup keeps its guide but no readable login."""
-
     def test_logins_and_addresses_are_blanked_and_the_file_compacted(self):
         import sqlite3
         import tempfile
@@ -208,7 +196,7 @@ class OldBackupHoldsNoLogin(unittest.TestCase):
             b.commit()
             b.close()
             db.scrub_backup(path)
-            db.scrub_backup(path)  # a second start: nothing left to do
+            db.scrub_backup(path)
             self.assertNotIn(b"Secret-4410", path.read_bytes())
             b = sqlite3.connect(path)
             self.assertEqual(b.execute("SELECT url, username, password, epg_url FROM sources").fetchone(), ("", "", "", ""))
@@ -221,8 +209,6 @@ class OldBackupHoldsNoLogin(unittest.TestCase):
 
 
 class PlaylistNamedLogins(unittest.TestCase):
-    """Finding 9: a playlist can only send the app to a few servers, and closing the app stops it."""
-
     def channels(self, n):
         return [{"url": f"http://h{i}.test/u{i}/p{i}/{i}.ts"} for i in range(n)]
 
@@ -241,8 +227,6 @@ class PlaylistNamedLogins(unittest.TestCase):
 
 
 class MacDolbyVisionWindow(unittest.TestCase):
-    """macOS plays Dolby Vision in the mpv app; the provider login must never be on its command line."""
-
     def test_the_window_has_the_apps_keys_and_volume(self):
         from streampilot import player
         args = player.dolby_vision_args("/opt/homebrew/bin/mpv", "/tmp/sp/mpv.sock", "UA/1", "/tmp/sp/input.conf",
@@ -272,15 +256,13 @@ class MacDolbyVisionWindow(unittest.TestCase):
 
 
 class PortableCopy(unittest.TestCase):
-    """The portable zip keeps its data in its own folder; the installed app and source runs don't."""
-
     def test_marker_next_to_the_exe_selects_its_data_folder(self):
         import tempfile
         from streampilot import system
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
             exe = Path(d) / "StreamPilot.exe"
             with mock.patch.object(sys, "frozen", True, create=True), mock.patch.object(sys, "executable", str(exe)):
-                self.assertIsNone(system.portable_dir())  # installed: no marker
+                self.assertIsNone(system.portable_dir())
                 (Path(d) / system.PORTABLE_MARKER).write_text("portable")
                 self.assertEqual(system.portable_dir(), Path(d).resolve() / "data")
                 with mock.patch.dict(os.environ, {}, clear=False):

@@ -1,9 +1,3 @@
-# Downloads or updates vendor\libmpv-2.dll (and the built app's copy) from the newest shinchiro mpv-winbuild-cmake
-# release (https://github.com/shinchiro/mpv-winbuild-cmake), checked against GitHub's SHA-256.
-#   .\tools\update_libmpv.ps1            install the newest release (also the first time, when there's none yet)
-#   .\tools\update_libmpv.ps1 -Check     only say whether a newer one exists
-#   .\tools\update_libmpv.ps1 -Rollback  put the previous DLL back
-# After updating, play a channel and a movie and try seeking; use -Rollback if anything misbehaves.
 param([switch]$Check, [switch]$Rollback)
 $ErrorActionPreference = "Stop"
 Set-Location (Split-Path $PSScriptRoot)

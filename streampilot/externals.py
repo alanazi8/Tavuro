@@ -1,10 +1,4 @@
-"""Another player for movies and episodes (and live TV if wanted): MPC-HC, MPC-BE, VLC, or any program the viewer
-picks. Windows first; "Another program…" works anywhere.
-
-The stream goes to the player in a one-line playlist file, not on its command line: a stream address can carry the
-provider login, and a playlist file sits in this account's own temp folder. VLC also reads the playlist's user agent
-line. StreamPilot can't follow the position in another player, so resume points aren't saved from there.
-"""
+"""The address goes in a temp playlist file, not on the command line: it can hold the login."""
 import glob
 import os
 import shutil
@@ -12,7 +6,7 @@ import subprocess
 import sys
 import tempfile
 
-PLAYERS = {  # key -> (name, program names, where installers put it)
+PLAYERS = {
     "mpc-hc": ("MPC-HC", ("mpc-hc64.exe", "mpc-hc.exe"), (
         r"%ProgramFiles%\MPC-HC\mpc-hc64.exe",
         r"%ProgramFiles(x86)%\K-Lite Codec Pack\MPC-HC64\mpc-hc64.exe",
@@ -33,15 +27,14 @@ PLAYERS = {  # key -> (name, program names, where installers put it)
 }
 CUSTOM = "custom"
 _PLAYLIST_PREFIX = "streampilot-play-"
-STREAM_SCHEMES = ("http://", "https://")  # as for StreamPilot's own player: nothing else from a playlist goes out
+STREAM_SCHEMES = ("http://", "https://")
 
 
 class BlockedAddress(OSError):
-    """A stream address that isn't http or https: it isn't handed to another player."""
+    pass
 
 
 def _from_registry(program):
-    """Windows' App Paths entry for a program (where installers register it), or None."""
     if sys.platform != "win32":
         return None
     import winreg
@@ -57,7 +50,6 @@ def _from_registry(program):
 
 
 def find(key):
-    """Where an installed player is, or None."""
     if key not in PLAYERS:
         return None
     _name, programs, places = PLAYERS[key]
@@ -73,7 +65,6 @@ def find(key):
 
 
 def installed():
-    """{key: path} of the players found on this computer."""
     return {key: path for key in PLAYERS if (path := find(key))}
 
 
@@ -83,9 +74,7 @@ def _cleanup():
 
 
 def play(key, program, url, title, user_agent="", start=0.0, local=False):
-    """Open url in the player. local=True: a recording or download on this computer (the file itself); anything
-    else must be an http(s) stream, so a playlist can't point the player at a local or network path or at a
-    player's own address types. Raises OSError (BlockedAddress for a refused address) when it can't be started."""
+    """Unless local, url must be http(s): a playlist can't point the player at a local or network path."""
     if not program or not os.path.isfile(program):
         raise OSError("The player program isn't there any more. Choose it again in Settings › Video.")
     if local:
@@ -95,8 +84,8 @@ def play(key, program, url, title, user_agent="", start=0.0, local=False):
     elif not url.lower().startswith(STREAM_SCHEMES):
         raise BlockedAddress("Blocked: this stream's address isn't http or https")
     else:
-        _cleanup()  # the previous one's playlist: the player has read it long since
-        folder = tempfile.mkdtemp(prefix=_PLAYLIST_PREFIX)  # in this account's own temp folder
+        _cleanup()
+        folder = tempfile.mkdtemp(prefix=_PLAYLIST_PREFIX)
         target = os.path.join(folder, "StreamPilot.m3u")
         lines = ["#EXTM3U", f"#EXTINF:-1,{' '.join(title.split())}"]
         if user_agent:

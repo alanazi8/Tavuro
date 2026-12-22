@@ -13,50 +13,49 @@ from . import db, icons
 from .common import (THEME, date_text, day_bounds, day_name, day_offset, draw_tags, hhmm, name_and_tags, paint_logo,
                      paint_playing, tag_font, tags_width)
 
-SLOT = 1800             # the time ruler marks every half hour
-PX_PER_MIN = 6          # at 100% text size: half an hour is 180 px
+SLOT = 1800
+PX_PER_MIN = 6
 CHANNEL_W = 270
 HEADER_H = 46
 ROW_H = 64
-FUTURE = 4 * 86400      # guides reach a few days ahead
-LOAD_MARGIN = 6 * 3600  # programs read beyond the visible hours
-ROW_MARGIN = 20         # and beyond the visible rows
+FUTURE = 4 * 86400
+LOAD_MARGIN = 6 * 3600
+ROW_MARGIN = 20
 NOW_RED = QColor("#e5312f")
 RECORD_RED = QColor("#ef4444")
 FAVORITE = QColor("#f5c518")
 
 
 class GuideView(QAbstractScrollArea):
-    currentChanged = Signal(object, object)          # channel row, program dict or None
-    activated = Signal(object, object)               # Enter / double-click
-    menuRequested = Signal(object, object, object)   # channel row, program or None, global QPoint
-    leaveLeft = Signal()                             # ← at the start of the guide: to the categories
+    currentChanged = Signal(object, object)
+    activated = Signal(object, object)
+    menuRequested = Signal(object, object, object)
+    leaveLeft = Signal()
 
     def __init__(self, logos, fetch, parent=None):
         super().__init__(parent)
         self.logos = logos
-        self.fetch = fetch          # (keys, start, stop) -> {epg_key: [programs]}
+        self.fetch = fetch
         self.rows = []
-        self.cache = {}             # epg_key -> (loaded from, loaded to, programs)
-        self.reminders = set()      # {(epg_key, start)}
-        self.recordings = set()     # {(channel name, start)} waiting to be recorded or recording
-        self.marks = None           # an object with .favorites and .playing_id (the channel list's model)
+        self.cache = {}
+        self.reminders = set()
+        self.recordings = set()
+        self.marks = None
         self.past_days = db.DEFAULT_PAST_DAYS
         self.cur_row = 0
         self.cur_time = time.time()
         self.origin = self.end = 0
-        self._placed = False        # scrolled to the present once there was something to show
-        self._now_pill = None       # "Back to now" on the ruler, while the red line is off screen
+        self._placed = False
+        self._now_pill = None
         self._pill_hover = False
         self.setFocusPolicy(Qt.StrongFocus)
         self.setFrameShape(QAbstractScrollArea.NoFrame)
         self.viewport().setMouseTracking(True)
         self.logos.changed.connect(self.viewport().update)
-        self.ticker = QTimer(self, interval=30_000, timeout=self.viewport().update)  # the now line moves on
+        self.ticker = QTimer(self, interval=30_000, timeout=self.viewport().update)
         self.ticker.start()
         self._update_range()
 
-    # Sizes, scaled with the text size
     @property
     def ppm(self):
         return PX_PER_MIN * THEME.scale
@@ -80,7 +79,6 @@ class GuideView(QAbstractScrollArea):
         return self.origin + (x - self.channel_w + self.horizontalScrollBar().value()) / self.ppm * 60
 
     def visible_span(self):
-        """(first, last) moment on screen."""
         return self.t_of(self.channel_w), self.t_of(self.viewport().width())
 
     def visible_rows(self):
@@ -88,9 +86,7 @@ class GuideView(QAbstractScrollArea):
         count = (self.viewport().height() - self.header_h) // max(1, self.row_h) + 2
         return first, min(len(self.rows), first + count)
 
-    # Data
     def set_channels(self, rows, keep_id=None):
-        """The channels to list (the selected category's, in its order). keep_id: the channel to select."""
         same = [r["id"] for r in rows] == [r["id"] for r in self.rows]
         current = self.current_row()
         self.rows = list(rows)
@@ -105,7 +101,6 @@ class GuideView(QAbstractScrollArea):
         self.viewport().update()
 
     def refresh(self):
-        """The guide changed (a refresh, a cleared guide): read it again."""
         self.cache.clear()
         self.viewport().update()
 
@@ -133,7 +128,6 @@ class GuideView(QAbstractScrollArea):
             self.scroll_to_time(old_left)
 
     def programmes(self, i, around=None):
-        """Programs of row i from the cache; `around` makes sure the hours near that moment are loaded."""
         if not (0 <= i < len(self.rows)):
             return []
         key = self.rows[i]["epg_key"]
@@ -168,13 +162,11 @@ class GuideView(QAbstractScrollArea):
         return self.rows[self.cur_row] if 0 <= self.cur_row < len(self.rows) else None
 
     def current(self):
-        """(channel row, program or None) under the cursor."""
         row = self.current_row()
         if row is None:
             return None, None
         return row, self.at(self.programmes(self.cur_row, self.cur_time), self.cur_time)
 
-    # Moving around
     def go_now(self):
         self.cur_time = time.time()
         self.scroll_to_time(self.cur_time - self.visible_minutes() * 60 / 4)
@@ -217,14 +209,13 @@ class GuideView(QAbstractScrollArea):
         a, b = (p["start"], p["stop"]) if p else (self.cur_time, self.cur_time + SLOT)
         v0, v1 = self.visible_span()
         span = v1 - v0
-        if b <= v0:  # all of it is off to the left
+        if b <= v0:
             self.scroll_to_time(max(a, b - span * 0.75) - 600)
-        elif a >= v1 - 300:  # starts off to the right (or right at the edge)
+        elif a >= v1 - 300:
             self.scroll_to_time(a - 600)
         self.viewport().update()
 
     def _step(self, step):
-        """← / →: the previous / next program on this row (half an hour where there is no guide)."""
         progs = self.programmes(self.cur_row, self.cur_time)
         p = self.at(progs, self.cur_time)
         if step > 0:
@@ -240,7 +231,7 @@ class GuideView(QAbstractScrollArea):
             target = q["start"] if q else t // SLOT * SLOT
             v0 = self.visible_span()[0]
             if q and q["start"] < v0 < q["stop"]:
-                target = v0  # a long program: keep the focus on screen
+                target = v0
         if target >= self.end:
             return
         self.cur_time = max(self.origin, target)
@@ -252,7 +243,6 @@ class GuideView(QAbstractScrollArea):
         row, p = self.current()
         self.currentChanged.emit(row, p)
 
-    # Input
     def keyPressEvent(self, event):
         key = event.key()
         page = max(1, (self.viewport().height() - self.header_h) // self.row_h - 1)
@@ -273,7 +263,6 @@ class GuideView(QAbstractScrollArea):
             super().keyPressEvent(event)
 
     def hit(self, pos):
-        """(row index, moment, on the channel column) at a viewport position, or None above the rows."""
         if pos.y() < self.header_h:
             return None
         i = (pos.y() - self.header_h + self.verticalScrollBar().value()) // self.row_h
@@ -347,7 +336,6 @@ class GuideView(QAbstractScrollArea):
     def scrollContentsBy(self, _dx, _dy):
         self.viewport().update()
 
-    # Painting
     def paintEvent(self, _event):
         t = THEME
         p = QPainter(self.viewport())
@@ -375,7 +363,6 @@ class GuideView(QAbstractScrollArea):
         elapsed = QColor(t.accent)
         elapsed.setAlpha(24 if not t.light else 40)
 
-        # Half-hour lines under the programs.
         p.setClipRect(QRect(cw, hh, w - cw, h - hh))
         p.setPen(QPen(t.border, 1))
         tick = int(t0 // SLOT * SLOT)
@@ -412,7 +399,7 @@ class GuideView(QAbstractScrollArea):
                 p.setPen(Qt.NoPen)
                 p.setBrush(fill)
                 p.drawRoundedRect(box, radius, radius)
-                if airing and not spot:  # how far into it we are: the elapsed part, softly tinted
+                if airing and not spot:
                     frac = (now - q["start"]) / max(1, q["stop"] - q["start"])
                     p.save()
                     clip = QPainterPath()
@@ -436,7 +423,7 @@ class GuideView(QAbstractScrollArea):
                 top = y + (rh - title_h - small_h) // 2
                 title_x, title_w = int(text_x), text_w
                 mark = int(title_h * 0.72)
-                for name in marks:  # drawn, not emoji: the same on every PC
+                for name in marks:
                     if title_w < mark * 2:
                         break
                     color = sub if name == "catchup" else RECORD_RED if name == "record" else (
@@ -454,7 +441,6 @@ class GuideView(QAbstractScrollArea):
                            QFontMetrics(small_font).elidedText(f"{hhmm(q['start'])} – {hhmm(q['stop'])}",
                                                                Qt.ElideRight, text_w))
 
-        # The present: a red line through the grid.
         x_now = self.x_of(now)
         if cw <= x_now <= w:
             line = QColor(NOW_RED)
@@ -463,7 +449,6 @@ class GuideView(QAbstractScrollArea):
             p.drawLine(QPointF(x_now, hh), QPointF(x_now, h))
         p.setClipping(False)
 
-        # Channel column, over the programs.
         p.fillRect(0, hh, cw, h - hh, t.panel)
         name_font = t.font(10, QFont.DemiBold)
         playing = self.marks.playing_id if self.marks else None
@@ -488,7 +473,7 @@ class GuideView(QAbstractScrollArea):
             p.drawText(QRect(t.px(12), y, t.px(34), rh), Qt.AlignVCenter | Qt.AlignRight, str(row["num"]))
             box = QRect(t.px(54), y + (rh - t.px(38)) // 2, t.px(62), t.px(38))
             paint_logo(p, box, self.logos.get(row["logo"]), row["name"])
-            clean, tags = name_and_tags(row["name"])  # the provider's tiny tags become badges under the name
+            clean, tags = name_and_tags(row["name"])
             x = box.right() + t.px(12)
             if row["id"] == playing:
                 x += int(paint_playing(p, x, y + rh / 2 - (t.px(8) if tags else 0), t.accent, t.px(10))) + t.px(6)
@@ -514,7 +499,6 @@ class GuideView(QAbstractScrollArea):
         p.setPen(QPen(t.border, 1))
         p.drawLine(cw, hh, cw, h)
 
-        # Time ruler, and over the channels the day it shows: big enough to notice, amber when it isn't today.
         p.fillRect(0, 0, w, hh, t.bg)
         day_t = max(t0, self.origin)
         offset = day_offset(day_t)
@@ -532,7 +516,7 @@ class GuideView(QAbstractScrollArea):
                    date_text(day_t, "%a %d %b" if named else "%d %B"))
         p.setClipRect(QRect(cw, 0, w - cw, hh))
         tag = None
-        if cw <= x_now <= w:  # the time now, in a red tag on the ruler: worked out first, so labels make way
+        if cw <= x_now <= w:
             font = t.font(8.5, QFont.Bold, "num")
             fm = QFontMetrics(font)
             text = hhmm(now)
@@ -548,11 +532,10 @@ class GuideView(QAbstractScrollArea):
             p.drawLine(x, hh - t.px(7), x, hh)
             label = hhmm(tick)
             local = time.localtime(tick)
-            if local.tm_hour == 0 and local.tm_min == 0:  # midnight: say which day starts
+            if local.tm_hour == 0 and local.tm_min == 0:
                 label = f"{day_name(tick)}  {label}"
             box = QRect(x + t.px(8), 0, int(SLOT / 60 * self.ppm) - t.px(10), hh)
             ink = label_fm.boundingRect(box, Qt.AlignVCenter | Qt.AlignLeft, label)
-            # A label half under the channel column, or under the red tag, is left out rather than cut.
             if box.left() >= cw and not (tag is not None and tag.adjusted(-t.px(6), -hh, t.px(6), 0).intersects(
                     QRectF(ink))):
                 p.setPen(t.text if local.tm_min == 0 else t.dim)
@@ -574,8 +557,6 @@ class GuideView(QAbstractScrollArea):
         p.drawLine(0, hh, w, hh)
 
     def _paint_now_pill(self, p, now, left, cw, w, hh):
-        """The red line is off screen: a red pill at that end of the ruler, pointing to it.
-        ‹ Back to now  8:42 PM   or   Back to now  8:42 PM ›"""
         t = THEME
         font, time_font = t.font(9, QFont.DemiBold), t.font(9, QFont.Bold, "num")
         fm, tfm = QFontMetrics(font), QFontMetrics(time_font)
@@ -592,12 +573,11 @@ class GuideView(QAbstractScrollArea):
         color = QColor(NOW_RED).lighter(112) if self._pill_hover else QColor(NOW_RED)
         p.setPen(Qt.NoPen)
         p.setBrush(QColor(0, 0, 0, 90))
-        p.drawRoundedRect(pill.translated(0, 2), height / 2, height / 2)  # a soft shadow lifts it off the ruler
+        p.drawRoundedRect(pill.translated(0, 2), height / 2, height / 2)
         p.setBrush(color)
         p.drawRoundedRect(pill, height / 2, height / 2)
         white = QColor("#ffffff")
         cy = pill.center().y()
-        # The chevron sits on the side the red line is: first when it's to the left, last when to the right.
         ax = pill.left() + pad if left else pill.right() - pad - arrow
         tx = pill.left() + pad + (arrow + gap if left else 0)
         p.setPen(QPen(white, max(1.8, t.px(2)), Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))

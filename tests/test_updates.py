@@ -1,19 +1,18 @@
-"""Updates on the viewer's schedule, one part of a playlist at a time. Run: python -m unittest discover tests"""
 import os
 import sys
 import unittest
 from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-if os.path.isdir(r"C:\Windows\Fonts"):  # headless Qt on Windows has no fonts of its own
+if os.path.isdir(r"C:\Windows\Fonts"):
     os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from PySide6.QtWidgets import QApplication, QPushButton  # noqa: E402
+from PySide6.QtWidgets import QApplication, QPushButton
 
-from streampilot import db, sources  # noqa: E402
-from streampilot.settings import DEFAULTS, SettingsDialog  # noqa: E402
-from test_guide import DAY, HOUR, GuideCase  # noqa: E402
+from streampilot import db, sources
+from streampilot.settings import DEFAULTS, SettingsDialog
+from test_guide import DAY, HOUR, GuideCase
 
 app = QApplication.instance() or QApplication([])
 EVERY_DAY = {part: 1 for part in db.PARTS}
@@ -45,7 +44,7 @@ class Schedule(GuideCase):
     def test_every_time_the_app_opens(self):
         policies = dict(EVERY_DAY, guide=db.UPDATE_ON_OPEN)
         self.assertEqual(self.due(policies, opening=True), {"guide"})
-        self.assertEqual(self.due(policies, opening=False), set())  # not on the hourly check
+        self.assertEqual(self.due(policies, opening=False), set())
 
     def test_never_means_never(self):
         never = {p: db.UPDATE_NEVER for p in db.PARTS}
@@ -102,7 +101,7 @@ class OnePartAtATime(GuideCase):
         self.assertEqual(self.refresh({"movie"})[0], ["movie"])
         self.assertEqual(self.refresh({"series"})[0], ["series"])
         self.assertEqual(self.refresh({"live"})[0], ["live"])
-        self.assertEqual(self.downloads, [])  # and no guide
+        self.assertEqual(self.downloads, [])
 
     def test_guide_alone_needs_no_channel_list_download(self):
         fetched, message = self.refresh({"guide"})
@@ -121,7 +120,7 @@ class OnePartAtATime(GuideCase):
         self.refresh({"live"}, kind="m3u")
         self.downloads.clear()
         self.refresh({"guide"}, kind="m3u")
-        self.assertEqual(self.downloads, ["http://a/guide.xml"])  # not the playlist again
+        self.assertEqual(self.downloads, ["http://a/guide.xml"])
 
 
 class SettingsPage(unittest.TestCase):
@@ -141,7 +140,7 @@ class SettingsPage(unittest.TestCase):
         dialog = SettingsDialog(dict(DEFAULTS))
         box = dialog.combos["update_guide"]
         self.assertEqual([box.itemData(i) for i in range(box.count())], [0, 1, 2, 3, 4, 5, 6, 7, -1])
-        self.assertEqual(box.currentData(), 1)  # every day by default
+        self.assertEqual(box.currentData(), 1)
 
 
 if __name__ == "__main__":

@@ -1,4 +1,3 @@
-"""Catch-up from M3U playlists, and filling in past programs. Run: python -m unittest discover tests"""
 import base64
 import os
 import sys
@@ -8,10 +7,10 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from streampilot import sources  # noqa: E402
-from test_guide import DAY, HOUR, GuideCase, xmltv  # noqa: E402
+from streampilot import sources
+from test_guide import DAY, HOUR, GuideCase, xmltv
 
-START = 1_800_000_000  # 2027-01-15 08:00:00 UTC
+START = 1_800_000_000
 NOW = START + 7200
 
 
@@ -171,7 +170,7 @@ class FillGaps(GuideCase):
         self.assertEqual(lib.source(1)["history_from"], "key3")
         self.assertEqual(lib.source(1)["history_at"], 0)
         _added, x = self.fill(lib, [self.listing()] * 3)
-        self.assertEqual(x.call.call_count, 1)  # only the channel still to do
+        self.assertEqual(x.call.call_count, 1)
         self.assertEqual(lib.source(1)["history_from"], "")
         self.assertGreater(lib.source(1)["history_at"], 0)
 
@@ -259,7 +258,7 @@ class FillGaps(GuideCase):
         lib.conn.commit()
         with self.assertRaises(sources.SourceError):
             self.fill(lib, [sources.SourceError("x")] * 20)
-        self.assertEqual(lib.source(1)["history_at"], 0)  # so the next refresh tries again
+        self.assertEqual(lib.source(1)["history_at"], 0)
 
     def test_plain_text_titles_still_work(self):
         self.assertEqual(sources._decoded("Not base64!"), "Not base64!")
