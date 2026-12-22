@@ -60,6 +60,7 @@ ACCENTS = {
     "pink": (tr("Pink"), "#f2679f"), "purple": (tr("Purple"), "#9f86f7"),
 }
 TEXT_SIZES = [85, 100, 115, 130, 150]
+TEXT_BASE = 1.15   # at 100%, body text is 15 px and the smallest captions stay above 11
 POSTER_SIZES = {"small": (tr("Small"), QSize(120, 180)), "medium": (tr("Medium"), QSize(150, 225)),
                 "large": (tr("Large"), QSize(190, 285))}
 DENSITIES = {"comfortable": tr("Comfortable"), "compact": tr("Compact")}
@@ -179,7 +180,7 @@ class Theme:
             if key != "label":
                 setattr(self, key, QColor(value))
         self.light = self.name == "light"
-        self.scale = self.text_size / 100
+        self.scale = self.text_size / 100 * TEXT_BASE
         self._fonts = {}
         self.poster = POSTER_SIZES[self.poster_name][1]
         self._cell = None
@@ -509,9 +510,13 @@ class SectionLabel(QLabel):
 
     def paintEvent(self, _event):
         p = rtl.mirror(QPainter(self), self.rect())
-        p.setFont(THEME.label_font())
+        font, text = THEME.label_font(), self.text()
+        if QFontMetrics(font).horizontalAdvance(text.upper()) > self.width():  # letters closer before letters lost
+            font.setLetterSpacing(QFont.AbsoluteSpacing, 0)
+            text = QFontMetrics(font).elidedText(text.upper(), Qt.ElideRight, self.width() + 1)
+        p.setFont(font)
         p.setPen(getattr(THEME, self.color_key))
-        p.drawText(self.rect(), Qt.AlignVCenter | (self.alignment() & Qt.AlignHorizontal_Mask), self.text())
+        p.drawText(self.rect(), Qt.AlignVCenter | (self.alignment() & Qt.AlignHorizontal_Mask), text)
 
 
 def row_look(p, rect, state, focused, radius=None, tick=True):

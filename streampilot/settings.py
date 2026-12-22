@@ -14,17 +14,19 @@ from .common import ACCENTS, DENSITIES, POSTER_SIZES, THEME, TEXT_SIZES, THEMES
 from .db import DEFAULT_PAST_DAYS, DEFAULT_UPDATE_DAYS, GUIDE_PAST_DAYS, PART_NAMES, PARTS, UPDATE_CHOICES
 
 DEFAULTS = dict(
-    language="", layout_direction="", theme="dark", accent="amber", text_size=100, poster="medium",
-                density="comfortable",
-                player_side="right",
+    language="", layout_direction="", theme="dark", accent="amber", text_scale=100, poster="medium",
+    density="comfortable", player_side="right",
     hdr_output="auto", smooth_motion=False, picture_quality="standard", super_resolution=False,
     external_player="", external_player_path="", external_live=False,
-    banner_secs=5, seek_step=10, show_clock=True, record_folder="", record_keep_awake=True, close_to_tray=False, autoplay_next=True, audio_lang="", subs_lang="", sub_scale=100, sub_offset=0, sub_bg="none", sub_bg_opacity=75, imdb=True,
+    banner_secs=3, seek_step=10, show_clock=True, record_folder="", record_keep_awake=True, close_to_tray=False,
+                autoplay_next=True, audio_lang="", subs_lang="", sub_scale=100, sub_offset=0, sub_bg="none",
+                sub_bg_opacity=75, imdb=True,
     live_buffer=0, mark_earlier="ask",
     decoder="hardware", guide_past_days=DEFAULT_PAST_DAYS, autoplay_catchup=True, play_last_channel=True,
     update_live=DEFAULT_UPDATE_DAYS, update_guide=DEFAULT_UPDATE_DAYS, update_movie=DEFAULT_UPDATE_DAYS,
     update_series=DEFAULT_UPDATE_DAYS,
 )
+OLD_TEXT_SIZES = {"85": 85, "100": 100, "115": 100, "130": 115, "150": 130}
 BANNER_SECS = [0, 1, 2, 3, 5, 8, 12, 20]
 SEEK_STEPS = [3, 5, 6, 7, 8, 9, 10, 15, 20, 25, 30]
 LIVE_BUFFERS = [0, 2, 3, 5, 8, 10, 15, 20, 30, 45, 60]
@@ -48,6 +50,10 @@ SUBS_OFF = "off"
 
 
 def load_prefs(settings):
+    old = settings.value("prefs/text_size")   # up to 2.0.1, and in its backups: percent of a smaller 100%
+    if old is not None:
+        settings.setValue("prefs/text_scale", OLD_TEXT_SIZES.get(str(old), 100))
+        settings.remove("prefs/text_size")
     prefs = {}
     for key, default in DEFAULTS.items():
         value = settings.value(f"prefs/{key}", default)
@@ -333,7 +339,7 @@ class SettingsDialog(PrefsDialog):
                       "Arabic text. A change shows once StreamPilot restarts."))
         combo(form, tr("Theme"), "theme", [(t["label"], k) for k, t in THEMES.items()])
         combo(form, tr("Accent color"), "accent", [(label, k, _swatch(color)) for k, (label, color) in ACCENTS.items()])
-        combo(form, tr("Text size"), "text_size", [(f"{n}%" + (DEFAULT_MARK if n == 100 else ""), n)
+        combo(form, tr("Text size"), "text_scale", [(f"{n}%" + (DEFAULT_MARK if n == 100 else ""), n)
                                                    for n in TEXT_SIZES])
         tabs.addTab(appearance, tr("Appearance"))
 

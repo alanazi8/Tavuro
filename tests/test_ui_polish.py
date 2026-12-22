@@ -10,12 +10,13 @@ if os.path.isdir(r"C:\Windows\Fonts"):
     os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from PySide6.QtCore import QObject, QSize, Signal
-from PySide6.QtGui import QStandardItemModel
+from PySide6.QtCore import QObject, QSettings, QSize, Signal
+from PySide6.QtGui import QFontInfo, QStandardItemModel
 from PySide6.QtWidgets import QApplication
 
 from streampilot import banner, db, icons
-from streampilot.settings import DEFAULTS, SettingsDialog
+from streampilot.common import THEME
+from streampilot.settings import DEFAULTS, SettingsDialog, load_prefs
 from streampilot.ui import CARD_ROLE, HintListView, SourcesDialog, WelcomePage, idle_card
 from streampilot.vod import placeholder_pixmap
 
@@ -129,7 +130,31 @@ class BannerTiming(unittest.TestCase):
         box = dialog.combos["banner_secs"]
         self.assertEqual([box.itemData(i) for i in range(4)], [0, 1, 2, 3])
         self.assertIn("Instantly", box.itemText(0))
-        self.assertEqual(box.currentData(), 5)
+        self.assertEqual(box.currentData(), 3)
+
+
+class TextSize(unittest.TestCase):
+    def prefs(self, **saved):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+            settings = QSettings(str(Path(folder) / "s.ini"), QSettings.IniFormat)
+            for key, value in saved.items():
+                settings.setValue(f"prefs/{key}", value)
+            first = load_prefs(settings)["text_scale"]
+            self.assertEqual(load_prefs(settings)["text_scale"], first)  # converted once, not every time
+            self.assertFalse(settings.contains("prefs/text_size"))
+            return first
+
+    def test_sizes_saved_before_the_new_100_percent_look_the_same(self):
+        self.assertEqual([self.prefs(text_size=n) for n in (85, 100, 115, 130, 150)], [85, 100, 100, 115, 130])
+        self.assertEqual(self.prefs(), 100)
+        self.assertEqual(self.prefs(text_scale=130), 130)
+
+    def test_an_older_backup_brings_its_size_along(self):
+        self.assertEqual(self.prefs(text_scale=85, text_size=130), 115)
+
+    def test_body_text_at_100_percent(self):
+        THEME.apply()
+        self.assertAlmostEqual(QFontInfo(THEME.font(10)).pointSizeF(), 11.5, delta=0.3)
 
 
 class Dialogs(unittest.TestCase):

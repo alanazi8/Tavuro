@@ -77,6 +77,17 @@ def iso(text):
     return f"{LRI}{text}{PDI}" if LATIN_RE.search(text) else text
 
 
+def whole(markup, side=""):
+    """Rich text of several parts kept together; `side` "ltr" for a part that is English, such as the IMDb badge."""
+    if not rtl():
+        return markup
+    return f"{RLI if mirrored() and side != 'ltr' else LRI}{markup}{PDI}"
+
+
+def is_whole(text):
+    return text.startswith((LRI, RLI))
+
+
 def shown(text):
     """A whole label. Qt puts a label on the side its first letter belongs to, so an English name would go left."""
     if not rtl() or not text or text.startswith(RLM):

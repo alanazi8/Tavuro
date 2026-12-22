@@ -402,7 +402,7 @@ def main():
     settings.setValue("prefs/theme", args.theme)
     if args.accent:
         settings.setValue("prefs/accent", args.accent)
-    settings.setValue("prefs/text_size", args.text_size)
+    settings.setValue("prefs/text_scale", args.text_size)
     settings.setValue("prefs/density", args.density)
     settings.setValue("prefs/play_last_channel", False)
     settings.setValue("prefs/imdb", False)

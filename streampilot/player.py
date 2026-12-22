@@ -332,7 +332,7 @@ class VideoView(_Surface):
             self.setAttribute(Qt.WA_NativeWindow)
         self.setAttribute(Qt.WA_OpaquePaintEvent)
         self.setStyleSheet("background: #000;")
-        self.setMinimumSize(320, 180)
+        self.setMinimumSize(320, 112)
         self.setMouseTracking(True)
         self._last_press, self._last_press_pos = 0.0, QPointF()
         self.hdr_output = "auto"

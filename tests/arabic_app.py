@@ -259,6 +259,32 @@ class Guide(unittest.TestCase):
             self.assertAlmostEqual(view.visible_span()[0] - before, 3600 if later else -3600, delta=20)
 
 
+class ImdbBadge(unittest.TestCase):
+    def test_the_badge_stays_in_one_piece(self):
+        class Images(QObject):
+            changed = Signal()
+
+            def get(self, _url):
+                return None
+        detail = vod.VodDetail(Images())
+        self.addCleanup(detail.deleteLater)
+        detail.show_imdb = True
+        item = dict(kind="movie", poster="", info="", name="Monster", year="2004", rating="", plot="", imdb_rating=8.8,
+                    imdb_votes=79000, imdb_id="", xid="1")
+        detail.show_item(item, False)
+        text = detail.meta.text()
+        start = text.index("<span style=\"background:")
+        self.assertEqual(text[start - 1], i18n.LRI)
+        self.assertRegex(text[start:], "^[^" + i18n.PDI + "]*8.8" + i18n.PDI)  # closed right after the score
+        label = QLabel(text)
+        label.resize(label.sizeHint())
+        image = label.grab().toImage()
+        yellow = [x for x in range(image.width())
+                  if any(image.pixelColor(x, y).name() == common.IMDB_YELLOW.name() for y in range(image.height()))]
+        self.assertEqual(len(yellow), yellow[-1] - yellow[0] + 1)
+        label.deleteLater()
+
+
 class Keys(unittest.TestCase):
     @unittest.skipUnless(sys.platform == "win32", "Windows key codes")
     def test_letters_work_with_an_arabic_keyboard(self):

@@ -78,6 +78,8 @@ IMDB_START_DELAY_MS = 20_000
 SPLITTER_KEYS = ((LIVE, "splitter"), ("vod", "splitter_vod"), ("guide", "splitter_guide"))
 DEFAULT_WINDOW = QSize(2211, 1153)
 DEFAULT_SPLITS = {LIVE: [449, 578, 1186], "vod": [349, 993, 871], "guide": [300, 1290, 621]}
+NARROW = 2200   # below this, the columns share the window by these parts instead
+NARROW_SPLITS = {LIVE: [20, 45, 35], "vod": [18, 47, 35], "guide": [17, 52, 31]}
 GUIDE = "guide"
 LIVE_HINTS = {
     db.FAVORITES: ("star", tr("No favorite channels yet"),
@@ -1762,6 +1764,55 @@ class SourcesDialog(QDialog):
             self.removed.emit(sid)
 
 
+class PageStack(QStackedWidget):
+    """As narrow as the page on show allows; Qt would keep room for the widest page, shown or not."""
+
+    def __init__(self):
+        super().__init__()
+        self.currentChanged.connect(lambda _i: self.updateGeometry())
+
+    def minimumSizeHint(self):
+        page = self.currentWidget()
+        return page.minimumSizeHint().expandedTo(page.minimumSize()) if page is not None else super().minimumSizeHint()
+
+
+class TopBar(QWidget):
+    """Gives way on a narrow window, step by step: the search box gets shorter, Recordings and Playlists keep only
+    their icons, and last the app's name goes. Its full width would otherwise be the narrowest the window can get."""
+
+    FIT_LEVELS = 4
+
+    def __init__(self):
+        super().__init__(objectName="TopBar")
+        self.setAttribute(Qt.WA_StyledBackground)
+        self.search = self.name = None
+        self._texts = {}
+
+    def set_text(self, button, text, short=""):
+        self._texts[button] = text, short
+        self.fit()
+
+    def _apply(self, level):
+        self.search.setMinimumWidth(THEME.px(300 if level < 1 else 170))
+        for button, (text, short) in self._texts.items():
+            button.setText(text if level < 2 else short)
+        self.name.setVisible(level < 3)
+        self.layout().invalidate()
+        return self.layout().minimumSize().width()
+
+    def fit(self):
+        if self.search is None:
+            return
+        self.setMinimumWidth(self._apply(self.FIT_LEVELS - 1))
+        for level in range(self.FIT_LEVELS):
+            if self._apply(level) <= self.width():
+                return
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.fit()
+
+
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -1770,6 +1821,7 @@ class MainWindow(QMainWindow):
         area = screen.availableGeometry().size() * 0.95 if screen is not None else DEFAULT_WINDOW
         self.resize(DEFAULT_WINDOW.boundedTo(area))
         self.setFocusPolicy(Qt.StrongFocus)
+        self._shown = False
         self.lib = db.Library()
         self.settings = rtl.app_settings()
         self.prefs = load_prefs(self.settings)
@@ -1781,7 +1833,7 @@ class MainWindow(QMainWindow):
                                "groups": groups if groups in db.GROUP_SORTS else "default"}
         self.lib.show_hidden = str(self.settings.value("categories/show_hidden", False)).lower() in ("true", "1")
         self._group_names = []
-        THEME.apply(self.prefs["theme"], self.prefs["accent"], self.prefs["text_size"],
+        THEME.apply(self.prefs["theme"], self.prefs["accent"], self.prefs["text_scale"],
                     self.prefs["poster"], self.prefs["density"])
         self.logos = LogoCache(self)
         self.posters = LogoCache(self, THEME.poster, "poster-cache", max_pixmaps=200)
@@ -1899,15 +1951,15 @@ class MainWindow(QMainWindow):
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
 
-        self.topbar = QWidget(objectName="TopBar")
-        self.topbar.setAttribute(Qt.WA_StyledBackground)
+        self.topbar = TopBar()
         top = QHBoxLayout(self.topbar)
         top.setContentsMargins(*rtl.margins(THEME.px(20), THEME.px(9), THEME.px(14), THEME.px(9)))
         top.setSpacing(THEME.px(6))
         self.brand = QLabel()
         top.addWidget(self.brand)
         top.addSpacing(THEME.px(4))
-        top.addWidget(QLabel(APP_NAME, objectName="Brand"))
+        brand_name = QLabel(APP_NAME, objectName="Brand")
+        top.addWidget(brand_name)
         top.addSpacing(THEME.px(26))
         self._icon_buttons = []
         self.tab_buttons = {}
@@ -1954,7 +2006,6 @@ class MainWindow(QMainWindow):
         self.search.textChanged.connect(lambda text: self.search_clear.setVisible(bool(text)))
         self.search_clear.hide()
         self.search.setMaximumWidth(THEME.px(480))
-        self.search.setMinimumWidth(THEME.px(300))
         self.search.textChanged.connect(lambda: self.search_timer.start())
         self.search.setToolTip(tr("Searches Live TV, movies, series and the TV guide at once. Click to see your recent "
                                   "searches; "
@@ -2014,6 +2065,10 @@ class MainWindow(QMainWindow):
             self._icon_buttons.append((button, name))
             top.addWidget(button)
         root.addWidget(self.topbar)
+        self.topbar.search, self.topbar.name = self.search, brand_name
+        for button in (self.recordings_button, playlists):
+            button.setAccessibleName(button.text().strip())
+            self.topbar.set_text(button, button.text())
 
         self.categories = QListWidget()
         self.categories.setItemDelegate(CategoryDelegate(self.categories))
@@ -2033,7 +2088,7 @@ class MainWindow(QMainWindow):
         self.categories.viewport().installEventFilter(self)
         self.splitter.addWidget(self.categories_panel)
 
-        self.middle = QStackedWidget()
+        self.middle = PageStack()
         self.model = RowModel(self)
         self.channels_view = HintListView(objectName="Content")
         self.channels_view.setModel(self.model)
@@ -2151,7 +2206,7 @@ class MainWindow(QMainWindow):
         self.video.streamInfo.connect(lambda info: self.transport.set_badges(badges_for(info)))
         self.video.tracksChanged.connect(self._on_tracks_changed)
         self.idle_panel = IdlePanel()
-        self.idle_panel.setMinimumSize(320, 180)
+        self.idle_panel.setMinimumSize(320, 112)
         self.player_stack = QStackedWidget()
         self.player_stack.addWidget(self.idle_panel)
         self.player_stack.addWidget(self.video)
@@ -2209,6 +2264,7 @@ class MainWindow(QMainWindow):
         self.schedule_delegate = ScheduleDelegate(self.schedule)
         self.schedule.setItemDelegate(self.schedule_delegate)
         self.schedule.setResizeMode(QListView.Adjust)
+        self.schedule.setMinimumHeight(THEME.px(40))
         self.schedule.setMouseTracking(True)
         self.schedule.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
         self.schedule.setFocusPolicy(Qt.NoFocus)
@@ -2969,6 +3025,7 @@ class MainWindow(QMainWindow):
         self._before_search = (self.middle.currentWidget(), self.series, self.season)
         self.series = None
         self.search_tab.show()
+        self.topbar.fit()
         self.search_tab.setChecked(True)
         self.categories_panel.hide()
         self.middle.setCurrentWidget(self.search_page)
@@ -2984,6 +3041,7 @@ class MainWindow(QMainWindow):
             self.search.clear()
             self.search.blockSignals(False)
         self.search_tab.hide()
+        self.topbar.fit()
         self._check_tab_button()
         self.categories_panel.setVisible(not self.fullscreen)
         page, self.series, self.season = self._before_search or (None, None, None)
@@ -4109,7 +4167,8 @@ class MainWindow(QMainWindow):
 
     def _update_recordings_button(self):
         n = len(self.recorders)
-        self.recordings_button.setText(GAP + (tr("Recording ({n})", n=n) if n else tr("Recordings")))
+        self.topbar.set_text(self.recordings_button, GAP + (tr("Recording ({n})", n=n) if n else tr("Recordings")),
+                             f" {n}" if n else "")
         self.recordings_button.setStyleSheet(f"color: {RECORD_RED.name()}; font-weight: 600;" if n else "")
         waiting = len(self.lib.scheduled_recordings())
         self.recordings_button.setToolTip(
@@ -5558,15 +5617,24 @@ class MainWindow(QMainWindow):
         return {part: date_text(t, "%a %d %b, %H:%M") if t else tr("not yet")
                 for part, t in times.items()}
 
+    def showEvent(self, event):
+        super().showEvent(event)
+        if not self._shown:  # only now is the window's real width known
+            self._shown = True
+            if self.splitter.width() < NARROW and self._layout() not in self.splitter_states:
+                self._default_splitter_sizes(self._layout())
+
     def _default_splitter_sizes(self, layout):
-        sizes = list(DEFAULT_SPLITS[layout])
+        width = self.splitter.width()
+        sizes = ([part * width // 100 for part in NARROW_SPLITS[layout]] if self.isVisible() and width < NARROW else
+                 list(DEFAULT_SPLITS[layout]))
         if self.prefs["player_side"] == "left":
             sizes = [sizes[2], sizes[0], sizes[1]]
         self.splitter.setSizes(sizes)
 
     def apply_prefs(self, prefs, initial=False):
         old, self.prefs = self.prefs, dict(prefs)
-        THEME.apply(prefs["theme"], prefs["accent"], prefs["text_size"], prefs["poster"], prefs["density"])
+        THEME.apply(prefs["theme"], prefs["accent"], prefs["text_scale"], prefs["poster"], prefs["density"])
         app = QApplication.instance()
         if app is not None:
             app.setStyleSheet(THEME.stylesheet())
@@ -5601,6 +5669,7 @@ class MainWindow(QMainWindow):
         for button in (self.group_sort_button, self.sort_button):
             button.setIcon(icon)
             button.setIconSize(QSize(THEME.px(15), THEME.px(15)))
+        self.topbar.fit()
         for label in self.findChildren(SectionLabel):
             label.updateGeometry()
         for view in (self.channels_view, self.grid, self.episodes_view):

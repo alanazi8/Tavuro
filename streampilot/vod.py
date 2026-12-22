@@ -554,8 +554,9 @@ class VodDetail(QWidget):
             url = imdb_url(field(item, "imdb_id"))
             if url:
                 badge = f'<a href="{url}" style="color:{THEME.text.name()}; text-decoration:none">{badge}</a>'
-            facts.append(badge + f'<span style="color:{THEME.dim.name()}">'
-                                 f'&nbsp;({tr("{n} votes", n=votes_text(item["imdb_votes"]))})</span>')
+            votes = (f'<span style="color:{THEME.dim.name()}">'
+                     f'&nbsp;({tr("{n} votes", n=votes_text(item["imdb_votes"]))})</span>')
+            facts.append(i18n.whole(i18n.whole(badge, "ltr") + votes))
         if info.get("genre"):
             facts.append(html.escape(info["genre"]))
         if info.get("duration"):
@@ -565,7 +566,8 @@ class VodDetail(QWidget):
             seasons = len({e["season"] for e in episodes})
             facts.append(trn("{n} season", "{n} seasons", seasons) + " · " + trn("{n} episode", "{n} episodes",
                                                                                  len(episodes)))
-        self.meta.setText(i18n.rich("&nbsp;&nbsp; · &nbsp;&nbsp;".join(i18n.iso(f) for f in facts if f)))
+        self.meta.setText(i18n.rich("&nbsp;&nbsp; · &nbsp;&nbsp;".join(f if i18n.is_whole(f) else i18n.iso(f)
+                                                                       for f in facts if f)))
         plot = i18n.shown(item["plot"]) or (tr("Loading details…") if loading else "")
         self.plot.setText(plot)
         credits = []
@@ -758,6 +760,7 @@ class StreamChips(QWidget):
 class VolumeControl(QWidget):
     volumeRequested = Signal(int)
     muteRequested = Signal()
+    compact = ""   # "bar": a shorter bar; "speaker": only the speaker, where the wheel still works
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -774,11 +777,12 @@ class VolumeControl(QWidget):
         self.apply_theme()
 
     def apply_theme(self):
-        self.setFixedSize(THEME.px(150 if getattr(self, "compact", False) else 214), THEME.px(28))
+        width = {"bar": 150, "speaker": 28}.get(self.compact, 214)
+        self.setFixedSize(THEME.px(width), THEME.px(28))
         self.update()
 
     def set_compact(self, compact):
-        if compact != getattr(self, "compact", False):
+        if compact != self.compact:
             self.compact = compact
             self.apply_theme()
 
@@ -813,6 +817,8 @@ class VolumeControl(QWidget):
             p.setBrush(halo)
             p.drawEllipse(speaker)
         draw_speaker(p, speaker.adjusted(3, 3, -3, -3), self.volume, self.muted, ink)
+        if self.compact == "speaker":
+            return
         track = self.track_rect()
         big = self._dragging or self._hover == "track"
         draw_volume_track(p, track, self.volume, self.muted, ink, THEME.px(7 if big else 6))
@@ -824,6 +830,8 @@ class VolumeControl(QWidget):
     def _part_at(self, pos):
         if self._speaker_rect().contains(pos):
             return "mute"
+        if self.compact == "speaker":
+            return None
         t = self.track_rect()
         knob = THEME.px(8)
         return "track" if t.x() - knob <= pos.x() <= t.right() + knob else None
@@ -921,7 +929,7 @@ class Transport(QWidget):
         controls.addWidget(self.volume)
         controls.addSpacing(8)
         self.live_tag = QLabel("● " + tr("LIVE"), objectName="LiveTag")
-        controls.addWidget(self.live_tag)
+        controls.addWidget(self.live_tag, 0, Qt.AlignVCenter)
         self.live_button = QPushButton("● " + tr("Go live"), objectName="TrackPill",
                                        clicked=lambda: self.liveRequested.emit())
         self.live_button.setFocusPolicy(Qt.NoFocus)
@@ -959,8 +967,9 @@ class Transport(QWidget):
 
     # Narrow player column, step by step: the track buttons shorten, the stream's chips get smaller, the volume bar
     # shorter, the track buttons go (A / S and the fullscreen banner still switch tracks), Record keeps only its
-    # icon, and last the chips move to a line of their own. The chips never go. Everything comes back with room.
-    FIT_LEVELS = 7
+    # icon, the chips move to a line of their own, and last the volume keeps only its speaker. The chips never go.
+    # Everything comes back with room.
+    FIT_LEVELS = 8
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -979,14 +988,15 @@ class Transport(QWidget):
             for layout in layouts:  # showing or hiding parts updates the sizes later otherwise
                 layout.invalidate()
             if self.layout().minimumSize().width() <= self.width():
-                return
+                break
+        self.layout().activate()  # sizes from the step before would stay on screen
 
     def _apply_fit(self, level):
         audio, subs = self._track_texts
         self.audio_button.setText(audio if level < 1 else tr("Audio") + "  ▾")
         self.subs_button.setText(subs if level < 1 else tr("Subs") + "  ▾")
         self.badge_box.set_compact(2 <= level < 6)
-        self.volume.set_compact(level >= 3)
+        self.volume.set_compact("speaker" if level >= 7 else "bar" if level >= 3 else "")
         for b in (self.audio_button, self.subs_button):
             b.setVisible(level < 4)
         self.record_button.setText(self._record_text if level < 5 else "")
