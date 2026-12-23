@@ -43,6 +43,7 @@ Tavuro comes with no channels. You need your own playlist or account, from a pro
 - **Movies and series:** posters, ratings, and resume where you stopped.
 - **Recording:** record now or schedule it from the guide. Downloads for movies and episodes.
 - **Picture and sound:** 4K, HDR, subtitles and audio tracks, or your favorite player such as VLC.
+- **Lightweight**, even in 4K.
 - **Yours to set up:** themes, text size, a parental PIN, and a backup to move everything to another computer.
 - **Fully in Arabic too**, with screens that run from right to left.
 
@@ -140,6 +141,30 @@ python3 -m venv .venv
 </details>
 
 ## For developers
+
+<details>
+<summary><strong>Project structure</strong></summary>
+
+<br>
+
+```text
+Tavuro/
+├── main.py             # starts the app
+├── tavuro/             # the app itself
+│   ├── ui.py           # main window
+│   ├── player.py       # video playback
+│   ├── guide.py        # TV guide
+│   ├── vod.py          # movies and series
+│   ├── sources.py      # M3U and Xtream Codes
+│   ├── db.py           # saved library
+│   └── translations/   # languages
+├── tests/              # automatic tests
+├── tools/              # build and release scripts
+├── installer/          # Windows installer
+└── docs/               # website and pictures
+```
+
+</details>
 
 <details>
 <summary><strong>Build on Windows</strong></summary>
