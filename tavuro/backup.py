@@ -52,7 +52,10 @@ def _on_network_share(address):
         host = urllib.parse.unquote(rest.split("/", 1)[0])
         if host and host.lower() != "localhost":
             return True
-        paths = (rest, urllib.request.url2pathname(rest))
+        try:
+            paths = (rest, urllib.request.url2pathname(rest))
+        except OSError:  # Python 3.14 refuses another computer's address, except on Windows
+            return True
     elif re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*://", address):
         return True
     else:
