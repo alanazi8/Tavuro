@@ -1,0 +1,32 @@
+Tavuro for Mac
+==============
+
+For Macs with Apple silicon (M1 or newer) and macOS 15 or later.
+
+
+Install
+-------
+1. Drag Tavuro onto the Applications folder in this window.
+2. Open Tavuro from your Applications folder. The first time, macOS stops it, because the app
+   isn't signed with a paid Apple certificate. Click Done (not Move to Trash).
+3. Open System Settings > Privacy & Security and scroll down to Security.
+   Next to the message about Tavuro, click Open Anyway, and enter your Mac password.
+
+After that it opens like any other app. After an update, macOS may ask again.
+
+
+Good to know
+------------
+- Tavuro keeps your provider's login encrypted, with a key in your Mac's keychain. If macOS asks
+  whether Tavuro can use the keychain, enter your Mac password and click Always Allow.
+- Some 4K titles (Dolby Vision) open in a separate fullscreen window. Press Q there to come back.
+- Tavuro is a player only. You need your own subscription or playlist.
+
+
+Remove it
+---------
+Drag Tavuro from Applications to the Trash. Your playlists and settings are in
+~/Library/Application Support/Tavuro (Finder: Go > Go to Folder).
+
+
+Updates and help: https://github.com/alanazi8/Tavuro

@@ -4,6 +4,8 @@ import ssl
 import sys
 import time
 
+MAC_CERTIFICATES = "/etc/ssl/cert.pem"  # part of macOS
+
 
 def _expired(info):
     return ssl.cert_time_to_seconds(info["notAfter"]) < time.time()
@@ -35,7 +37,12 @@ def _windows_certificates():
 
 @functools.lru_cache(maxsize=1)
 def ssl_context():
-    """None means urllib's own context, which is right everywhere but Windows."""
+    """None means urllib's own context, which is right on Linux and for a Python installed on a Mac."""
+    if sys.platform == "darwin" and getattr(sys, "frozen", False):
+        # The packaged app's Python would look in a folder of the Mac it was built on.
+        context = ssl.create_default_context(cafile=MAC_CERTIFICATES)
+        context.set_alpn_protocols(["http/1.1"])
+        return context
     if sys.platform != "win32":
         return None
     context = ssl.create_default_context(cadata=_windows_certificates())
