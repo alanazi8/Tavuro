@@ -9,12 +9,13 @@ import json
 import os
 import re
 import shutil
+import sys
 import tempfile
 import time
 from functools import partial
 
 import mpv
-from PySide6.QtCore import QLocale, QObject, QPointF, QProcess, Qt, QTimer, Signal
+from PySide6.QtCore import QLocale, QObject, QPointF, QProcess, QProcessEnvironment, Qt, QTimer, Signal
 from PySide6.QtGui import QCursor, QGuiApplication, QImage
 from PySide6.QtNetwork import QLocalSocket
 from PySide6.QtWidgets import QWidget
@@ -185,8 +186,14 @@ def speed_text(speed):
     return f"{speed:g}×"
 
 
+def bundled_mpv():
+    """The mpv program inside the packaged Mac app."""
+    path = os.path.join(sys._MEIPASS, "mpv") if hasattr(sys, "_MEIPASS") else ""
+    return path if os.access(path, os.X_OK) else None
+
+
 def mpv_app():
-    return shutil.which("mpv") or next((p for p in MPV_APP_PATHS if os.access(p, os.X_OK)), None)
+    return bundled_mpv() or shutil.which("mpv") or next((p for p in MPV_APP_PATHS if os.access(p, os.X_OK)), None)
 
 
 def dolby_vision_keys(live, seek_step):
@@ -249,6 +256,10 @@ class _DolbyVisionWindow(QObject):
         self._socket.readyRead.connect(self._read)
         self._timer = QTimer(self, interval=500, timeout=self._tick)
         self._process = QProcess(self)
+        if program == bundled_mpv():
+            environment = QProcessEnvironment.systemEnvironment()
+            environment.insert("VK_DRIVER_FILES", os.path.join(sys._MEIPASS, "MoltenVK_icd.json"))
+            self._process.setProcessEnvironment(environment)
         self._process.finished.connect(self._on_exit)
         self._process.start(program, dolby_vision_args(program, self._ipc, user_agent, keys, volume, muted)[1:])
         self._timer.start()

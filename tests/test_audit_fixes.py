@@ -255,6 +255,19 @@ class MacDolbyVisionWindow(unittest.TestCase):
         self.assertTrue(any(a.startswith("--stream-lavf-o=") and "protocol_whitelist" in a for a in args))
 
 
+    def test_the_packaged_app_uses_its_own_mpv(self):
+        import tempfile
+        from tavuro import player
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(sys, "_MEIPASS", folder, create=True), \
+                mock.patch.object(player.shutil, "which", return_value="/elsewhere/mpv"):
+            self.assertEqual(player.mpv_app(), "/elsewhere/mpv")
+            program = os.path.join(folder, "mpv")
+            with open(program, "w"):
+                pass
+            os.chmod(program, 0o755)
+            self.assertEqual(player.mpv_app(), program)
+
+
 class PortableCopy(unittest.TestCase):
     def test_marker_next_to_the_exe_selects_its_data_folder(self):
         import tempfile

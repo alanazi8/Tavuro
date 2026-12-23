@@ -39,7 +39,8 @@ def main():
     rtl.setup(app, saved.value("prefs/language", "") or "", saved.value("prefs/layout_direction", "") or "")
     from tavuro.ui import MainWindow
     base = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
-    app.setWindowIcon(QIcon(os.path.join(base, "assets", "tavuro.ico")))
+    if not (sys.platform == "darwin" and hasattr(sys, "_MEIPASS")):  # the packaged Mac app has its own, larger icon
+        app.setWindowIcon(QIcon(os.path.join(base, "assets", "tavuro.ico")))
     app.setStyle("Fusion")
     # libmpv requires the C numeric locale; Qt may have changed it.
     locale.setlocale(locale.LC_NUMERIC, "C")

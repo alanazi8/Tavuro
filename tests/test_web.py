@@ -2,6 +2,7 @@ import base64
 import os
 import ssl
 import sys
+import tempfile
 import unittest
 import urllib.request
 from unittest import mock
@@ -92,6 +93,22 @@ class OtherSystems(unittest.TestCase):
             web.ssl_context.cache_clear()
             with mock.patch.object(sys, "platform", name):
                 self.assertIsNone(web.ssl_context(), name)
+
+
+class PackagedMacApp(unittest.TestCase):
+    def test_uses_the_certificates_of_macos(self):
+        self.addCleanup(web.ssl_context.cache_clear)
+        web.ssl_context.cache_clear()
+        with tempfile.TemporaryDirectory() as folder:
+            roots = os.path.join(folder, "cert.pem")
+            with open(roots, "w", encoding="ascii") as f:
+                f.write(ssl.DER_cert_to_PEM_cert(ROOT))
+            with mock.patch.object(sys, "platform", "darwin"), mock.patch.object(sys, "frozen", True, create=True), \
+                    mock.patch.object(web, "MAC_CERTIFICATES", roots):
+                context = web.ssl_context()
+        self.assertIn(ROOT, context.get_ca_certs(binary_form=True))
+        self.assertEqual(context.verify_mode, ssl.CERT_REQUIRED)
+        self.assertTrue(context.check_hostname)
 
 
 class EveryRequestUsesIt(unittest.TestCase):
