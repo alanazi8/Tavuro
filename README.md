@@ -2,7 +2,7 @@
   <img src="docs/images/logo.png" width="112" alt="Tavuro logo">
 </p>
 
-<h1 align="center">Tavuro</h1>
+<h1 align="center">Tavuro: free IPTV player for Windows, Mac and Linux</h1>
 
 <p align="center">
   A free IPTV player for the subscription you already have.<br>
@@ -14,6 +14,7 @@
   · <a href="../../releases/latest/download/Tavuro-Portable.zip">Portable, no install</a>
   · <a href="../../releases/latest/download/Tavuro-Mac.zip">Mac</a>
   · <a href="../../releases">All versions</a>
+  · <a href="https://alanazi8.github.io/Tavuro/">Website</a>
 </p>
 
 <p align="center">
