@@ -2,7 +2,7 @@
   <img src="docs/images/logo.png" width="112" alt="شعار Tavuro">
 </p>
 
-<h1 align="center">Tavuro</h1>
+<h1 align="center" dir="rtl">&rlm;Tavuro: مشغّل IPTV مجاني للكمبيوتر</h1>
 
 <p align="center" dir="rtl">
   مشغّل IPTV مجاني للاشتراك الذي لديك.<br>
@@ -14,6 +14,7 @@
   · <a href="../../releases/latest/download/Tavuro-Portable.zip">نسخة محمولة بلا تثبيت</a>
   · <a href="../../releases/latest/download/Tavuro-Mac.zip">Mac</a>
   · <a href="../../releases">كل الإصدارات</a>
+  · <a href="https://alanazi8.github.io/Tavuro/ar/">الموقع</a>
 </p>
 
 <p align="center" dir="rtl">
