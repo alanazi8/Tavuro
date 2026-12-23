@@ -26,12 +26,13 @@ PARTS = {
     "Python": r"python3\d*\.dll|[a-z_0-9]+\.pyd",
 }
 PACKAGES = ("cryptography", "cffi", "mpv", "tzdata", "pyinstaller")
+# In the package's "licenses" folder, or next to its other details in packages made with older tools.
+PACKAGE_LICENSE = re.compile(r"[^/]+\.dist-info/(licenses/(?!licenses/).+|(LICEN[CS]E|COPYING|NOTICE)[^/]*)")
 
 
 def package_texts(out, packages):
     for package in packages:
-        texts = [f for f in distribution(package).files if ".dist-info/licenses/" in f.as_posix()
-                 and "/licenses/licenses/" not in f.as_posix()]
+        texts = [f for f in distribution(package).files if PACKAGE_LICENSE.fullmatch(f.as_posix())]
         if not texts:
             sys.exit(f"{package} came without its license text")
         for f in texts:

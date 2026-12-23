@@ -16,6 +16,10 @@ def main():
     elif sys.platform.startswith("linux") and not os.environ.get("QT_QPA_PLATFORM"):
         # mpv draws into an X11 window; under Wayland that means XWayland.
         os.environ["QT_QPA_PLATFORM"] = "xcb"
+    elif sys.platform == "darwin" and hasattr(sys, "_MEIPASS"):
+        # The packaged app has its own libmpv. Without this only Homebrew's is found, or none.
+        from ctypes.macholib import dyld
+        dyld.DEFAULT_LIBRARY_FALLBACK.insert(0, sys._MEIPASS)
 
     import locale
     from PySide6.QtGui import QIcon, QSurfaceFormat

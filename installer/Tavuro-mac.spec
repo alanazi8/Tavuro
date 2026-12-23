@@ -28,13 +28,16 @@ a = Analysis(
               (str(BREW / 'opt/molten-vk/lib/libMoltenVK.dylib'), '.')],
     datas=[(str(ROOT / 'tavuro/translations'), 'tavuro/translations'), (str(ROOT / 'assets/tavuro.ico'), 'assets'),
            (str(WORK / 'MoltenVK_icd.json'), '.'), *collect_data_files('tzdata')],
-    excludes=['tkinter'],
+    excludes=['tkinter', 'setuptools', '_distutils_hack', 'packaging'],  # PyInstaller needs the last three, the app doesn't
 )
 
+code = WORK / 'files.json'
+code.write_text(json.dumps([[name, str(source)] for name, source, kind in [*a.binaries, *a.pure, *a.scripts]
+                            if kind != 'SYMLINK' and source and source != '-'], indent=1))
 listing = WORK / 'binaries.json'
 listing.write_text(json.dumps([[name, str(source)] for name, source, kind in a.binaries if kind != 'SYMLINK'], indent=1))
 texts = WORK / 'texts'
-subprocess.run([sys.executable, str(ROOT / 'tools/licenses_mac.py'), str(listing), str(texts)], check=True)
+subprocess.run([sys.executable, str(ROOT / 'tools/licenses_mac.py'), str(code), str(texts)], check=True)
 a.datas += [(str(p.relative_to(texts)), str(p), 'DATA') for p in texts.rglob('*') if p.is_file()]
 
 
