@@ -123,7 +123,7 @@ https://github.com/user-attachments/assets/c7a2dda4-f6be-435f-b0ba-442654302bff
 
 <br>
 
-لأن التطبيق غير موقّع بشهادة Apple المدفوعة، يوقفه macOS في المرة الأولى. اختر **Done** (تم)، ثم افتح **System Settings** (إعدادات النظام) › **Privacy & Security** (الخصوصية والأمن)، وانزل إلى الأسفل واختر **Open Anyway** (الفتح على أي حال).
+لأن التطبيق غير موقّع بشهادة Apple المدفوعة، يوقفه macOS في المرة الأولى. اختر **Done** (تم)، وليس الزر الأزرق **Move to Trash** (نقل إلى سلة المهملات)، ثم افتح **System Settings** (إعدادات النظام) › **Privacy & Security** (الخصوصية والأمن)، وانزل إلى الأسفل واختر **Open Anyway** (الفتح على أي حال).
 
 </details>
 

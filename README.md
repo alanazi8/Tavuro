@@ -117,7 +117,7 @@ Everything stays on your computer, and account logins are encrypted (on Linux wi
 
 <br>
 
-Tavuro isn't signed with a paid Apple certificate, so macOS stops it the first time. Click **Done**, then open **System Settings** › **Privacy & Security**, scroll down and click **Open Anyway**.
+Tavuro isn't signed with a paid Apple certificate, so the first time macOS says "Tavuro" Not Opened. Click **Done** (not the blue **Move to Trash**), then open **System Settings** › **Privacy & Security**, scroll down and click **Open Anyway**.
 
 </details>
 
