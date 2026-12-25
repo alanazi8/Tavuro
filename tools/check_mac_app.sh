@@ -76,14 +76,14 @@ else
 fi
 kill $mpv 2>/dev/null
 
-# What people see after downloading it. macOS asks before it opens the app, and "open" waits for the answer: take the
-# picture meanwhile.
+# What people see after downloading it. macOS verifies the app, then warns about it, and "open" waits for the answer: take
+# the picture meanwhile.
 cp -R "$app" "$HOME/Downloads/Tavuro.app"
 xattr -w com.apple.quarantine "0081;$(printf %x "$(date +%s)");Safari;" "$HOME/Downloads/Tavuro.app"
 limit 30 spctl -a -vv "$HOME/Downloads/Tavuro.app" > "$out/gatekeeper.txt" 2>&1
-limit 20 open "$HOME/Downloads/Tavuro.app" &
+limit 45 open "$HOME/Downloads/Tavuro.app" &
 opening=$!
-sleep 5
+sleep 30
 limit 15 screencapture -x "$out/first-open.png"
 wait $opening
 
