@@ -3,6 +3,7 @@
 - **Windows:** [download the installer]({files}/Tavuro-Setup.exe) (recommended)
 - **Windows, without installing:** [download the portable copy]({files}/Tavuro-Portable.zip), then unzip it and open `Tavuro.exe`
 - **Mac** (M1 or newer, macOS 15 or later): [download for Mac]({files}/Tavuro-Mac.zip), unzip it, and drag Tavuro into Applications
+- **Older Mac** (Intel, or macOS 14): it runs from the source code, with [these steps](https://github.com/alanazi8/Tavuro#mac-and-linux)
 
 Windows may say "Windows protected your PC" the first time, because the app isn't signed with a paid certificate. Click **More info**, then **Run anyway**.
 

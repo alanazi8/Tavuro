@@ -255,6 +255,25 @@ class MacDolbyVisionWindow(unittest.TestCase):
         self.assertTrue(any(a.startswith("--stream-lavf-o=") and "protocol_whitelist" in a for a in args))
 
 
+    def test_mpv_lets_go_of_the_old_callback_before_it_is_freed(self):
+        """On a Mac, mpv's video thread may be calling it just as the app closes: that crashed."""
+        import weakref
+        import mpv
+        alive, render = [], mpv.MpvRenderContext.__new__(mpv.MpvRenderContext)
+        render._handle = None
+        view = types.SimpleNamespace(_render=render, makeCurrent=lambda: None, doneCurrent=lambda: None)
+        old = lambda: None
+        # Plain functions: a Mock would keep the callback alive itself.
+        with mock.patch.object(mpv, "_mpv_render_context_set_update_callback",
+                               lambda *_a: alive.append(old() is not None)), \
+                mock.patch.object(mpv, "_mpv_render_context_free", lambda _handle: None):
+            render.update_cb = lambda: None
+            old = weakref.ref(render._update_fn_wrapper)
+            VideoView._free_render(view)
+        self.assertEqual(alive, [False, True])
+        self.assertIsNone(old())
+        self.assertIsNone(view._render)
+
     def test_the_packaged_app_uses_its_own_mpv(self):
         import tempfile
         from tavuro import player

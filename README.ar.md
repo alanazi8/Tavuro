@@ -36,7 +36,7 @@ https://github.com/user-attachments/assets/c7a2dda4-f6be-435f-b0ba-442654302bff
 
 ## ابدأ من هنا
 
-1. [نزّل Tavuro](../../releases/latest/download/Tavuro-Setup.exe)، ثم افتح الملف واتبع الخطوات.
+1. نزّل Tavuro لنظام [Windows](../../releases/latest/download/Tavuro-Setup.exe)، ثم افتح الملف واتبع الخطوات. وعلى [Mac](../../releases/latest/download/Tavuro-Mac.zip) فُك ضغط الملف واسحب Tavuro إلى مجلد التطبيقات.
 2. أضف مزوّد الخدمة: **حساب Xtream Codes** (عنوان الخادم واسم المستخدم وكلمة المرور) أو **قائمة تشغيل M3U** (رابط أو ملف).
 3. اختر قناة واضغط <kbd>Enter</kbd>. اضغطه مرة أخرى لملء الشاشة، أو اضغط <kbd>F1</kbd> لعرض كل الاختصارات.
 
