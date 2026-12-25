@@ -620,6 +620,7 @@
     "never": "أبدًا",
     "updated {time}": "حُدّثت {time}",
     "Updating…": "جارٍ التحديث…",
+    "Loading…": "جارٍ التحميل…",
     "Remove “{text}”?\n\nIts channels, guide, favorites, folders and watch history on this PC go with it.": "هل تريد إزالة «{text}»؟\n\nستُحذف معها قنواتها ودليلها ومفضلتها ومجلداتها وسجل مشاهدتها على هذا الجهاز.",
     "Sleep timer: stopping in 1 minute  ·  right-click › Sleep timer to change it": "مؤقت النوم: يتوقف التشغيل بعد دقيقة واحدة  ·  لتغييره انقر بالزر الأيمن › مؤقت النوم",
     "Every channel's programs on a timeline (Ctrl+G)": "برامج كل القنوات على خط زمني (Ctrl+G)",

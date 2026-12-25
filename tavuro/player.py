@@ -93,6 +93,25 @@ MPV_OPTIONS = dict(
     osd_align_x="right" if i18n.mirrored() else "left",
     osd_margin_y=40,
 )
+MPV_SCRIPTS = ("load-stats-overlay", "load-console", "load-commands", "load-auto-profiles", "load-select",
+               "load-positioning", "load-context-menu")
+
+
+def without_scripts():
+    """Options that keep mpv from starting its own Lua scripts: nothing here uses them, each one takes a thread, and
+    errors inside Lua fill the crash log, where real crashes get lost. Older versions of mpv don't know every option,
+    and an unknown one would stop the player."""
+    options, handle = {}, mpv._mpv_create()
+    for name in MPV_SCRIPTS:
+        try:
+            mpv._mpv_set_option_string(handle, name.encode(), b"no")
+            options[name.replace("-", "_")] = "no"
+        except Exception:
+            pass
+    mpv._mpv_terminate_destroy(handle)
+    return options
+
+
 # Settings › Video decoding. "auto-safe" uses the graphics card's decoder (D3D11VA/NVDEC) and falls back to
 # software for codecs it can't handle.
 HWDEC = {"hardware": "auto-safe", "software": "no"}
@@ -392,7 +411,7 @@ class VideoView(_Surface):
         self._render = None
         self._pending_load = False
         self._dv = None
-        options = dict(MPV_OPTIONS)
+        options = dict(MPV_OPTIONS, **without_scripts())
         if os.environ.get("TAVURO_MPV_LOG"):
             options.update(log_file=os.environ["TAVURO_MPV_LOG"], msg_level="all=v")
         if MACOS:
