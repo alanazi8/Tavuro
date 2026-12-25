@@ -43,7 +43,7 @@ from .recordings import RecordingsDialog, open_folder
 from .player import PICTURE_MODES, SPEEDS, SUBTITLE_FILES, VideoView, speed_text, started_text, track_label, track_name
 from .search import ProgrammeTileDelegate, SearchPage
 from .updates import UpdateCard, UpdateError, Updates, start_installer
-from .settings import SUB_KEYS, SettingsDialog, SubtitleDialog, load_prefs, record_folder, save_prefs
+from .settings import RESTART_KEYS, SUB_KEYS, SettingsDialog, SubtitleDialog, load_prefs, record_folder, save_prefs
 from .vod import (EpisodeDelegate, HintListView, InfoFetcher, PosterDelegate, PosterGrid, Transport, VodDetail,
                   needs_info)
 
@@ -5694,13 +5694,12 @@ class MainWindow(QMainWindow):
         dialog.restoreRequested.connect(lambda: self.restore_backup(dialog))
         self.settings_dialog = dialog
         self._show_guide_info(dialog)
-        language = lambda: (self.prefs["language"], self.prefs["layout_direction"])
-        asked, restart = None, False
+        restart = False
 
         def apply():
-            nonlocal asked, restart
+            nonlocal restart
             save_prefs(self.settings, self.prefs)
-            asked, restart = language(), self._offer_restart(dialog)
+            restart = rtl.would_change(*(self.prefs[k] for k in RESTART_KEYS)) and self._offer_restart(dialog)
             if restart:
                 dialog.accept()
 
@@ -5709,8 +5708,6 @@ class MainWindow(QMainWindow):
         self.settings_dialog = None
         if not self._restored:  # a restore wrote the backup's settings: keep them
             save_prefs(self.settings, self.prefs)
-            if not restart and rtl.would_change(*language()) and language() != asked:  # closed without Apply
-                restart = self._offer_restart(self)
             if restart:
                 self._quitting = True
                 self._restart()

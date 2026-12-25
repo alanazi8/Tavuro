@@ -40,6 +40,7 @@ SUB_BACKGROUNDS = [(tr("None  (default)"), "none"), (tr("Black box, white text")
                    (tr("White box, black text"), "white")]
 SUB_BG_OPACITIES = [25, 50, 75, 90, 100]
 SUB_KEYS = ("sub_scale", "sub_offset", "sub_bg", "sub_bg_opacity")
+RESTART_KEYS = ("language", "layout_direction")  # as rtl.would_change takes them
 # mpv matches these against the stream's tags, which use either ISO 639-1 or 639-2 codes.
 LANGUAGES = [
     (tr("Arabic"), "ar,ara"), (tr("English"), "en,eng"), (tr("French"), "fr,fre,fra"), (tr("Spanish"), "es,spa"),
@@ -330,7 +331,8 @@ class SubtitleDialog(PrefsDialog):
 
 
 class SettingsDialog(PrefsDialog):
-
+    """What needs a restart (RESTART_KEYS) waits in `picked` until Apply, and closing drops it. Everything else applies
+    as it's changed."""
     applyRequested = Signal()
     clearGuide = Signal()
     updateNow = Signal(str)
@@ -342,8 +344,8 @@ class SettingsDialog(PrefsDialog):
 
     def __init__(self, prefs, parent=None):
         super().__init__(prefs, parent)
-        # Everything else applies as it's changed.
-        self.apply_button = QPushButton(tr("Apply"), objectName="Apply", clicked=lambda: self.applyRequested.emit())
+        self.picked = {k: prefs[k] for k in RESTART_KEYS}
+        self.apply_button = QPushButton(tr("Apply"), objectName="Apply", clicked=self._apply)
         self.apply_button.setToolTip(tr("For the language and the layout direction, which need a restart. Everything "
                                         "else applies right away."))
         self.setWindowTitle(tr("Settings"))
@@ -643,9 +645,23 @@ class SettingsDialog(PrefsDialog):
         layout.addLayout(buttons)
         self._load(self.prefs)
 
+    def _set(self, key, value):
+        if key not in RESTART_KEYS:
+            super()._set(key, value)
+        elif not self._loading:
+            self.picked[key] = value
+            self._update_enabled()
+
     def _update_enabled(self):
         super()._update_enabled()
-        self.apply_button.setEnabled(rtl.would_change(self.prefs["language"], self.prefs["layout_direction"]))
+        self.apply_button.setEnabled(any(self.prefs[k] != v for k, v in self.picked.items())
+                                     or rtl.would_change(*(self.picked[k] for k in RESTART_KEYS)))
+
+    def _apply(self):
+        self.prefs.update(self.picked)
+        self._update_enabled()
+        self.changed.emit(dict(self.prefs))
+        self.applyRequested.emit()
 
     def set_pin_state(self, has_pin):
         self.pin_state.setText(tr("A PIN is set.") if has_pin else tr("No PIN is set: nothing is locked."))
@@ -721,6 +737,7 @@ class SettingsDialog(PrefsDialog):
         self.folder_label.setText(i18n.shown(record_folder(self.prefs)))
 
     def _restore(self):
-        self.prefs = dict(DEFAULTS)
-        self._load(self.prefs)
+        self.prefs = {**DEFAULTS, **{k: self.prefs[k] for k in RESTART_KEYS}}
+        self.picked = {k: DEFAULTS[k] for k in RESTART_KEYS}
+        self._load({**self.prefs, **self.picked})
         self.changed.emit(dict(self.prefs))
