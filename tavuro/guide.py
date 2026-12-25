@@ -517,7 +517,7 @@ class GuideView(QAbstractScrollArea):
                 p.drawRoundedRect(QRectF(cell.left() + 3, cell.center().y() - cell.height() * 0.22, 3,
                                          cell.height() * 0.44), 1.5, 1.5)
             p.setPen(t.accent_text if row["id"] == playing else t.dim)
-            p.setFont(t.font(9.5, QFont.DemiBold, "num"))
+            p.setFont(t.font(9.5, QFont.DemiBold, "digits"))
             p.drawText(QRect(t.px(12), y, t.px(34), rh), Qt.AlignVCenter | Qt.AlignRight, str(row["num"]))
             box = QRect(t.px(54), y + (rh - t.px(38)) // 2, t.px(62), t.px(38))
             paint_logo(p, box, self.logos.get(row["logo"]), row["name"])

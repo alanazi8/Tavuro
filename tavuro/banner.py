@@ -7,7 +7,6 @@ from PySide6.QtGui import QColor, QFont, QFontMetrics, QImage, QLinearGradient, 
 
 from . import i18n, rtl
 from .i18n import tr
-from .system import DISPLAY_FONTS, NUMBER_FONTS, UI_FONTS
 
 BANNER_ID, CLOCK_ID, BUFFER_ID = 1, 2, 3
 ACCENT = QColor("#f2a93b")
@@ -23,6 +22,9 @@ NEXT, MUTE, VOLUME = "next", "mute", "volume"
 VOLUME_MAX = 200
 VOLUME_SNAP = 4
 BOOST_COLORS = (QColor("#ffd84d"), QColor("#ff9a1f"), QColor("#ff3b30"))
+
+
+GOLD = QColor("#ffc940")
 
 
 def resolution_label(width, height):
@@ -51,8 +53,28 @@ def audio_label(channels):
     return {1: "MONO", 2: "STEREO", 6: "5.1", 8: "7.1"}.get(channels, f"{channels} CH" if channels else "")
 
 
+class Tag(str):
+    """A tag with something to say: a note on hover, and gold when the viewer can do something about it."""
+    note, alert = "", False
+
+
+def interlaced_tag(info):
+    if not info.get("interlaced"):
+        return ""
+    tag = Tag(f"{info.get('h') or 1080}i")
+    lines = [tr("This channel sends half a picture at a time ({format}).", format=tag)]
+    if info.get("deinterlacing"):
+        lines.append(tr("Tavuro joins the halves, so movement is smooth and has no comb lines."))
+    elif info.get("comb_lines"):
+        tag.alert = True
+        lines.append(tr("Fast movement shows comb lines. Click to remove them."))
+    tag.note = "\n".join(i18n.shown(line) for line in lines)
+    return tag
+
+
 def badges_for(info):
-    return [b for b in (resolution_label(info.get("w"), info.get("h")), fps_label(info.get("fps")),
+    fps = (info.get("fps") or 0) * (2 if info.get("deinterlacing") else 1)  # each half becomes a picture
+    return [b for b in (resolution_label(info.get("w"), info.get("h")), interlaced_tag(info), fps_label(fps),
                         audio_label(info.get("channels"))) if b]
 
 
@@ -72,15 +94,15 @@ def duration_text(seconds):
     return f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}"
 
 
-def _font(px, weight=QFont.Normal, families=None):
+def _font(px, weight=QFont.Normal, kind="ui"):
     from .fonts import make
-    f = make(families or UI_FONTS, weight)
+    f = make(kind, weight)
     f.setPixelSize(max(9, int(px)))
     return f
 
 
 def _label_font(px):
-    f = _font(px * 1.1, QFont.DemiBold) if i18n.rtl() else _font(px, QFont.DemiBold, NUMBER_FONTS)
+    f = _font(px * 1.1, QFont.DemiBold) if i18n.rtl() else _font(px, QFont.DemiBold, "num")
     f.setCapitalization(QFont.AllUppercase)
     if not i18n.rtl():
         f.setLetterSpacing(QFont.AbsoluteSpacing, px * 0.13)
@@ -247,7 +269,7 @@ def render_banner(data, osd_w, osd_h, info, logo):
         p.restore()
     else:
         p.setPen(QColor(255, 255, 255, 200))
-        p.setFont(_font(40 * s, QFont.Bold, NUMBER_FONTS))
+        p.setFont(_font(40 * s, QFont.Bold, "num"))
         p.drawText(box, Qt.AlignCenter, _initials(data["name"]))
     p.setPen(QPen(QColor(255, 255, 255, 34), max(1.0, 1.2 * s)))
     p.setBrush(Qt.NoBrush)
@@ -260,8 +282,8 @@ def render_banner(data, osd_w, osd_h, info, logo):
         r.setLeft(x)
         r.setRight(right)
 
-    num = _font(23 * s, QFont.Normal, NUMBER_FONTS)
-    num_bold = _font(23 * s, QFont.DemiBold, NUMBER_FONTS)
+    num = _font(23 * s, QFont.Normal, "num")
+    num_bold = _font(23 * s, QFont.DemiBold, "num")
     num_fm = QFontMetrics(num)
     body = _font(22 * s)
     body_fm = QFontMetrics(body)
@@ -291,7 +313,7 @@ def render_banner(data, osd_w, osd_h, info, logo):
     # the name (VIP, UHD, 3840P), so it looks different and sits apart: solid chips at the right end of the row.
     # The provider's tags stay with the name, as quiet text.
     facts = badges_for(info)
-    chip_font = _font(17 * s, QFont.Bold, NUMBER_FONTS)
+    chip_font = _font(17 * s, QFont.Bold, "digits")
     chip_fm = QFontMetrics(chip_font)
     chip_pad, chip_gap, chip_h = 12 * s, 8 * s, 30 * s
     chips_w = sum(chip_fm.horizontalAdvance(b) + 2 * chip_pad for b in facts) + chip_gap * max(0, len(facts) - 1)
@@ -301,7 +323,7 @@ def render_banner(data, osd_w, osd_h, info, logo):
         cw = chip_fm.horizontalAdvance(b) + 2 * chip_pad
         r = QRectF(cx, label_rect.center().y() - chip_h / 2, cw, chip_h)
         p.setPen(Qt.NoPen)
-        p.setBrush(QColor(255, 255, 255, 225))
+        p.setBrush(GOLD if getattr(b, "alert", False) else QColor(255, 255, 255, 225))
         p.drawRoundedRect(r, 6 * s, 6 * s)
         p.setPen(QColor("#141414"))
         p.drawText(r, Qt.AlignCenter, b)
@@ -321,7 +343,7 @@ def render_banner(data, osd_w, osd_h, info, logo):
         p.drawText(QRect(int(lx + label_fm.horizontalAdvance(line) + 20 * s), label_rect.top(), tag_w,
                          label_rect.height()), Qt.AlignLeft | Qt.AlignVCenter, tag_text)
 
-    title_font = _font(46 * s, QFont.DemiBold, DISPLAY_FONTS)
+    title_font = _font(46 * s, QFont.DemiBold, "display")
     p.setFont(title_font)
     p.setPen(white)
     p.drawText(title_rect, Qt.AlignLeft | Qt.AlignVCenter,
@@ -441,7 +463,7 @@ def render_banner(data, osd_w, osd_h, info, logo):
     volume, muted = data.get("volume") or 0, bool(data.get("muted"))
     if show_volume:
         speaker_w, track_w = int(44 * s), int(190 * s)
-        pct_font = _font(19 * s, QFont.DemiBold, NUMBER_FONTS)
+        pct_font = _font(19 * s, QFont.DemiBold, "num")
         pct_w = QFontMetrics(pct_font).horizontalAdvance(tr("Muted")) + int(6 * s)
         vx = px - int(34 * s) - pct_w - int(12 * s) - track_w - int(8 * s) - speaker_w
         speaker = QRectF(vx, controls_cy - speaker_w / 2, speaker_w, speaker_w)
@@ -505,8 +527,8 @@ def render_banner(data, osd_w, osd_h, info, logo):
 
 def render_buffering(osd_w, osd_h, have, need, live_buffer=False):
     s = max(0.62, min(osd_w / 1920, osd_h / 1080))
-    title_font = _font(30 * s, QFont.DemiBold, DISPLAY_FONTS)
-    sub_font = _font(19 * s, QFont.Normal, NUMBER_FONTS)
+    title_font = _font(30 * s, QFont.DemiBold, "display")
+    sub_font = _font(19 * s, QFont.Normal, "num")
     have = max(0.0, min(have, need))
     sub = tr("{have:.0f} of {need:.0f} s", have=have, need=need) + ("  ·  " + tr("Live TV buffer") if live_buffer
                                                                     else "")
@@ -573,7 +595,7 @@ def render_clock(osd_w, live, ends_at=None):
 
     date_font = _label_font(17 * s)
     y = shadowed(_date_text(locale, now).upper(), date_font, int(34 * s), QColor(255, 255, 255, 215))
-    time_font = _font(52 * s, QFont.DemiBold, NUMBER_FONTS)
+    time_font = _font(52 * s, QFont.DemiBold, "num")
     y = shadowed(i18n.clock(locale.toString(now.time(), QLocale.ShortFormat)), time_font, y - int(2 * s),
                  QColor("#ffffff"))
     if live:

@@ -1,3 +1,4 @@
+import html
 import os
 
 from PySide6.QtCore import QRect, QSize, QStandardPaths, Qt, Signal
@@ -8,15 +9,15 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QWidget,
 )
 
-from . import externals, i18n, icons, rtl
+from . import APP_VERSION, externals, i18n, icons, rtl
 from .i18n import tr, trn
-from .common import ACCENTS, DENSITIES, POSTER_SIZES, THEME, TEXT_SIZES, THEMES
+from .common import ACCENTS, DENSITIES, POSTER_SIZES, THEME, TEXT_SIZES, THEMES, open_repository
 from .db import DEFAULT_PAST_DAYS, DEFAULT_UPDATE_DAYS, GUIDE_PAST_DAYS, PART_NAMES, PARTS, UPDATE_CHOICES
 
 DEFAULTS = dict(
     language="", layout_direction="", theme="dark", accent="amber", text_scale=100, poster="medium",
-    density="comfortable", player_side="right",
-    hdr_output="auto", smooth_motion=False, picture_quality="standard", super_resolution=False,
+    density="comfortable", player_side="right", tab_live=True, tab_guide=True, tab_movie=True, tab_series=True,
+    hdr_output="auto", smooth_motion=False, picture_quality="standard", super_resolution=False, deinterlace=True,
     external_player="", external_player_path="", external_live=False,
     banner_secs=3, seek_step=10, show_clock=True, record_folder="", record_keep_awake=True, close_to_tray=False,
                 autoplay_next=True, audio_lang="", subs_lang="", sub_scale=100, sub_offset=0, sub_bg="none",
@@ -39,6 +40,8 @@ SUB_BACKGROUNDS = [(tr("None  (default)"), "none"), (tr("Black box, white text")
                    (tr("White box, black text"), "white")]
 SUB_BG_OPACITIES = [25, 50, 75, 90, 100]
 SUB_KEYS = ("sub_scale", "sub_offset", "sub_bg", "sub_bg_opacity")
+RESTART_KEYS = ("language", "layout_direction")  # as rtl.would_change takes them
+TAB_KEYS = ("tab_live", "tab_guide", "tab_movie", "tab_series")  # in their order at the top
 # mpv matches these against the stream's tags, which use either ISO 639-1 or 639-2 codes.
 LANGUAGES = [
     (tr("Arabic"), "ar,ara"), (tr("English"), "en,eng"), (tr("French"), "fr,fre,fra"), (tr("Spanish"), "es,spa"),
@@ -65,6 +68,8 @@ def load_prefs(settings):
             except (TypeError, ValueError):
                 value = default
         prefs[key] = value
+    if not any(prefs[k] for k in TAB_KEYS):  # Settings always leaves one
+        prefs.update(dict.fromkeys(TAB_KEYS, True))
     return prefs
 
 
@@ -111,25 +116,45 @@ class SideTabs(QWidget):
         self.nav.setFixedWidth(THEME.px(200))
         self.nav.setIconSize(QSize(THEME.px(18), THEME.px(18)))
         self.pages = QStackedWidget()
-        self.nav.currentRowChanged.connect(self.pages.setCurrentIndex)
-        row.addWidget(self.nav)
+        self.nav.currentRowChanged.connect(self._show)
+        self._unfilled = {}
+        side = QWidget(objectName="SettingsSide")
+        side.setAttribute(Qt.WA_StyledBackground)
+        self.side = QVBoxLayout(side)
+        self.side.setContentsMargins(0, 0, 0, 0)
+        self.side.setSpacing(0)
+        self.side.addWidget(self.nav, 1)
+        row.addWidget(side)
         row.addWidget(self.pages, 1)
 
     def addTab(self, widget, label):
         title = QLabel(label, objectName="Title")
         title.setContentsMargins(16, 10, 16, 0)
-        holder = QWidget()
+        holder = QWidget(self)
+        holder.hide()
         column = QVBoxLayout(holder)
         column.setContentsMargins(0, 0, 0, 0)
         column.addWidget(title)
         column.addWidget(widget)
         column.addStretch()
-        scroll = QScrollArea(widgetResizable=True, frameShape=QScrollArea.NoFrame)
-        scroll.setWidget(holder)
-        self.pages.addWidget(scroll)
+        # A page is laid out when it's first shown: all of them at once would slow down opening the window, and every
+        # change of the theme or the text size.
+        self._unfilled[self.pages.addWidget(QScrollArea(widgetResizable=True, frameShape=QScrollArea.NoFrame))] = holder
         QListWidgetItem(icons.icon(PAGE_ICONS.get(label, "settings")), label, self.nav)
         if self.nav.count() == 1:
             self.nav.setCurrentRow(0)
+
+    def _show(self, i):
+        if i in self._unfilled:
+            holder = self._unfilled.pop(i)
+            self.pages.widget(i).setWidget(holder)
+            holder.show()
+        self.pages.setCurrentIndex(i)
+
+    def add_below(self, widget):
+        """At the bottom of the side panel, under the names of the pages."""
+        self.side.addWidget(widget, 0, Qt.AlignHCenter)
+        self.side.addSpacing(THEME.px(6))
 
     def count(self):
         return self.nav.count()
@@ -198,7 +223,9 @@ class WrapCheckBox(QCheckBox):
             p.drawPrimitive(QStyle.PE_FrameFocusRect, focus)
 
 
-def hint(form, text):
+def hint(form, text, good_for=""):
+    if good_for:
+        text = (f'<span style="color:{THEME.accent_text.name()}">{html.escape(good_for)}</span><br>{html.escape(text)}')
     label = QLabel(text, objectName="Hint", wordWrap=True)
     row = form.rowCount() - 1
     item = form.itemAt(row, QFormLayout.FieldRole) if row >= 0 else None
@@ -222,6 +249,13 @@ def hint(form, text):
     return label
 
 
+class Choice(QComboBox):
+    """The wheel scrolls the page: over a closed box it used to change the setting without a word."""
+
+    def wheelEvent(self, event):
+        event.ignore()
+
+
 def page():
     w = QWidget()
     form = QFormLayout(w)
@@ -241,7 +275,7 @@ class PrefsDialog(QDialog):
         self.combos = {}
 
     def combo(self, form, label, key, items):
-        box = QComboBox()
+        box = Choice()
         box.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         box.setMinimumContentsLength(14)
         for item in items:
@@ -311,7 +345,8 @@ class SubtitleDialog(PrefsDialog):
 
 
 class SettingsDialog(PrefsDialog):
-
+    """What needs a restart (RESTART_KEYS) waits in `picked` until Apply, and closing drops it. Everything else applies
+    as it's changed."""
     applyRequested = Signal()
     clearGuide = Signal()
     updateNow = Signal(str)
@@ -323,8 +358,8 @@ class SettingsDialog(PrefsDialog):
 
     def __init__(self, prefs, parent=None):
         super().__init__(prefs, parent)
-        # Everything else applies as it's changed.
-        self.apply_button = QPushButton(tr("Apply"), objectName="Apply", clicked=lambda: self.applyRequested.emit())
+        self.picked = {k: prefs[k] for k in RESTART_KEYS}
+        self.apply_button = QPushButton(tr("Apply"), objectName="Apply", clicked=self._apply)
         self.apply_button.setToolTip(tr("For the language and the layout direction, which need a restart. Everything "
                                         "else applies right away."))
         self.setWindowTitle(tr("Settings"))
@@ -333,6 +368,11 @@ class SettingsDialog(PrefsDialog):
         layout.setContentsMargins(14, 14, 14, 14)
         tabs = self.tabs = SideTabs()
         layout.addWidget(tabs)
+        version = QPushButton(f"v{APP_VERSION}", objectName="Link", autoDefault=False, clicked=lambda: open_repository())
+        version.setFocusPolicy(Qt.TabFocus)
+        version.setCursor(Qt.PointingHandCursor)
+        version.setToolTip(tr("Open Tavuro's page on GitHub"))
+        tabs.add_below(version)
         combo = self.combo
 
         appearance, form = page()
@@ -355,6 +395,14 @@ class SettingsDialog(PrefsDialog):
             (tr("Right of the lists"), "right"), (tr("Left of the lists"), "left")])
         combo(form, tr("Poster size"), "poster", [(label, k) for k, (label, _size) in POSTER_SIZES.items()])
         combo(form, tr("Channel list"), "density", [(label, k) for k, label in DENSITIES.items()])
+        self.tab_boxes = {}
+        for key, label in zip(TAB_KEYS, (tr("Live TV"), tr("TV Guide"), tr("Movies"), tr("Series"))):
+            box = WrapCheckBox(label)
+            box.toggled.connect(lambda on, k=key: self._set(k, on))
+            form.addRow("" if self.tab_boxes else tr("Tabs at the top"), box)
+            self.tab_boxes[key] = box
+        hint(form, tr("Uncheck what you don't use. Search still finds everything, in the hidden tabs too. One tab always "
+                      "stays."))
         tabs.addTab(layout_page, tr("Layout"))
 
         player, form = page()
@@ -416,27 +464,36 @@ class SettingsDialog(PrefsDialog):
               [(tr("Automatic  (default)"), "auto"), (tr("Always send HDR"), "on"), (tr("Off: convert to normal"),
                                                                                      "off")])
         hint(form, tr("With Windows\u2019 \u201cUse HDR\u201d on, HDR films play as HDR. Off shows them at normal "
-                      "brightness."))
+                      "brightness."), tr("Good for: HDR movies, on an HDR screen"))
         self.smooth = WrapCheckBox(tr("Smooth motion"))
         self.smooth.toggled.connect(lambda on: self._set("smooth_motion", on))
         form.addRow("", self.smooth)
         hint(form, tr("Blends frames to fit your screen\u2019s refresh rate, so 24 fps films and slow pans don\u2019t "
-                      "judder. A little more work for the graphics card."))
+                      "judder. Turn it off if the picture stutters while a game or another program uses the graphics "
+                      "card."), tr("Good for: movies and 50 fps sports, on a 60 Hz screen"))
+        self.deinterlace = WrapCheckBox(tr("Remove comb lines (1080i channels)"))
+        self.deinterlace.toggled.connect(lambda on: self._set("deinterlace", on))
+        form.addRow("", self.deinterlace)
+        hint(form, tr("Some channels, often sports, send half a picture at a time. This joins the halves, so fast "
+                      "movement is smooth and has no thin lines. Other channels stay as they are."),
+             tr("Good for: fast sports, like soccer and racing. Best left on"))
         combo(form, tr("Picture quality"), "picture_quality",
               [(tr("Standard  (default)"), "standard"), (tr("High: crisper scaling, less banding"), "high")])
         hint(form, tr("How the picture is resized to the window. High keeps detail crisper when a video is enlarged or "
-                      "shrunk, and smooths the steps in skies and shadows. More work for the graphics card."))
+                      "shrunk, and smooths the steps in skies and shadows. More work for the graphics card."),
+             tr("High is good for: dark scenes and skies that show stripes of color"))
         self.vsr = WrapCheckBox(tr("NVIDIA RTX Video Super Resolution"))
         self.vsr.toggled.connect(lambda on: self._set("super_resolution", on))
         form.addRow("", self.vsr)
         hint(form, tr("Sharpens video smaller than your screen (1080p on a 4K screen). Needs an RTX card with RTX "
                       "Video "
-                      "Enhancement on in the NVIDIA app, and hardware decoding."))
-        self.external = QComboBox()
+                      "Enhancement on in the NVIDIA app, and hardware decoding."),
+             tr("Good for: old shows and low-quality channels (SD and 720p)"))
+        self.external = Choice()
         self.external.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.external.setMinimumContentsLength(14)
         self.external.addItem(tr("Tavuro  (built in, default)"), "")
-        for key, path in externals.installed().items():
+        for key, path in externals.known().items():
             self.external.addItem(externals.PLAYERS[key][0], key)
         self.external.addItem(tr("Another program…"), externals.CUSTOM)
         self.external.currentIndexChanged.connect(self._external_changed)
@@ -615,9 +672,26 @@ class SettingsDialog(PrefsDialog):
         layout.addLayout(buttons)
         self._load(self.prefs)
 
+    def _set(self, key, value):
+        if key not in RESTART_KEYS:
+            super()._set(key, value)
+        elif not self._loading:
+            self.picked[key] = value
+            self._update_enabled()
+
     def _update_enabled(self):
         super()._update_enabled()
-        self.apply_button.setEnabled(rtl.would_change(self.prefs["language"], self.prefs["layout_direction"]))
+        self.apply_button.setEnabled(any(self.prefs[k] != v for k, v in self.picked.items())
+                                     or rtl.would_change(*(self.picked[k] for k in RESTART_KEYS)))
+        on = [k for k in TAB_KEYS if self.prefs[k]]
+        for key, box in self.tab_boxes.items():
+            box.setEnabled(on != [key])
+
+    def _apply(self):
+        self.prefs.update(self.picked)
+        self._update_enabled()
+        self.changed.emit(dict(self.prefs))
+        self.applyRequested.emit()
 
     def set_pin_state(self, has_pin):
         self.pin_state.setText(tr("A PIN is set.") if has_pin else tr("No PIN is set: nothing is locked."))
@@ -637,6 +711,8 @@ class SettingsDialog(PrefsDialog):
     def _load(self, prefs):
         self._loading = True
         self._load_combos(prefs)
+        for key, box in self.tab_boxes.items():
+            box.setChecked(prefs[key])
         self.clock.setChecked(prefs["show_clock"])
         self.autoplay.setChecked(prefs["autoplay_next"])
         self.autoplay_catchup.setChecked(prefs["autoplay_catchup"])
@@ -645,6 +721,7 @@ class SettingsDialog(PrefsDialog):
         self.keep_awake.setChecked(prefs["record_keep_awake"])
         self.smooth.setChecked(prefs["smooth_motion"])
         self.vsr.setChecked(prefs["super_resolution"])
+        self.deinterlace.setChecked(prefs["deinterlace"])
         self.external_live.setChecked(prefs["external_live"])
         i = self.external.findData(prefs["external_player"])
         self.external.setCurrentIndex(max(0, i))
@@ -692,6 +769,7 @@ class SettingsDialog(PrefsDialog):
         self.folder_label.setText(i18n.shown(record_folder(self.prefs)))
 
     def _restore(self):
-        self.prefs = dict(DEFAULTS)
-        self._load(self.prefs)
+        self.prefs = {**DEFAULTS, **{k: self.prefs[k] for k in RESTART_KEYS}}
+        self.picked = {k: DEFAULTS[k] for k in RESTART_KEYS}
+        self._load({**self.prefs, **self.picked})
         self.changed.emit(dict(self.prefs))
