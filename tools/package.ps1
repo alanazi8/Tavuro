@@ -6,14 +6,18 @@ $iscc = @("$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe", "${env:ProgramFile
     Where-Object { Test-Path $_ } | Select-Object -First 1
 if (-not $iscc) { throw "Inno Setup 6 is missing: winget install --id JRSoftware.InnoSetup -e --scope user" }
 if (git status --porcelain) {
-    throw "Commit the source first: the Mac zip and GitHub's source download are made from the last commit"
+    throw "Commit the source first: the Mac app and GitHub's source download are made from the last commit"
 }
 # Written by hand for each version.
 $news = (Get-Content installer\whats-new.md -Raw -Encoding utf8).Trim()
 if ($news -notmatch "(?m)^## What's new in $([regex]::Escape($version))\s*$") { throw "installer\whats-new.md isn't about $version" }
 
-.\build.ps1
 New-Item -ItemType Directory -Force release | Out-Null
+# First, because it stops when GitHub hasn't built these files yet.
+& .\.venv\Scripts\python.exe tools\mac_build.py
+if ($LASTEXITCODE -ne 0) { throw "There is no Mac app for this release" }
+
+.\build.ps1
 
 function New-Zip($folder, $zip) {
     if (Test-Path $zip) { Remove-Item $zip }
@@ -35,18 +39,6 @@ Copy-Item installer\windows-start-here.txt (Join-Path $app "START HERE.txt")
 Copy-Item installer\portable.txt $app
 New-Zip $app "release\Tavuro-Portable.zip"
 Remove-Item $stage -Recurse -Force
-
-$mac = "release\Tavuro-Mac.zip"
-if (Test-Path $mac) { Remove-Item $mac }
-git archive --format=zip --prefix=Tavuro/ -o $mac HEAD `
-    LICENSE README.md README.ar.md THIRD-PARTY-NOTICES.md licenses assets main.py requirements.txt run-macos.sh tavuro
-if ($LASTEXITCODE -ne 0) { throw "git archive failed" }
-Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
-$archive = [IO.Compression.ZipFile]::Open((Resolve-Path $mac), "Update")
-try {
-    [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, (Resolve-Path installer\mac-start-here.txt),
-        "Tavuro/START HERE.txt") | Out-Null
-} finally { $archive.Dispose() }
 
 # The text of the release's page. The app's own source is GitHub's "Source code" download; the page and SOURCES.txt in
 # the app link the rest, as the GPL asks.

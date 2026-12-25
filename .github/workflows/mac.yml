@@ -2,7 +2,7 @@
 name: Mac app
 on:
   push:
-    branches: [mac-app]
+    branches: [dev/beta, mac-app]
   workflow_dispatch:
 permissions:
   contents: read
