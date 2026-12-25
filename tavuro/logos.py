@@ -28,15 +28,19 @@ def image_format(head):
 class LogoCache(QObject):
     changed = Signal()
 
-    def __init__(self, parent=None, size=QSize(64, 40), cache_name="logo-cache", max_pixmaps=MAX_PIXMAPS):
+    def __init__(self, parent=None, size=QSize(64, 40), cache_name="logo-cache", max_pixmaps=MAX_PIXMAPS,
+                 network=None):
         super().__init__(parent)
         self._size = size
         self._max_pixmaps = max_pixmaps
-        self._nam = QNetworkAccessManager(self)
-        disk = QNetworkDiskCache(self)
-        disk.setCacheDirectory(str(data_dir() / cache_name))
-        disk.setMaximumCacheSize(200 * 1024 * 1024)
-        self._nam.setCache(disk)
+        if network is not None:  # the same pictures in another size
+            self._nam = network._nam
+        else:
+            self._nam = QNetworkAccessManager(self)
+            disk = QNetworkDiskCache(self)
+            disk.setCacheDirectory(str(data_dir() / cache_name))
+            disk.setMaximumCacheSize(200 * 1024 * 1024)
+            self._nam.setCache(disk)
         self._pixmaps = OrderedDict()
         self._queue = deque()
         self._waiting = set()

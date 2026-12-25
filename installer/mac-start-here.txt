@@ -1,12 +1,15 @@
-Tavuro for Mac: how to start it
-===============================
+Tavuro on an Intel Mac or macOS 14: how to start it
+===================================================
+
+With an M1 or newer and macOS 15 or later, use the Mac app (Tavuro-Mac.zip) instead: it needs none of this.
 
 Tavuro is an IPTV player: it plays the channels, TV guide, catch-up, movies and series
 from your own provider (an Xtream Codes account or an M3U playlist). It comes with no channels
 of its own.
 
 You need: a Mac with macOS 14 or later (Apple Silicon or Intel) and an internet connection.
-Setting up takes about 10 minutes the first time. After that, opening it takes seconds.
+Homebrew no longer supports these Macs, so the first setup can take hours, and it may not work.
+After that, opening it takes seconds.
 
 
 1. Install Homebrew (once)
@@ -25,7 +28,7 @@ the video player (mpv). Skip this step if you already have it.
 
 2. Unzip Tavuro
 ---------------
-Double-click the zip file. You get a folder called Tavuro. Move it somewhere you'll keep
+Double-click the zip file. You get a folder whose name starts with Tavuro. Move it somewhere you'll keep
 it, for example your Documents folder.
 
 
@@ -39,7 +42,7 @@ it, for example your Documents folder.
         bash run-macos.sh
 
 The first time, this installs Python and mpv with Homebrew and Tavuro's own parts
-(a few minutes, about 350 MB). Then Tavuro opens.
+(on these Macs it can take hours). Then Tavuro opens.
 
 Every time you want to use it later, repeat step 3 (cd to the folder, then bash run-macos.sh).
 Keep the Terminal window open while you watch: closing it closes Tavuro.

@@ -11,8 +11,6 @@ import sys
 from importlib.metadata import distribution, version
 from pathlib import Path
 
-import pefile
-
 ROOT = Path(__file__).resolve().parent.parent
 # Which files of the build belong to which part of THIRD-PARTY-NOTICES.md.
 PARTS = {
@@ -28,9 +26,21 @@ PARTS = {
     "Python": r"python3\d*\.dll|[a-z_0-9]+\.pyd",
 }
 PACKAGES = ("cryptography", "cffi", "mpv", "tzdata", "pyinstaller")
+# In the package's "licenses" folder, or next to its other details in packages made with older tools.
+PACKAGE_LICENSE = re.compile(r"[^/]+\.dist-info/(licenses/(?!licenses/).+|(LICEN[CS]E|COPYING|NOTICE)[^/]*)")
+
+
+def package_texts(out, packages):
+    for package in packages:
+        texts = [f for f in distribution(package).files if PACKAGE_LICENSE.fullmatch(f.as_posix())]
+        if not texts:
+            sys.exit(f"{package} came without its license text")
+        for f in texts:
+            shutil.copy(f.locate(), out / f"{package}-{f.name}{'' if f.suffix else '.txt'}")
 
 
 def openssl_versions(internal):
+    import pefile
     found = []
     for path in sorted(internal.glob("libcrypto-3*.dll")):
         pe = pefile.PE(str(path), fast_load=True)
@@ -54,13 +64,7 @@ def main():
     shutil.copytree(ROOT / "licenses", out)
     shutil.copy(ROOT / "vendor" / "libmpv-licenses.txt", out)
     shutil.copy(Path(sys.base_prefix) / "LICENSE.txt", out / "Python-LICENSE.txt")
-    for package in PACKAGES:
-        texts = [f for f in distribution(package).files if ".dist-info/licenses/" in f.as_posix()
-                 and "/licenses/licenses/" not in f.as_posix()]
-        if not texts:
-            sys.exit(f"{package} came without its license text")
-        for f in texts:
-            shutil.copy(f.locate(), out / f"{package}-{f.name}{'' if f.suffix else '.txt'}")
+    package_texts(out, PACKAGES)
 
     git = lambda *a: subprocess.run(["git", *a], capture_output=True, text=True, cwd=ROOT).stdout.strip()
     app_version = re.search(r'APP_VERSION = "(.+)"', (ROOT / "tavuro" / "__init__.py").read_text("utf-8"))[1]
