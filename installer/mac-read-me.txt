@@ -6,7 +6,7 @@ For Macs with Apple silicon (M1 or newer) and macOS 15 or later.
 
 Install
 -------
-1. Drag Tavuro onto the Applications folder in this window.
+1. Drag Tavuro into the Applications folder.
 2. Open Tavuro from your Applications folder. The first time, macOS stops it, because the app
    isn't signed with a paid Apple certificate. Click Done (not Move to Trash).
 3. Open System Settings > Privacy & Security and scroll down to Security.
