@@ -207,7 +207,7 @@ class Lists(unittest.TestCase):
         QTest.keyClick(grid, Qt.Key_Right)
         self.assertEqual(grid.currentIndex().row(), 1)
 
-    def test_search_row_arrows_and_wheel(self):
+    def test_search_row_arrows(self):
         row, model = self.view(ResultRow, 40)
         row.resize(300, 80)
         row.show()
@@ -217,9 +217,12 @@ class Lists(unittest.TestCase):
         QTest.keyClick(row, Qt.Key_Left)
         self.assertEqual(row.currentIndex().row(), 1)
         before = row.visualRect(model.index(20, 0)).x()
-        row.wheelEvent(QWheelEvent(QPointF(5, 5), QPointF(5, 5), QPoint(), QPoint(0, -120), Qt.NoButton,
-                                   Qt.NoModifier, Qt.NoScrollPhase, False))
+        row.slide(1)
+        QTest.qWait(500)
         self.assertGreater(row.visualRect(model.index(20, 0)).x(), before)  # later items come in from the left
+        row.slide(-1)
+        QTest.qWait(500)
+        self.assertEqual(row.horizontalScrollBar().value(), 0)
 
     def test_remove_a_recent_search(self):
         rect = QRect(0, 0, 200, 30)
