@@ -611,7 +611,8 @@ class VideoView(_Surface):
             if height and screen is not None and decoding.startswith("d3d11va") and not decoding.endswith("copy"):
                 screen_h = screen.size().height() * screen.devicePixelRatio()
                 if screen_h / height >= VSR_MIN_GAIN:
-                    factor = round(min(4.0, screen_h / height), 2)
+                    # Exact, or the picture misses the screen by a few pixels and is resized (and softened) again.
+                    factor = round(min(4.0, screen_h / height), 5)
         if factor == self._vsr:
             return
         try:  # async: rebuilding mpv's video pipeline must never keep the window waiting
@@ -625,7 +626,7 @@ class VideoView(_Surface):
             self._vsr = None
 
     def super_resolution_text(self):
-        return f"RTX Super Resolution ×{self._vsr:g}" if self._vsr else ""
+        return f"RTX Super Resolution ×{self._vsr:.3g}" if self._vsr else ""
 
     def set_decoder(self, mode):
         self._mpv["hwdec"] = HWDEC.get(mode, HWDEC["hardware"])
