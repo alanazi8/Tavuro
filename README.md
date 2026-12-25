@@ -30,7 +30,7 @@ https://github.com/user-attachments/assets/8dcfca5f-5380-4388-ab49-aecd00bfa31c
 
 ## Start here
 
-1. [Download Tavuro](../../releases/latest/download/Tavuro-Setup.exe), open the file and follow the steps.
+1. Download Tavuro for [Windows](../../releases/latest/download/Tavuro-Setup.exe), open the file and follow the steps. On a [Mac](../../releases/latest/download/Tavuro-Mac.zip), unzip it and drag Tavuro into Applications.
 2. Add your provider: an **Xtream Codes account** (server, username and password) or an **M3U playlist** (a link or a file).
 3. Pick a channel and press <kbd>Enter</kbd>. Press it again for fullscreen, or <kbd>F1</kbd> for all the shortcuts.
 
@@ -71,7 +71,7 @@ Tavuro isn't signed with a paid certificate, so Windows says "Windows protected 
 
 - **Tavuro-Setup.exe** is the one for most people.
 - **Tavuro-Portable.zip** runs without installing, from any folder or a USB stick. It keeps its playlists and settings in its own folder.
-- **Tavuro-Mac.zip** is for a Mac with an M1 or newer and macOS 15 or later. Unzip it and drag Tavuro into Applications.
+- **Tavuro-Mac.zip** is for a Mac with an M1 or newer and macOS 15 or later. Unzip it and drag Tavuro into Applications. For an older Mac, see [Mac and Linux](#mac-and-linux).
 
 You never need `update.json`: the app reads it to find new versions.
 
