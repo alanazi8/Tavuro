@@ -36,10 +36,16 @@ class MacBuild(unittest.TestCase):
 
     def test_only_a_build_that_passed_with_the_same_files(self):
         run = lambda n, conclusion="success", event="push": dict(id=n, head_sha=f"c{n}", conclusion=conclusion, event=event)
-        trees = {"c1": "old", "c2": "now", "c3": "now", "c4": "now", "c5": ""}
         runs = [run(5), run(4, event="pull_request"), run(3, "failure"), run(2), run(1)]
-        self.assertEqual(mac_build.find(runs, "now", trees.get)["id"], 2)
-        self.assertIsNone(mac_build.find(runs, "other", trees.get))
+        self.assertEqual(mac_build.find(runs, lambda c: c in ("c2", "c3", "c4"))["id"], 2)
+        self.assertIsNone(mac_build.find(runs, lambda c: False))
+
+    def test_texts_do_not_need_a_new_build_but_the_app_does(self):
+        self.assertTrue(mac_build.same_app("HEAD"))
+        self.assertFalse(mac_build.same_app("no-such-commit"))
+        for path in mac_build.NOT_IN_IT:
+            self.assertTrue((ROOT / path).exists(), path)
+            self.assertFalse(path.startswith(("tavuro", "main.py", "build-macos", "requirements", "licenses")))
 
 
 if __name__ == "__main__":
