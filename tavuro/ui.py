@@ -166,7 +166,7 @@ class ChannelDelegate(QStyledItemDelegate):
 
         x = r.left() + t.px(8)
         num_w = t.px(34)
-        p.setFont(t.font(10.5, QFont.DemiBold, "num"))
+        p.setFont(t.font(10.5, QFont.DemiBold, "digits"))
         p.setPen(t.accent_text if playing and not spot else dim)
         p.drawText(QRect(x, r.top(), num_w, r.height()), Qt.AlignVCenter | Qt.AlignRight, str(row["num"]))
         x += num_w + t.px(14)
@@ -275,7 +275,7 @@ class CategoryDelegate(QStyledItemDelegate):
             painter, place = rtl.glyph(p, QRect(x, r.center().y() - icon_h // 2, icon_w, icon_h))
             icon.paint(painter, place, Qt.AlignCenter, mode)
         x += icon_w + t.px(10)
-        count_font = t.font(9, QFont.Normal, "num")
+        count_font = t.font(9, QFont.Normal, "digits")
         count_w = QFontMetrics(count_font).horizontalAdvance(count) if count else 0
         right = r.right() - t.px(12)
         font = t.font(10, QFont.DemiBold if kind in ("pinned", "folder", "folder_open") else QFont.Normal)
@@ -910,7 +910,7 @@ def idle_card(width, height):
     p.setPen(QColor(236, 234, 229))
     p.drawText(QRect(0, 0, image.width(), int(40 * scale)), Qt.AlignCenter, tr("Nothing playing"))
     hints = (("Enter", tr("play the channel")), ("Enter", tr("again for fullscreen")), ("Ctrl G", tr("TV guide")))
-    key_font, text_font = fonts.make("num", QFont.DemiBold), fonts.make("ui")
+    key_font, text_font = fonts.make("digits", QFont.DemiBold), fonts.make("ui")
     key_font.setPixelSize(int(13 * scale))
     text_font.setPixelSize(int(14 * scale))
     kfm, tfm = QFontMetrics(key_font), QFontMetrics(text_font)
@@ -3772,7 +3772,7 @@ class MainWindow(QMainWindow):
             return
         days = row["archive_days"]
         clean, tags = name_and_tags(row["name"])
-        number = (f'<span dir="ltr" style="font-family:{css_family("num")}; color:{THEME.dim.name()}">'
+        number = (f'<span dir="ltr" style="font-family:{css_family("digits")}; color:{THEME.dim.name()}">'
                   f'{html.escape(str(row["num"]))}</span>&nbsp;&nbsp;&nbsp;')
         self.info_title.setText(i18n.rich(number + i18n.iso(html.escape(clean))))
         meta = list(tags) + ([trn("Catch-up, {n} day", "Catch-up, {n} days", days)] if days else [])
