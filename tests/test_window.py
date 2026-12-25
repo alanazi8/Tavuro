@@ -55,6 +55,9 @@ class MainWindow(unittest.TestCase):
     def test_the_search_above_the_categories(self):
         self.check("categories_check")
 
+    def test_tabs_can_be_hidden(self):
+        self.check("tabs_check")
+
 
 if __name__ == "__main__":
     unittest.main()

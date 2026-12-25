@@ -1,12 +1,14 @@
+import html
+
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton, QScrollArea,
     QVBoxLayout, QWidget,
 )
 
-from . import APP_NAME, APP_VERSION, i18n, icons, rtl
+from . import APP_NAME, APP_VERSION, REPOSITORY, i18n, icons, rtl
 from .i18n import tr
-from .common import THEME
+from .common import THEME, open_repository
 
 SECTIONS = [
     (tr("Getting around"), "all", [
@@ -153,10 +155,14 @@ class HelpDialog(QDialog):
         layout.addWidget(scroll, 1)
 
         foot = QHBoxLayout()
-        foot.addWidget(QLabel(tr("{app} {version}  ·  Free software (GNU GPL v3 or later), no warranty: see "
-                              "LICENSE next to the app  ·  A player only: it comes with no channels",
-                                 app=APP_NAME, version=APP_VERSION),
-                              objectName="Dim", wordWrap=True), 1)
+        about = html.escape(tr("{app} {version}  ·  Free software (GNU GPL v3 or later), no warranty: see "
+                               "LICENSE next to the app  ·  A player only: it comes with no channels",
+                               app=APP_NAME, version=APP_VERSION)).replace("  ", "&nbsp; ")
+        link = f'<a href="{REPOSITORY}" style="color:{THEME.dim.name()}">{APP_VERSION}</a>'
+        self.about = QLabel(i18n.rich(about.replace(APP_VERSION, link, 1)), objectName="Dim", wordWrap=True,
+                            textFormat=Qt.RichText)
+        self.about.linkActivated.connect(lambda _url: open_repository())
+        foot.addWidget(self.about, 1)
         foot.addWidget(QPushButton(tr("Legal notice"), clicked=self.show_notice))
         logs = QPushButton(tr("Open logs folder"), clicked=self._open_logs)
         logs.setToolTip(tr("tavuro.log, and freeze.log or crash.log if Tavuro ever froze or crashed. "
