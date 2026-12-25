@@ -40,7 +40,7 @@ The same Python packages, and on top of them:
 |---|---|---|
 | **keyring** | MIT | https://github.com/jaraco/keyring |
 
-On Linux, libmpv comes from the system's own package (for example `libmpv2`), under its distribution's license terms. On macOS it comes from Homebrew.
+On Linux, libmpv comes from the system's own package (for example `libmpv2`), under its distribution's license terms. On macOS it comes from Homebrew; the Mac app has it inside, and its `SOURCES.txt` lists every part.
 
 ## Data
 

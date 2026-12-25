@@ -18,7 +18,7 @@
 </p>
 
 <p align="center" dir="rtl">
-  &rlm;Windows 10 و11 · macOS 14 أو أحدث · Linux<br>
+  &rlm;Windows 10 و11 · macOS 15 أو أحدث · Linux<br>
   <strong>العربية</strong> · <a href="README.md">English</a>
 </p>
 
@@ -77,7 +77,7 @@ https://github.com/user-attachments/assets/c7a2dda4-f6be-435f-b0ba-442654302bff
 
 - &rlm;**Tavuro-Setup.exe** يناسب معظم الناس.
 - &rlm;**Tavuro-Portable.zip** يعمل بلا تثبيت من أي مجلد أو من ذاكرة USB، ويحفظ قوائم التشغيل والإعدادات في مجلده.
-- &rlm;**Tavuro-Mac.zip** لأجهزة Mac، والخطوات في الملف <code dir="ltr">START HERE.txt</code> داخله (بالإنجليزية).
+- &rlm;**Tavuro-Mac.zip** لأجهزة Mac بمعالج M1 أو أحدث ونظام macOS 15 أو أحدث. فُك ضغطه ثم اسحب Tavuro إلى مجلد التطبيقات (Applications).
 
 لا تحتاج إلى الملف <code dir="ltr">update.json</code>، فالتطبيق يقرؤه بنفسه ليعرف الإصدارات الجديدة.
 
@@ -119,11 +119,20 @@ https://github.com/user-attachments/assets/c7a2dda4-f6be-435f-b0ba-442654302bff
 ## &rlm;Mac وLinux
 
 <details>
-<summary><strong>&rlm;macOS 14 أو أحدث</strong></summary>
+<summary><strong>تطبيق Mac لا يفتح</strong></summary>
 
 <br>
 
-ثبّت [Homebrew](https://brew.sh)، ثم شغّل الأمر التالي داخل مجلد Tavuro كلما أردت فتح التطبيق:
+لأن التطبيق غير موقّع بشهادة Apple المدفوعة، يوقفه macOS في المرة الأولى. اختر **Done** (تم)، ثم افتح **System Settings** (إعدادات النظام) › **Privacy & Security** (الخصوصية والأمن)، وانزل إلى الأسفل واختر **Open Anyway** (الفتح على أي حال).
+
+</details>
+
+<details>
+<summary><strong>أجهزة Mac بمعالج Intel أو بنظام macOS 14</strong></summary>
+
+<br>
+
+يحتاج تطبيق Mac إلى معالج M1 أو أحدث ونظام macOS 15. على الأجهزة الأخرى يعمل Tavuro من الشيفرة المصدرية: نزّل **Source code (zip)** من [صفحة الإصدارات](../../releases/latest) وثبّت [Homebrew](https://brew.sh)، ثم شغّل الأمر التالي داخل مجلد Tavuro كلما أردت فتح التطبيق:
 
 <div dir="ltr">
 
