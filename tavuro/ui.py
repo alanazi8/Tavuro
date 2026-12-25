@@ -43,7 +43,8 @@ from .recordings import RecordingsDialog, open_folder
 from .player import PICTURE_MODES, SPEEDS, SUBTITLE_FILES, VideoView, speed_text, started_text, track_label, track_name
 from .search import ProgrammeTileDelegate, SearchPage
 from .updates import UpdateCard, UpdateError, Updates, start_installer
-from .settings import SUB_KEYS, SettingsDialog, SubtitleDialog, load_prefs, record_folder, save_prefs
+from .settings import (RESTART_KEYS, SUB_KEYS, TAB_KEYS, SettingsDialog, SubtitleDialog, load_prefs, record_folder,
+                       save_prefs)
 from .vod import (EpisodeDelegate, HintListView, InfoFetcher, PosterDelegate, PosterGrid, Transport, VodDetail,
                   needs_info)
 
@@ -1905,7 +1906,8 @@ class MainWindow(QMainWindow):
         self._reload_sources(initial=True)
         tab = self.settings.value("tab", LIVE)
         if tab in (db.MOVIE, db.SERIES):
-            self.set_tab(tab)
+            self._go_to(tab)
+        self._leave_hidden_tab()
         self._check_tab_button()
         QTimer.singleShot(0, self._startup)
 
@@ -1932,10 +1934,7 @@ class MainWindow(QMainWindow):
             button = QPushButton(label, objectName="Tab", checkable=True)
             button.setFocusPolicy(Qt.NoFocus)
             button.setCursor(Qt.PointingHandCursor)
-            if key == LIVE:
-                button.clicked.connect(lambda: self.set_live_view("list"))
-            else:
-                button.clicked.connect(lambda _=False, k=key: self.set_tab(k))
+            button.clicked.connect(lambda _=False, k=key: self._go_to(k))
             self.tab_group.addButton(button)
             self.tab_buttons[key] = button
             top.addWidget(button)
@@ -1944,7 +1943,7 @@ class MainWindow(QMainWindow):
                 self.guide_button.setFocusPolicy(Qt.NoFocus)
                 self.guide_button.setCursor(Qt.PointingHandCursor)
                 self.guide_button.setToolTip(tr("Every channel's programs on a timeline (Ctrl+G)"))
-                self.guide_button.clicked.connect(lambda: self.set_live_view(GUIDE))
+                self.guide_button.clicked.connect(lambda: self._go_to(GUIDE))
                 self.tab_group.addButton(self.guide_button)
                 top.addWidget(self.guide_button)
         self.search_tab = QPushButton(tr("Search"), objectName="Tab", checkable=True)
@@ -2280,9 +2279,35 @@ class MainWindow(QMainWindow):
         QShortcut(QKeySequence("Shift+F5"), self, activated=self.refresh_all)
         QShortcut(QKeySequence("Ctrl+,"), self, activated=self.open_settings)
         for i, (key, _label) in enumerate(TABS, 1):
-            QShortcut(QKeySequence(f"Ctrl+{i}"), self, activated=lambda k=key: (
-                self.set_live_view("list") if k == LIVE else self.set_tab(k)))
-        QShortcut(QKeySequence("Ctrl+G"), self, activated=lambda: self.set_live_view(GUIDE))
+            QShortcut(QKeySequence(f"Ctrl+{i}"), self, activated=lambda k=key: self._go_to(k))
+        QShortcut(QKeySequence("Ctrl+G"), self, activated=lambda: self._go_to(GUIDE))
+
+    def _place(self):
+        """Which of the tabs at the top this is; "tab_" and this is its setting."""
+        return GUIDE if self.tab == LIVE and self.live_view == GUIDE else self.tab
+
+    def _go_to(self, place):
+        if not self.prefs[f"tab_{place}"]:
+            return
+        if place in (LIVE, GUIDE):
+            self.set_live_view(GUIDE if place == GUIDE else "list")
+        else:
+            self.set_tab(place)
+
+    def _show_tabs(self):
+        for place, button in (*self.tab_buttons.items(), (GUIDE, self.guide_button)):
+            button.setVisible(self.prefs[f"tab_{place}"])
+        self.topbar.fit()
+
+    def _leave_hidden_tab(self):
+        if self.prefs[f"tab_{self._place()}"]:
+            return
+        searched = self.search.text() if self.searching else ""
+        self._go_to(next(k for k in TAB_KEYS if self.prefs[k]).removeprefix("tab_"))
+        if searched:  # it stays open, now in front of the other tab
+            self.search.setText(searched)
+            self.search_timer.stop()
+            self._on_search_changed()
 
     def set_tab(self, tab):
         if self.fullscreen:
@@ -2325,10 +2350,8 @@ class MainWindow(QMainWindow):
         self._update_refresh_tip()
         if self.searching:
             self.search_tab.setChecked(True)
-        elif self.tab == LIVE and self.live_view == GUIDE:
-            self.guide_button.setChecked(True)
         else:
-            self.tab_buttons[self.tab].setChecked(True)
+            (self.guide_button if self._place() == GUIDE else self.tab_buttons[self.tab]).setChecked(True)
 
     def set_live_view(self, view):
         if self.fullscreen:
@@ -2348,6 +2371,7 @@ class MainWindow(QMainWindow):
             else:
                 self._default_splitter_sizes(self._layout())
             self.middle.setCurrentWidget(self._live_page())
+            self._update_welcome()
             self._sync_guide()
         self.settings.setValue("live_view", self.live_view)
         self._check_tab_button()
@@ -2374,8 +2398,9 @@ class MainWindow(QMainWindow):
         self._auto_update(opening=True)
         self._read_groups()
         last = self.settings.value("channel")
-        # Not when live TV goes to another player: that would open by itself at every start.
-        if last and self.source_id is not None and self.prefs["play_last_channel"] and not self._external(live=True):
+        # Not when live TV goes to another player: that would open by itself at every start. Nor when it's hidden.
+        if last and self.source_id is not None and self.prefs["play_last_channel"] and not self._external(live=True) \
+                and (self.prefs["tab_live"] or self.prefs["tab_guide"]):
             if self.tab == LIVE and not self.loader.busy(LIVE):
                 self._play_by_name(self.model.rows, last)
             else:
@@ -5383,7 +5408,7 @@ class MainWindow(QMainWindow):
                 # A quick second click on the bar is another seek, not "leave fullscreen".
                 "MBTN_LEFT_DBL": lambda: self._start_drag() or self._double_click_video(),
                 "ESC": leave, "BS": leave, "f": leave,
-                "g": lambda: self.set_live_view(GUIDE),
+                "g": lambda: self._go_to(GUIDE),
             }.get(name)
         elif self.fullscreen:
             action = {
@@ -5392,7 +5417,7 @@ class MainWindow(QMainWindow):
                 "ENTER": self.banner.show, "i": self.banner.toggle, "MBTN_LEFT": self._click_video,
                 "ESC": leave, "BS": leave, "f": leave, "MBTN_LEFT_DBL": self._double_click_video,
                 "LEFT": lambda: self._change_volume(-5), "RIGHT": lambda: self._change_volume(5),
-                "g": lambda: self.set_live_view(GUIDE),
+                "g": lambda: self._go_to(GUIDE),
             }.get(name)
         else:
             action = {
@@ -5581,7 +5606,8 @@ class MainWindow(QMainWindow):
             super().keyPressEvent(event)
 
     def _focus_middle(self):
-        self.activateWindow()
+        if self.settings_dialog is None:  # a tab hidden in Settings changes the page behind it
+            self.activateWindow()
         if self.middle.currentWidget() is self.search_page:
             if not self.search_page.focus_current():
                 self.search.setFocus()
@@ -5694,13 +5720,12 @@ class MainWindow(QMainWindow):
         dialog.restoreRequested.connect(lambda: self.restore_backup(dialog))
         self.settings_dialog = dialog
         self._show_guide_info(dialog)
-        language = lambda: (self.prefs["language"], self.prefs["layout_direction"])
-        asked, restart = None, False
+        restart = False
 
         def apply():
-            nonlocal asked, restart
+            nonlocal restart
             save_prefs(self.settings, self.prefs)
-            asked, restart = language(), self._offer_restart(dialog)
+            restart = rtl.would_change(*(self.prefs[k] for k in RESTART_KEYS)) and self._offer_restart(dialog)
             if restart:
                 dialog.accept()
 
@@ -5709,8 +5734,6 @@ class MainWindow(QMainWindow):
         self.settings_dialog = None
         if not self._restored:  # a restore wrote the backup's settings: keep them
             save_prefs(self.settings, self.prefs)
-            if not restart and rtl.would_change(*language()) and language() != asked:  # closed without Apply
-                restart = self._offer_restart(self)
             if restart:
                 self._quitting = True
                 self._restart()
@@ -5936,6 +5959,10 @@ class MainWindow(QMainWindow):
         if not initial and old.get("player_side") != prefs["player_side"]:
             for _layout, key in SPLITTER_KEYS:
                 self.settings.remove(key)
+        if changed(*TAB_KEYS):
+            self._show_tabs()
+            if not initial:
+                self._leave_hidden_tab()
         self.guide_view.set_past_days(prefs["guide_past_days"])
         self.poster_delegate.show_imdb = self.detail.show_imdb = prefs["imdb"]
         if not initial and changed("imdb"):

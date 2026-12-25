@@ -6,11 +6,11 @@ import unicodedata
 from datetime import date, datetime, timedelta
 from functools import lru_cache
 
-from PySide6.QtCore import QPointF, QRectF, QSize, QSizeF, QStringListModel, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QImage, QPainter, QPen
+from PySide6.QtCore import QPointF, QRectF, QSize, QSizeF, QStringListModel, Qt, QUrl, Signal
+from PySide6.QtGui import QColor, QDesktopServices, QFont, QFontMetrics, QImage, QPainter, QPen
 from PySide6.QtWidgets import QLabel, QStyle
 
-from . import fonts, i18n, rtl
+from . import REPOSITORY, fonts, i18n, rtl
 from .banner import clock_text
 from .db import data_dir
 from .i18n import tr
@@ -24,6 +24,10 @@ def run(window, *where):
     result = window.exec(*where)
     window.deleteLater()  # its values can still be read: it goes once the caller is done
     return result
+
+
+def open_repository():
+    QDesktopServices.openUrl(QUrl(REPOSITORY))
 
 
 def rich_safe(text):
@@ -284,6 +288,9 @@ QPushButton#Ghost {{ background: transparent; border: 1px solid transparent; col
     padding: {px(7)}px {px(12)}px; }}
 QPushButton#Ghost:hover {{ background: {c['hover2']}; color: {c['text']}; }}
 QPushButton#Ghost:checked {{ color: {c['text']}; }}
+QPushButton#Link {{ background: transparent; border: none; color: {c['dim']}; font-size: {pt(8.5)};
+    padding: {px(4)}px {px(8)}px; text-decoration: underline; }}
+QPushButton#Link:hover, QPushButton#Link:focus {{ color: {c['text']}; }}
 
 QPushButton#Tab {{ background: transparent; border: none; border-bottom: 2px solid transparent; border-radius: 0;
     color: {c['dim']}; {font('display', 600)} font-size: {pt(11)};
@@ -316,7 +323,8 @@ QProgressBar#Busy::chunk {{ background: {c['accent']}; border-radius: 2px; }}
 
 #Hero {{ {font('display', 700)} font-size: {pt(26)}; }}
 #Lead {{ font-size: {pt(12)}; color: {c['dim']}; }}
-QListWidget#SettingsNav {{ background: {c['panel']}; border-radius: {px(14)}px; padding: {px(8)}px; }}
+QWidget#SettingsSide {{ background: {c['panel']}; border-radius: {px(14)}px; }}
+QListWidget#SettingsNav {{ background: transparent; padding: {px(8)}px; }}
 QListWidget#SettingsNav::item {{ padding: {px(10)}px {px(12)}px; border-{tick}: 3px solid transparent; }}
 QListWidget#SettingsNav::item:hover {{ background: {c['hover']}; }}
 QListWidget#SettingsNav::item:selected {{ background: {c['hover2']}; color: {c['text']}; border-{tick}-color: {c['accent']}; }}

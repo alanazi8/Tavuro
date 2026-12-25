@@ -9,14 +9,14 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QWidget,
 )
 
-from . import externals, i18n, icons, rtl
+from . import APP_VERSION, externals, i18n, icons, rtl
 from .i18n import tr, trn
-from .common import ACCENTS, DENSITIES, POSTER_SIZES, THEME, TEXT_SIZES, THEMES
+from .common import ACCENTS, DENSITIES, POSTER_SIZES, THEME, TEXT_SIZES, THEMES, open_repository
 from .db import DEFAULT_PAST_DAYS, DEFAULT_UPDATE_DAYS, GUIDE_PAST_DAYS, PART_NAMES, PARTS, UPDATE_CHOICES
 
 DEFAULTS = dict(
     language="", layout_direction="", theme="dark", accent="amber", text_scale=100, poster="medium",
-    density="comfortable", player_side="right",
+    density="comfortable", player_side="right", tab_live=True, tab_guide=True, tab_movie=True, tab_series=True,
     hdr_output="auto", smooth_motion=False, picture_quality="standard", super_resolution=False, deinterlace=True,
     external_player="", external_player_path="", external_live=False,
     banner_secs=3, seek_step=10, show_clock=True, record_folder="", record_keep_awake=True, close_to_tray=False,
@@ -40,6 +40,8 @@ SUB_BACKGROUNDS = [(tr("None  (default)"), "none"), (tr("Black box, white text")
                    (tr("White box, black text"), "white")]
 SUB_BG_OPACITIES = [25, 50, 75, 90, 100]
 SUB_KEYS = ("sub_scale", "sub_offset", "sub_bg", "sub_bg_opacity")
+RESTART_KEYS = ("language", "layout_direction")  # as rtl.would_change takes them
+TAB_KEYS = ("tab_live", "tab_guide", "tab_movie", "tab_series")  # in their order at the top
 # mpv matches these against the stream's tags, which use either ISO 639-1 or 639-2 codes.
 LANGUAGES = [
     (tr("Arabic"), "ar,ara"), (tr("English"), "en,eng"), (tr("French"), "fr,fre,fra"), (tr("Spanish"), "es,spa"),
@@ -66,6 +68,8 @@ def load_prefs(settings):
             except (TypeError, ValueError):
                 value = default
         prefs[key] = value
+    if not any(prefs[k] for k in TAB_KEYS):  # Settings always leaves one
+        prefs.update(dict.fromkeys(TAB_KEYS, True))
     return prefs
 
 
@@ -114,7 +118,13 @@ class SideTabs(QWidget):
         self.pages = QStackedWidget()
         self.nav.currentRowChanged.connect(self._show)
         self._unfilled = {}
-        row.addWidget(self.nav)
+        side = QWidget(objectName="SettingsSide")
+        side.setAttribute(Qt.WA_StyledBackground)
+        self.side = QVBoxLayout(side)
+        self.side.setContentsMargins(0, 0, 0, 0)
+        self.side.setSpacing(0)
+        self.side.addWidget(self.nav, 1)
+        row.addWidget(side)
         row.addWidget(self.pages, 1)
 
     def addTab(self, widget, label):
@@ -140,6 +150,11 @@ class SideTabs(QWidget):
             self.pages.widget(i).setWidget(holder)
             holder.show()
         self.pages.setCurrentIndex(i)
+
+    def add_below(self, widget):
+        """At the bottom of the side panel, under the names of the pages."""
+        self.side.addWidget(widget, 0, Qt.AlignHCenter)
+        self.side.addSpacing(THEME.px(6))
 
     def count(self):
         return self.nav.count()
@@ -330,7 +345,8 @@ class SubtitleDialog(PrefsDialog):
 
 
 class SettingsDialog(PrefsDialog):
-
+    """What needs a restart (RESTART_KEYS) waits in `picked` until Apply, and closing drops it. Everything else applies
+    as it's changed."""
     applyRequested = Signal()
     clearGuide = Signal()
     updateNow = Signal(str)
@@ -342,8 +358,8 @@ class SettingsDialog(PrefsDialog):
 
     def __init__(self, prefs, parent=None):
         super().__init__(prefs, parent)
-        # Everything else applies as it's changed.
-        self.apply_button = QPushButton(tr("Apply"), objectName="Apply", clicked=lambda: self.applyRequested.emit())
+        self.picked = {k: prefs[k] for k in RESTART_KEYS}
+        self.apply_button = QPushButton(tr("Apply"), objectName="Apply", clicked=self._apply)
         self.apply_button.setToolTip(tr("For the language and the layout direction, which need a restart. Everything "
                                         "else applies right away."))
         self.setWindowTitle(tr("Settings"))
@@ -352,6 +368,11 @@ class SettingsDialog(PrefsDialog):
         layout.setContentsMargins(14, 14, 14, 14)
         tabs = self.tabs = SideTabs()
         layout.addWidget(tabs)
+        version = QPushButton(f"v{APP_VERSION}", objectName="Link", autoDefault=False, clicked=lambda: open_repository())
+        version.setFocusPolicy(Qt.TabFocus)
+        version.setCursor(Qt.PointingHandCursor)
+        version.setToolTip(tr("Open Tavuro's page on GitHub"))
+        tabs.add_below(version)
         combo = self.combo
 
         appearance, form = page()
@@ -374,6 +395,14 @@ class SettingsDialog(PrefsDialog):
             (tr("Right of the lists"), "right"), (tr("Left of the lists"), "left")])
         combo(form, tr("Poster size"), "poster", [(label, k) for k, (label, _size) in POSTER_SIZES.items()])
         combo(form, tr("Channel list"), "density", [(label, k) for k, label in DENSITIES.items()])
+        self.tab_boxes = {}
+        for key, label in zip(TAB_KEYS, (tr("Live TV"), tr("TV Guide"), tr("Movies"), tr("Series"))):
+            box = WrapCheckBox(label)
+            box.toggled.connect(lambda on, k=key: self._set(k, on))
+            form.addRow("" if self.tab_boxes else tr("Tabs at the top"), box)
+            self.tab_boxes[key] = box
+        hint(form, tr("Uncheck what you don't use. Search still finds everything, in the hidden tabs too. One tab always "
+                      "stays."))
         tabs.addTab(layout_page, tr("Layout"))
 
         player, form = page()
@@ -643,9 +672,26 @@ class SettingsDialog(PrefsDialog):
         layout.addLayout(buttons)
         self._load(self.prefs)
 
+    def _set(self, key, value):
+        if key not in RESTART_KEYS:
+            super()._set(key, value)
+        elif not self._loading:
+            self.picked[key] = value
+            self._update_enabled()
+
     def _update_enabled(self):
         super()._update_enabled()
-        self.apply_button.setEnabled(rtl.would_change(self.prefs["language"], self.prefs["layout_direction"]))
+        self.apply_button.setEnabled(any(self.prefs[k] != v for k, v in self.picked.items())
+                                     or rtl.would_change(*(self.picked[k] for k in RESTART_KEYS)))
+        on = [k for k in TAB_KEYS if self.prefs[k]]
+        for key, box in self.tab_boxes.items():
+            box.setEnabled(on != [key])
+
+    def _apply(self):
+        self.prefs.update(self.picked)
+        self._update_enabled()
+        self.changed.emit(dict(self.prefs))
+        self.applyRequested.emit()
 
     def set_pin_state(self, has_pin):
         self.pin_state.setText(tr("A PIN is set.") if has_pin else tr("No PIN is set: nothing is locked."))
@@ -665,6 +711,8 @@ class SettingsDialog(PrefsDialog):
     def _load(self, prefs):
         self._loading = True
         self._load_combos(prefs)
+        for key, box in self.tab_boxes.items():
+            box.setChecked(prefs[key])
         self.clock.setChecked(prefs["show_clock"])
         self.autoplay.setChecked(prefs["autoplay_next"])
         self.autoplay_catchup.setChecked(prefs["autoplay_catchup"])
@@ -721,6 +769,7 @@ class SettingsDialog(PrefsDialog):
         self.folder_label.setText(i18n.shown(record_folder(self.prefs)))
 
     def _restore(self):
-        self.prefs = dict(DEFAULTS)
-        self._load(self.prefs)
+        self.prefs = {**DEFAULTS, **{k: self.prefs[k] for k in RESTART_KEYS}}
+        self.picked = {k: DEFAULTS[k] for k in RESTART_KEYS}
+        self._load({**self.prefs, **self.picked})
         self.changed.emit(dict(self.prefs))
