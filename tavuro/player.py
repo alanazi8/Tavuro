@@ -374,6 +374,8 @@ class VideoView(_Surface):
         self._pos_timer = QTimer(self, interval=POSITION_POLL_MS, timeout=self._poll_position)
         # container-fps is missing on some streams; the decoder's estimate needs a moment.
         self._fps_timer = QTimer(self, singleShot=True, interval=1500, timeout=self._read_stream_info)
+        self.deinterlace, self._interlaced = True, False
+        self._interlaced_timer = QTimer(self, interval=2000, timeout=self._look_for_halves)
         self._load_t0 = self._opened_t = None
         self._timing = {}
         self._speed_timer = QTimer(self, singleShot=True, interval=SPEED_SAMPLE_MS, timeout=self._report_start)
@@ -408,7 +410,7 @@ class VideoView(_Surface):
         player.event_callback("file-loaded")(lambda ev: self._loaded.emit(time.monotonic()))
         player.event_callback("playback-restart")(lambda ev: self._restarted.emit(time.monotonic()))
         player.observe_property("paused-for-cache", lambda _n, v: self._stalled.emit(bool(v)))
-        for prop in ("video-params", "container-fps", "audio-params"):
+        for prop in ("video-params", "container-fps", "audio-params", "deinterlace-active"):
             player.observe_property(prop, lambda _n, _v: self._params.emit())
         player.observe_property("osd-dimensions", lambda _n, _v: self.osdResized.emit())
         player.observe_property("track-list", lambda _n, v: self._tracks.emit(v or []))
@@ -443,6 +445,8 @@ class VideoView(_Surface):
         self._retry_timer.stop()
         self._stall_timer.stop()
         self._hide_buffering()
+        self._interlaced = False
+        self._interlaced_timer.stop()
         self._set_info({})
         self._timing = {}
         self._speed_timer.stop()
@@ -457,6 +461,7 @@ class VideoView(_Surface):
         self._stall_timer.stop()
         self._hide_buffering()
         self._pos_timer.stop()
+        self._interlaced_timer.stop()
         self._mpv.command("stop")
         self._set_info({})
 
@@ -572,9 +577,10 @@ class VideoView(_Surface):
             pass
 
     def set_video_options(self, hdr_output="auto", smooth_motion=False, picture_quality="standard",
-                          super_resolution=False):
+                          super_resolution=False, deinterlace=True):
         self.hdr_output, self.smooth_motion = hdr_output, smooth_motion
         self.picture_quality, self.super_resolution = picture_quality, super_resolution
+        self.deinterlace = deinterlace
         diagnostics.log.info("Video settings: HDR %s, smooth motion %s, quality %s, super resolution %s",
                              hdr_output, smooth_motion, picture_quality, super_resolution)
         for key in ("target-colorspace-hint", *SMOOTH_MOTION, *HIGH_QUALITY):
@@ -583,7 +589,9 @@ class VideoView(_Surface):
                     self._mpv_defaults[key] = self._mpv.command("expand-text", "${" + key + "}")
                 except Exception:
                     pass
-        wanted = {"target-colorspace-hint": HDR_HINT.get(hdr_output, "auto")}
+        # "auto" goes by what the stream says about each frame, so other channels aren't touched.
+        wanted = {"target-colorspace-hint": HDR_HINT.get(hdr_output, "auto"),
+                  "deinterlace": "auto" if deinterlace else "no"}
         for group, on in ((SMOOTH_MOTION, smooth_motion), (HIGH_QUALITY, picture_quality == "high")):
             for key, value in group.items():
                 wanted[key] = value if on else self._mpv_defaults.get(key)
@@ -596,6 +604,7 @@ class VideoView(_Surface):
             except Exception:  # not every mpv build or platform takes every option
                 pass
         self._apply_super_resolution()
+        self._read_stream_info()
 
     def _apply_super_resolution(self):
         """NVIDIA RTX Video Super Resolution (Windows): the graphics card upscales the picture to the screen's
@@ -611,7 +620,8 @@ class VideoView(_Surface):
             if height and screen is not None and decoding.startswith("d3d11va") and not decoding.endswith("copy"):
                 screen_h = screen.size().height() * screen.devicePixelRatio()
                 if screen_h / height >= VSR_MIN_GAIN:
-                    factor = round(min(4.0, screen_h / height), 2)
+                    # Exact, or the picture misses the screen by a few pixels and is resized (and softened) again.
+                    factor = round(min(4.0, screen_h / height), 5)
         if factor == self._vsr:
             return
         try:  # async: rebuilding mpv's video pipeline must never keep the window waiting
@@ -625,7 +635,7 @@ class VideoView(_Surface):
             self._vsr = None
 
     def super_resolution_text(self):
-        return f"RTX Super Resolution ×{self._vsr:g}" if self._vsr else ""
+        return f"RTX Super Resolution ×{self._vsr:.3g}" if self._vsr else ""
 
     def set_decoder(self, mode):
         self._mpv["hwdec"] = HWDEC.get(mode, HWDEC["hardware"])
@@ -646,6 +656,12 @@ class VideoView(_Surface):
             return None
         return rate / 1e6 if rate is not None else None
 
+    def _deinterlacing(self):
+        try:
+            return bool(self._mpv.deinterlace_active)
+        except (AttributeError, SystemError):  # an older mpv
+            return False
+
     def playback_info(self):
         lines = [tr("Decoding: {decoder}", decoder=self.decoder_text())]
         try:
@@ -663,7 +679,7 @@ class VideoView(_Surface):
                  tr("{n:.0f} s buffered", n=buffered) if buffered is not None else ""]
         if any(parts):
             lines.append(tr("Download: {details}", details=" · ".join(x for x in parts if x)))
-        picture = [x for x in (self.super_resolution_text(),
+        picture = [x for x in (tr("deinterlaced") if self._deinterlacing() else "", self.super_resolution_text(),
                                tr("smooth motion") if self.smooth_motion else "",
                                tr("high quality") if self.picture_quality == "high" else "") if x]
         if picture:
@@ -755,6 +771,7 @@ class VideoView(_Surface):
         self._buffer_timer.stop()
         self._pos_timer.stop()
         self._fps_timer.stop()
+        self._interlaced_timer.stop()
         self._close_dolby_vision()
         self._free_render()
         self._mpv.terminate()
@@ -964,6 +981,9 @@ class VideoView(_Surface):
 
     def _on_restart(self, when):
         self._retries = 0
+        if not self._interlaced:
+            self._interlaced_timer.start()
+            self._look_for_halves()
         self._stall_timer.stop()
         if self._url and not self._live and not self._pos_timer.isActive():
             self._pos_timer.start()
@@ -971,6 +991,17 @@ class VideoView(_Surface):
             self._timing = {"opened": self._opened_t - self._load_t0, "first": when - self._load_t0}
             self._load_t0 = None
             self._speed_timer.start()
+
+    def _look_for_halves(self):
+        """mpv only says it frame by frame, and a channel can change between programs. Once seen, it stays."""
+        try:
+            frame = self._mpv.video_frame_info or {}
+        except (AttributeError, SystemError):
+            return
+        if frame.get("interlaced"):
+            self._interlaced = True
+            self._interlaced_timer.stop()
+            self._read_stream_info()
 
     def _report_start(self):
         if self._url and self._timing:
@@ -1021,11 +1052,15 @@ class VideoView(_Surface):
             fps = self._mpv.container_fps or self._mpv.estimated_vf_fps
         except (AttributeError, SystemError):
             return
+        deinterlacing = self._deinterlacing()
+        self._interlaced = self._interlaced or deinterlacing
         info = {
             "w": int(video.get("w") or 0),
             "h": int(video.get("h") or 0),
             "fps": float(fps or 0),
             "channels": int(audio.get("channel-count") or 0),
+            "interlaced": self._interlaced, "deinterlacing": deinterlacing,
+            "comb_lines": self._interlaced and not self.deinterlace,
         }
         if info["h"] and not info["fps"]:
             self._fps_timer.start()
