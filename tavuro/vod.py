@@ -15,8 +15,8 @@ from PySide6.QtGui import (
     QColor, QDesktopServices, QFont, QFontMetrics, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QPolygonF,
 )
 from PySide6.QtWidgets import (
-    QAbstractButton, QHBoxLayout, QLabel, QLayout, QPushButton, QSizePolicy, QSlider, QStyle, QStyledItemDelegate,
-    QToolTip, QVBoxLayout, QWidget,
+    QAbstractButton, QHBoxLayout, QLabel, QLayout, QListView, QPushButton, QSizePolicy, QSlider, QStyle,
+    QStyledItemDelegate, QToolTip, QVBoxLayout, QWidget,
 )
 
 from . import db, i18n, icons, rtl, sources
@@ -25,8 +25,8 @@ from .banner import (
     snap_volume, volume_color,
 )
 from .i18n import tr, trn
-from .common import (IMDB_YELLOW, THEME, field, paint_playing, paint_progress, provider_rating, rich_safe, row_look,
-                     score_text, votes_text)
+from .common import (IMDB_YELLOW, ROW_ROLE, THEME, RowModel, field, paint_playing, paint_progress, provider_rating,
+                     rich_safe, row_look, score_text, votes_text)
 
 RECORD_RED = QColor("#ef4444")
 GAP = "  "
@@ -103,6 +103,136 @@ def fit_facts(fm, facts, width):
             if fm.horizontalAdvance(text) <= width:
                 return text
     return fm.elidedText(i18n.join(facts[-1:]), Qt.ElideRight, width)
+
+
+class HintListView(QListView):
+    def __init__(self, parent=None, **kwargs):
+        super().__init__(parent, **kwargs)
+        self.hint_icon, self.hint_title, self.hint_text = "", "", ""
+
+    def setModel(self, model):
+        super().setModel(model)
+        if isinstance(model, RowModel):
+            model.repaint.connect(self.viewport().update)
+
+    def set_hint(self, icon_name, title, text=""):
+        if (icon_name, title, text) != (self.hint_icon, self.hint_title, self.hint_text):
+            self.hint_icon, self.hint_title, self.hint_text = icon_name, title, text
+            self.viewport().update()
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        if self.model() is None or self.model().rowCount() or not self.hint_title:
+            return
+        p = QPainter(self.viewport())
+        p.setRenderHint(QPainter.Antialiasing)
+        r = self.viewport().rect().adjusted(32, 0, -32, 0)
+        size = THEME.px(40)
+        top = r.center().y() - THEME.px(80)
+        if self.hint_icon:
+            disc = QRectF(r.center().x() - size, top - size / 2, size * 2, size * 2)
+            p.setPen(Qt.NoPen)
+            p.setBrush(THEME.hover2)
+            p.drawEllipse(disc)
+            p.drawPixmap(int(disc.center().x() - size / 2), int(disc.center().y() - size / 2),
+                         icons.pixmap(self.hint_icon, size, THEME.dim))
+            top += size // 2 + THEME.px(8)
+        title_font, text_font = THEME.font(13, QFont.DemiBold, "display"), THEME.font(10)
+        y = top + size + THEME.px(16)
+        p.setFont(title_font)
+        p.setPen(THEME.text)
+        title_h = QFontMetrics(title_font).height()
+        p.drawText(QRect(r.left(), y, r.width(), title_h), Qt.AlignHCenter | Qt.AlignTop, self.hint_title)
+        if self.hint_text:
+            p.setFont(text_font)
+            p.setPen(THEME.dim)
+            p.drawText(QRect(r.left(), y + title_h + THEME.px(8), r.width(), THEME.px(120)),
+                       Qt.AlignHCenter | Qt.AlignTop | Qt.TextWordWrap, self.hint_text)
+
+
+class PosterGrid(HintListView):
+    playRequested = Signal(object)
+
+    def __init__(self, parent=None, **kwargs):
+        super().__init__(parent, **kwargs)
+        self.setMouseTracking(True)
+        self._play_pressed = None
+
+    def moveCursor(self, action, modifiers):
+        return super().moveCursor(rtl.arrow(action), modifiers)
+
+    def _play_at(self, pos):
+        delegate = self.itemDelegate()
+        index = self.indexAt(pos)
+        if not index.isValid() or not hasattr(delegate, "play_rect"):
+            return None
+        row = index.data(ROW_ROLE)
+        cell = self.visualRect(index)
+        if delegate.has_play(row) and delegate.play_rect(cell).contains(rtl.unflip(QPointF(pos), cell)):
+            return index
+        return None
+
+    def mouseMoveEvent(self, event):
+        super().mouseMoveEvent(event)
+        index = self._play_at(event.position().toPoint())
+        xid = index.data(ROW_ROLE)["xid"] if index is not None else None
+        delegate = self.itemDelegate()
+        if getattr(delegate, "play_hover", None) != xid:
+            delegate.play_hover = xid
+            self.viewport().setCursor(Qt.PointingHandCursor if index is not None else Qt.ArrowCursor)
+            self.viewport().update()
+
+    def leaveEvent(self, event):
+        delegate = self.itemDelegate()
+        if getattr(delegate, "play_hover", None) is not None:
+            delegate.play_hover = None
+            self.viewport().setCursor(Qt.ArrowCursor)
+            self.viewport().update()
+        super().leaveEvent(event)
+
+    def viewportEvent(self, event):
+        if event.type() == QEvent.ToolTip:
+            index = self._play_at(event.pos())
+            if index is not None:
+                note = field(index.data(ROW_ROLE), "note")
+                QToolTip.showText(event.globalPos(), i18n.join([tr("Play"), note], "  ·  ") if note
+                                  else tr("Play the first episode"), self)
+                return True
+        return super().viewportEvent(event)
+
+    def mousePressEvent(self, event):
+        index = self._play_at(event.position().toPoint()) if event.button() == Qt.LeftButton else None
+        self._play_pressed = index
+        if index is not None:
+            self.setCurrentIndex(index)
+            self.setFocus()
+            return
+        super().mousePressEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        pressed, self._play_pressed = self._play_pressed, None
+        if pressed is not None:
+            if self._play_at(event.position().toPoint()) == pressed:
+                self.playRequested.emit(pressed)
+            return
+        super().mouseReleaseEvent(event)
+
+    def mouseDoubleClickEvent(self, event):
+        if self._play_at(event.position().toPoint()) is not None:
+            return
+        super().mouseDoubleClickEvent(event)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.fit_columns()
+
+    def fit_columns(self):
+        cell = getattr(self.itemDelegate(), "cell", lambda: THEME.cell)()
+        width = self.width() - 2 * self.frameWidth() - self.verticalScrollBar().sizeHint().width() - THEME.px(8)
+        columns = max(1, width // cell.width())
+        size = QSize(max(cell.width(), width // columns), cell.height())
+        if size != self.gridSize():
+            self.setGridSize(size)
 
 
 class PosterDelegate(QStyledItemDelegate):

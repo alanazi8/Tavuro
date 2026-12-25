@@ -503,6 +503,18 @@ def main():
             shoot(win, out, name("guide-later"))
             win.guide_view.go_now()
         win.set_live_view("list")
+    if want("categories"):
+        sid = win.source_id
+        win.lib.add_folder(sid, ui.LIVE, "Family")
+        win.lib.move_to_folder(sid, ui.LIVE, "Kids", "Family")
+        win.lib.set_folder_open(sid, ui.LIVE, "Family", False)
+        win._reload_categories()
+        shoot(win, out, name("categories"))
+        for n, text in enumerate(("o", "kid", "zzz"), 1):
+            win.category_search.setText(text)
+            settle(100)
+            shoot(win, out, name(f"categories-{n}"))
+        win.category_search.clear()
     if want("movies"):
         win.set_tab(db.MOVIE)
         settle(300)
@@ -531,6 +543,11 @@ def main():
         win._on_search_changed()
         settle(400)
         shoot(win, out, name("search"))
+        for kind in (db.CATCHUP, db.MOVIE):
+            win.search_page.see_all(kind)
+            settle(400)
+            shoot(win, out, name(f"search-all-{kind}"))
+            win.search_page.close_all()
         win.search.clear()
         settle(200)
     if want("settings"):

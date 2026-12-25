@@ -103,6 +103,7 @@ def unflip(pos, area):
 def popup_below(menu, button):
     x = button.width() - menu.sizeHint().width() if mirrored() else 0
     menu.exec(button.mapToGlobal(QPoint(x, button.height())))
+    menu.deleteLater()
 
 
 def mirror(p, area):

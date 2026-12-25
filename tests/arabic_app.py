@@ -208,7 +208,7 @@ class Lists(unittest.TestCase):
         QTest.keyClick(grid, Qt.Key_Right)
         self.assertEqual(grid.currentIndex().row(), 1)
 
-    def test_search_row_arrows_and_wheel(self):
+    def test_search_row_arrows(self):
         row, model = self.view(ResultRow, 40)
         row.resize(300, 80)
         row.show()
@@ -218,13 +218,59 @@ class Lists(unittest.TestCase):
         QTest.keyClick(row, Qt.Key_Left)
         self.assertEqual(row.currentIndex().row(), 1)
         before = row.visualRect(model.index(20, 0)).x()
-        row.wheelEvent(QWheelEvent(QPointF(5, 5), QPointF(5, 5), QPoint(), QPoint(0, -120), Qt.NoButton,
-                                   Qt.NoModifier, Qt.NoScrollPhase, False))
+        row.slide(1)
+        QTest.qWait(500)
         self.assertGreater(row.visualRect(model.index(20, 0)).x(), before)  # later items come in from the left
+        row.slide(-1)
+        QTest.qWait(500)
+        self.assertEqual(row.horizontalScrollBar().value(), 0)
 
     def test_remove_a_recent_search(self):
         rect = QRect(0, 0, 200, 30)
         self.assertEqual(ui.HistoryDelegate.remove_rect(rect).left(), 0)
+
+
+class Dividers(unittest.TestCase):
+    def test_a_divider_stays_under_the_mouse(self):
+        first = QLabel("categories")
+        splitter = ui.EdgeSplitter(Qt.Horizontal, first)
+        self.addCleanup(splitter.deleteLater)
+        for widget in (first, QLabel("channels"), QLabel("player")):
+            widget.setMinimumWidth(40)
+            splitter.addWidget(widget)
+        splitter.setHandleWidth(splitter.edge_handle_width())
+        splitter.resize(1000, 300)
+        splitter.setSizes([300, 300, 344])
+        splitter.show()
+        app.processEvents()
+        for index in (1, 2):
+            handle = splitter.handle(index)
+            for grab in (3, handle.width() - 4):  # near either edge
+                start = handle.mapTo(splitter, QPoint(grab, 40))
+                QTest.mousePress(handle, Qt.LeftButton, pos=QPoint(grab, 40))
+                for step in (1, -30, 45, 20):
+                    QTest.mouseMove(handle, handle.mapFrom(splitter, start + QPoint(step, 0)))
+                    app.processEvents()
+                    self.assertEqual(handle.x() + grab, start.x() + step, (index, grab, step))
+                QTest.mouseRelease(handle, Qt.LeftButton, pos=QPoint(grab, 40))
+
+    def test_dragging_to_the_edge_still_hides_the_categories(self):
+        first = QLabel("categories")
+        splitter = ui.EdgeSplitter(Qt.Horizontal, first)
+        self.addCleanup(splitter.deleteLater)
+        for widget in (first, QLabel("channels")):
+            widget.setMinimumWidth(100)
+            splitter.addWidget(widget)
+        splitter.setHandleWidth(splitter.edge_handle_width())
+        splitter.resize(800, 300)
+        splitter.setSizes([300, 472])
+        splitter.show()
+        app.processEvents()
+        handle = splitter.handle(1)
+        QTest.mousePress(handle, Qt.LeftButton, pos=QPoint(5, 40))
+        QTest.mouseMove(handle, handle.mapFrom(splitter, QPoint(5 if LEFT_TO_RIGHT else 795, 40)))
+        QTest.mouseRelease(handle, Qt.LeftButton, pos=QPoint(5, 40))
+        self.assertTrue(splitter.edge_collapsed())
 
 
 class Guide(unittest.TestCase):

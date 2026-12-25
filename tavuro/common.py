@@ -18,6 +18,14 @@ from .i18n import tr
 ROW_ROLE = Qt.UserRole + 1
 
 
+def run(window, *where):
+    """Shows a dialog or a menu until it's closed. Qt would keep it for as long as the main window, and every one ever
+    opened made changing a setting slower."""
+    result = window.exec(*where)
+    window.deleteLater()  # its values can still be read: it goes once the caller is done
+    return result
+
+
 def rich_safe(text):
     """Qt guesses HTML from the text: a channel named '<img src=…>' would load that image."""
     text = str(text or "")
@@ -248,6 +256,7 @@ QLineEdit, QComboBox, QSpinBox {{ background: {c['input']}; border: 1px solid {c
 QLineEdit:hover, QComboBox:hover, QSpinBox:hover {{ border-color: {c['outline']}; }}
 QLineEdit:focus, QComboBox:focus, QSpinBox:focus {{ border-color: {c['accent']}; }}
 QLineEdit#Search {{ background: {c['input']}; border-radius: {px(19)}px; padding-left: {px(8)}px; }}
+QLineEdit#ListSearch {{ padding-left: {px(6)}px; padding-right: {px(6)}px; }}
 QComboBox::drop-down {{ subcontrol-origin: padding; subcontrol-position: center right; border: none;
     width: {px(28)}px; }}
 QComboBox::down-arrow {{ image: url({chevron_image(c['dim'])}); width: {px(12)}px; height: {px(12)}px; }}
@@ -293,6 +302,7 @@ QToolButton#ClearButton {{ background: transparent; border: none; border-radius:
 QToolButton#ClearButton:hover {{ background: {c['hover2']}; }}
 
 QWidget#ListHeaderRow {{ background: {c['panel']}; }}
+QWidget#ListHeaderRow QLabel {{ background: transparent; }}
 QWidget#ListHeaderRow[content="true"] {{ background: {c['bg']}; }}
 QPushButton#ListHeader {{ background: transparent; border: 1px solid transparent; color: {c['dim']}; {font('ui', 600)}
     font-size: {pt(9)}; padding: {px(5)}px {px(10)}px; text-align: left; border-radius: {px(8)}px; }}
