@@ -10,25 +10,24 @@ import queue
 import re
 import time
 
-from PySide6.QtCore import QCoreApplication, QPointF, QRect, QRectF, QSize, Qt, QThread, QUrl, Signal
+from PySide6.QtCore import QCoreApplication, QEvent, QPointF, QRect, QRectF, QSize, Qt, QThread, QUrl, Signal
 from PySide6.QtGui import (
     QColor, QDesktopServices, QFont, QFontMetrics, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QPolygonF,
 )
 from PySide6.QtWidgets import (
     QAbstractButton, QHBoxLayout, QLabel, QLayout, QPushButton, QSizePolicy, QSlider, QStyle, QStyledItemDelegate,
-    QVBoxLayout, QWidget,
+    QToolTip, QVBoxLayout, QWidget,
 )
 
 from . import db, i18n, icons, rtl, sources
 from .banner import (
-    VOLUME_MAX, draw_fullscreen_icon, draw_next_icon, draw_play_pause, draw_speaker, draw_volume_track, duration_text,
+    GOLD, VOLUME_MAX, draw_fullscreen_icon, draw_next_icon, draw_play_pause, draw_speaker, draw_volume_track, duration_text,
     snap_volume, volume_color,
 )
 from .i18n import tr, trn
-from .common import (IMDB_YELLOW, THEME, field, paint_playing, paint_progress, provider_rating, row_look,
+from .common import (IMDB_YELLOW, THEME, field, paint_playing, paint_progress, provider_rating, rich_safe, row_look,
                      score_text, votes_text)
 
-GOLD = QColor("#ffc940")
 RECORD_RED = QColor("#ef4444")
 GAP = "  "
 IMDB_ID_RE = re.compile(r"tt\d{7,10}")
@@ -714,6 +713,8 @@ class NextButton(RoundButton):
 
 
 class StreamChips(QWidget):
+    alertClicked = Signal()
+
     """What the player measured in the stream (FHD · 30 FPS · STEREO), as solid chips: a different kind of fact
     from the provider's tags in a channel's name, so it looks different. Drawn here, with its size known at once,
     so the control bar can make them smaller (or move them to their own line) instead of dropping them."""
@@ -722,7 +723,39 @@ class StreamChips(QWidget):
         super().__init__(parent)
         self.texts, self.compact = [], False
         self.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
-        self.setToolTip(tr("What the player measured in this stream: picture, frame rate and sound"))
+        self.setMouseTracking(True)
+
+    def _spots(self):
+        """[(tag, where it is)], from the start of the line."""
+        _font, fm, pad, gap, h = self._metrics()
+        x, y, spots = 0.0, (self.height() - h) / 2, []
+        for text in self.texts:
+            r = QRectF(x, y, fm.horizontalAdvance(text) + 2 * pad, h)
+            spots.append((text, r))
+            x = r.right() + gap
+        return spots
+
+    def _tag_at(self, pos):
+        x = self.width() - pos.x() if rtl.mirrored() else pos.x()
+        return next((text for text, r in self._spots() if r.left() - 2 <= x <= r.right() + 2), "")
+
+    def event(self, event):
+        if event.type() == QEvent.ToolTip:
+            note = getattr(self._tag_at(event.pos()), "note", "")
+            QToolTip.showText(event.globalPos(), rich_safe(note or tr(
+                "What the player measured in this stream: picture, frame rate and sound")), self)
+            return True
+        return super().event(event)
+
+    def mouseMoveEvent(self, event):
+        alert = getattr(self._tag_at(event.position()), "alert", False)
+        self.setCursor(Qt.PointingHandCursor if alert else Qt.ArrowCursor)
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton and getattr(self._tag_at(event.position()), "alert", False):
+            self.alertClicked.emit()
+        else:
+            super().mousePressEvent(event)
 
     def set_chips(self, texts):
         self.texts = list(texts)
@@ -751,19 +784,17 @@ class StreamChips(QWidget):
 
     def paintEvent(self, _event):
         t = THEME
-        font, fm, pad, gap, h = self._metrics()
+        font = self._metrics()[0]
         p = rtl.mirror(QPainter(self), self.rect())
         p.setRenderHint(QPainter.Antialiasing)
         p.setFont(font)
-        x, y = 0.0, (self.height() - h) / 2
-        for text in self.texts:
-            r = QRectF(x, y, fm.horizontalAdvance(text) + 2 * pad, h)
+        for text, r in self._spots():
+            alert = getattr(text, "alert", False)
             p.setPen(Qt.NoPen)
-            p.setBrush(t.dim)
+            p.setBrush(GOLD if alert else t.dim)
             p.drawRoundedRect(r, t.px(4 if self.compact else 5), t.px(4 if self.compact else 5))
-            p.setPen(t.spot_ink)
+            p.setPen(QColor("#141414") if alert else t.spot_ink)
             p.drawText(r, Qt.AlignCenter, text)
-            x = r.right() + gap
 
 
 class VolumeControl(QWidget):
@@ -1055,7 +1086,8 @@ class Transport(QWidget):
                                     else tr("Next episode  (PgDn in fullscreen)"))
 
     def set_badges(self, badges):
-        if list(badges) != self.badge_box.texts:
+        looks = lambda tags: [(str(b), getattr(b, "note", "")) for b in tags]
+        if looks(badges) != looks(self.badge_box.texts):
             self.badge_box.set_chips(badges)
             self._fit_width()
 

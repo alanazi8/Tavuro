@@ -2243,6 +2243,7 @@ class MainWindow(QMainWindow):
         self.transport.nextRequested.connect(lambda: self.zap(1))
         self.transport.liveRequested.connect(self._go_live)
         self.transport.recordRequested.connect(self._transport_record)
+        self.transport.badge_box.alertClicked.connect(self._turn_on_deinterlacing)
         self.transport.volumeRequested.connect(self._set_volume)
         self.transport.muteRequested.connect(self._toggle_mute)
         self.transport.audioRequested.connect(lambda: self._track_menu_at_button("audio", self.transport.audio_button))
@@ -5552,6 +5553,10 @@ class MainWindow(QMainWindow):
             self.setFocus()
             self.banner.show()
 
+    def _turn_on_deinterlacing(self):
+        self.apply_prefs(dict(self.prefs, deinterlace=True))
+        self.statusBar().showMessage(tr("Comb lines are removed now. You can change it in Settings › Video."), 8000)
+
     def _apply_sub_prefs(self, prefs):
         self.prefs.update({k: prefs[k] for k in SUB_KEYS})
         self.video.set_sub_scale(self.prefs["sub_scale"] / 100)
@@ -5794,7 +5799,7 @@ class MainWindow(QMainWindow):
         self.video.set_decoder(prefs["decoder"])
         self.video.seek_step = prefs["seek_step"]
         self.video.set_video_options(prefs["hdr_output"], prefs["smooth_motion"], prefs["picture_quality"],
-                                     prefs["super_resolution"])
+                                     prefs["super_resolution"], prefs["deinterlace"])
         left = prefs["player_side"] == "left"
         if left != (self.splitter.indexOf(self.player_panel) == 0):
             self.splitter.insertWidget(0 if left else 2, self.player_panel)
