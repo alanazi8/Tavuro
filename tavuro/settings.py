@@ -1,3 +1,4 @@
+import html
 import os
 
 from PySide6.QtCore import QRect, QSize, QStandardPaths, Qt, Signal
@@ -198,7 +199,9 @@ class WrapCheckBox(QCheckBox):
             p.drawPrimitive(QStyle.PE_FrameFocusRect, focus)
 
 
-def hint(form, text):
+def hint(form, text, good_for=""):
+    if good_for:
+        text = (f'<span style="color:{THEME.accent_text.name()}">{html.escape(good_for)}</span><br>{html.escape(text)}')
     label = QLabel(text, objectName="Hint", wordWrap=True)
     row = form.rowCount() - 1
     item = form.itemAt(row, QFormLayout.FieldRole) if row >= 0 else None
@@ -416,27 +419,31 @@ class SettingsDialog(PrefsDialog):
               [(tr("Automatic  (default)"), "auto"), (tr("Always send HDR"), "on"), (tr("Off: convert to normal"),
                                                                                      "off")])
         hint(form, tr("With Windows\u2019 \u201cUse HDR\u201d on, HDR films play as HDR. Off shows them at normal "
-                      "brightness."))
+                      "brightness."), tr("Good for: HDR movies, on an HDR screen"))
         self.smooth = WrapCheckBox(tr("Smooth motion"))
         self.smooth.toggled.connect(lambda on: self._set("smooth_motion", on))
         form.addRow("", self.smooth)
         hint(form, tr("Blends frames to fit your screen\u2019s refresh rate, so 24 fps films and slow pans don\u2019t "
-                      "judder. A little more work for the graphics card."))
+                      "judder. Turn it off if the picture stutters while a game or another program uses the graphics "
+                      "card."), tr("Good for: movies and 50 fps sports, on a 60 Hz screen"))
         self.deinterlace = WrapCheckBox(tr("Remove comb lines (1080i channels)"))
         self.deinterlace.toggled.connect(lambda on: self._set("deinterlace", on))
         form.addRow("", self.deinterlace)
         hint(form, tr("Some channels, often sports, send half a picture at a time. This joins the halves, so fast "
-                      "movement is smooth and has no thin lines. Other channels stay as they are."))
+                      "movement is smooth and has no thin lines. Other channels stay as they are."),
+             tr("Good for: fast sports, like soccer and racing. Best left on"))
         combo(form, tr("Picture quality"), "picture_quality",
               [(tr("Standard  (default)"), "standard"), (tr("High: crisper scaling, less banding"), "high")])
         hint(form, tr("How the picture is resized to the window. High keeps detail crisper when a video is enlarged or "
-                      "shrunk, and smooths the steps in skies and shadows. More work for the graphics card."))
+                      "shrunk, and smooths the steps in skies and shadows. More work for the graphics card."),
+             tr("High is good for: dark scenes and skies that show stripes of color"))
         self.vsr = WrapCheckBox(tr("NVIDIA RTX Video Super Resolution"))
         self.vsr.toggled.connect(lambda on: self._set("super_resolution", on))
         form.addRow("", self.vsr)
         hint(form, tr("Sharpens video smaller than your screen (1080p on a 4K screen). Needs an RTX card with RTX "
                       "Video "
-                      "Enhancement on in the NVIDIA app, and hardware decoding."))
+                      "Enhancement on in the NVIDIA app, and hardware decoding."),
+             tr("Good for: old shows and low-quality channels (SD and 720p)"))
         self.external = QComboBox()
         self.external.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.external.setMinimumContentsLength(14)
