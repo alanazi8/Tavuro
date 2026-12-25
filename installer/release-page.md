@@ -6,7 +6,7 @@
 
 Windows may say "Windows protected your PC" the first time, because the app isn't signed with a paid certificate. Click **More info**, then **Run anyway**.
 
-A Mac stops it the first time for the same reason. Click **Done**, then open **System Settings** › **Privacy & Security** and click **Open Anyway**. The steps are also in `START HERE.txt`.
+A Mac stops it the first time for the same reason. Click **Done** (not the blue **Move to Trash**), then open **System Settings** › **Privacy & Security** and click **Open Anyway**. The steps are also in `START HERE.txt`.
 
 Tavuro is a player only. You need your own subscription or playlist. [بالعربية](https://github.com/alanazi8/Tavuro/blob/main/README.ar.md)
 
