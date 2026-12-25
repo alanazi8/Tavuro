@@ -33,5 +33,32 @@ class SuperResolution(unittest.TestCase):
         self.assertIsNone(self.filter_for(2160, (2560, 1440)))
 
 
+class Deinterlacing(unittest.TestCase):
+    def options(self, **chosen):
+        sent = {}
+        view = mock.Mock(_mpv_defaults={})
+        view._mpv.command.side_effect = lambda name, *a: sent.update([a]) if name == "set" else ""
+        player.VideoView.set_video_options(view, **chosen)
+        return sent
+
+    def test_on_unless_turned_off(self):
+        self.assertEqual(self.options()["deinterlace"], "auto")
+        self.assertEqual(self.options(deinterlace=False)["deinterlace"], "no")
+
+    def test_an_older_mpv_without_auto_still_gets_the_rest(self):
+        sent = {}
+
+        def command(name, *a):
+            if name == "set" and a[0] == "deinterlace":
+                raise SystemError("unsupported format for accessing property")
+            if name == "set":
+                sent.update([a])
+            return ""
+        view = mock.Mock(_mpv_defaults={})
+        view._mpv.command.side_effect = command
+        player.VideoView.set_video_options(view, smooth_motion=True)
+        self.assertEqual(sent["interpolation"], "yes")
+
+
 if __name__ == "__main__":
     unittest.main()

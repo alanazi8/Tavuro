@@ -16,7 +16,7 @@ from .db import DEFAULT_PAST_DAYS, DEFAULT_UPDATE_DAYS, GUIDE_PAST_DAYS, PART_NA
 DEFAULTS = dict(
     language="", layout_direction="", theme="dark", accent="amber", text_scale=100, poster="medium",
     density="comfortable", player_side="right",
-    hdr_output="auto", smooth_motion=False, picture_quality="standard", super_resolution=False,
+    hdr_output="auto", smooth_motion=False, picture_quality="standard", super_resolution=False, deinterlace=True,
     external_player="", external_player_path="", external_live=False,
     banner_secs=3, seek_step=10, show_clock=True, record_folder="", record_keep_awake=True, close_to_tray=False,
                 autoplay_next=True, audio_lang="", subs_lang="", sub_scale=100, sub_offset=0, sub_bg="none",
@@ -422,6 +422,11 @@ class SettingsDialog(PrefsDialog):
         form.addRow("", self.smooth)
         hint(form, tr("Blends frames to fit your screen\u2019s refresh rate, so 24 fps films and slow pans don\u2019t "
                       "judder. A little more work for the graphics card."))
+        self.deinterlace = WrapCheckBox(tr("Remove comb lines (1080i channels)"))
+        self.deinterlace.toggled.connect(lambda on: self._set("deinterlace", on))
+        form.addRow("", self.deinterlace)
+        hint(form, tr("Some channels, often sports, send half a picture at a time. This joins the halves, so fast "
+                      "movement is smooth and has no thin lines. Other channels stay as they are."))
         combo(form, tr("Picture quality"), "picture_quality",
               [(tr("Standard  (default)"), "standard"), (tr("High: crisper scaling, less banding"), "high")])
         hint(form, tr("How the picture is resized to the window. High keeps detail crisper when a video is enlarged or "
@@ -645,6 +650,7 @@ class SettingsDialog(PrefsDialog):
         self.keep_awake.setChecked(prefs["record_keep_awake"])
         self.smooth.setChecked(prefs["smooth_motion"])
         self.vsr.setChecked(prefs["super_resolution"])
+        self.deinterlace.setChecked(prefs["deinterlace"])
         self.external_live.setChecked(prefs["external_live"])
         i = self.external.findData(prefs["external_player"])
         self.external.setCurrentIndex(max(0, i))
