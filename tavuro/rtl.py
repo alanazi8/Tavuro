@@ -34,8 +34,14 @@ def copy_old_settings():
         new.sync()
 
 
+def system_locale():
+    """The computer's language and clock. An app that Finder opens has no language in its environment, and then
+    QLocale.system() is "C" on a Mac: 24-hour times, no language. The default locale is the one macOS names."""
+    return QLocale() if system.MACOS else QLocale.system()
+
+
 def system_language():
-    names = QLocale.system().uiLanguages()
+    names = system_locale().uiLanguages()
     parts = names[0].split("-") if names else ["en"]
     exact = f"{parts[0]}-{parts[-1]}"  # "pt-BR"; Chinese says "zh-Hans-CN"
     return next((code for code in (exact, parts[0]) if code in i18n.LANGUAGES), "en")

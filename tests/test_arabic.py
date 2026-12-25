@@ -85,6 +85,30 @@ class English(unittest.TestCase):
         self.assertEqual((i18n.language(), i18n.tr("Movies")), ("en", "Movies"))
 
 
+@unittest.skipUnless(sys.platform == "darwin", "macOS")
+class MacLanguage(unittest.TestCase):
+    """An app that Finder opens gets no language from its environment, only from macOS."""
+    CODE = ("import sys; from PySide6.QtCore import QCoreApplication; app = QCoreApplication(sys.argv);"
+            "from datetime import datetime; from tavuro import banner, rtl;"
+            "print(rtl.system_language(), ascii(banner.clock_text(datetime(2026, 12, 22, 19).timestamp())))")
+
+    def on_a_mac(self, language, region, *more):
+        env = {k: v for k, v in os.environ.items() if k != "LANG" and not k.startswith("LC_")}
+        run = subprocess.run([sys.executable, "-c", self.CODE, "-AppleLanguages", f"({language})", "-AppleLocale", region,
+                              *more], capture_output=True, text=True, timeout=60, env=env,
+                             cwd=Path(__file__).resolve().parent.parent)
+        return run.stdout.split(maxsplit=1)
+
+    def test_the_first_language(self):
+        self.assertEqual(self.on_a_mac("ar", "ar_SA")[0], "ar")
+        self.assertEqual(self.on_a_mac("en-SA", "en_SA")[0], "en")
+
+    def test_the_clock(self):
+        self.assertIn("PM", self.on_a_mac("en-US", "en_US")[1])
+        self.assertIn("19:00", self.on_a_mac("en-US", "en_US", "-AppleICUForce24HourTime", "<true/>")[1])
+        self.assertIn("19:00", self.on_a_mac("de-DE", "de_DE")[1])
+
+
 class ArabicApp(unittest.TestCase):
     def test_right_to_left(self):
         self.run_app()
