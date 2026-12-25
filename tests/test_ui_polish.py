@@ -8,6 +8,8 @@ from unittest import mock
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 if os.path.isdir(r"C:\Windows\Fonts"):
     os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
+if sys.platform == "darwin":
+    os.environ.setdefault("QT_FONT_DPI", "72")  # a Mac's text size; without a screen Qt takes Windows' 96
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from PySide6.QtCore import QObject, QSettings, QSize, Signal
@@ -230,7 +232,9 @@ class TextSize(unittest.TestCase):
 
     def test_body_text_at_100_percent(self):
         THEME.apply()
-        self.assertAlmostEqual(QFontInfo(THEME.font(10)).pointSizeF(), 11.5, delta=0.3)
+        # The nearest size in whole pixels, and a pixel is a whole point on a Mac.
+        self.assertAlmostEqual(QFontInfo(THEME.font(10)).pointSizeF(), 11.5,
+                               delta=0.5 if sys.platform == "darwin" else 0.3)
 
 
 class Dialogs(unittest.TestCase):

@@ -8,6 +8,8 @@ from datetime import datetime
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 if os.path.isdir(r"C:\Windows\Fonts"):
     os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
+if sys.platform == "darwin":
+    os.environ.setdefault("QT_FONT_DPI", "72")  # a Mac's text size; without a screen Qt takes Windows' 96
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRect, QSize, Qt, Signal
@@ -99,8 +101,12 @@ class LeftToRightScreens(unittest.TestCase):
         self.addCleanup(label.deleteLater)
 
     def test_a_whole_line_stays_one_right_to_left_line(self):
+        times = banner.time_range(0, 3600)
+        if not i18n.ARABIC_RE.search(times):  # a 24-hour clock: nothing but digits, which stay as they are
+            self.assertRegex(times, r"^\d\d?:\d\d – \d\d?:\d\d$")
+            times = i18n.join(["قناة", times])
         for text in (i18n.join(["قناة", "5 برامج"]), i18n.date(datetime(2026, 12, 22), "%d %b"),
-                     banner.time_range(0, 3600), sources.count_text("live", 5),
+                     times, sources.count_text("live", 5),
                      i18n.tr("Added to favorites: {name}", name="قناة الأخبار 1")):
             self.assertTrue(text.startswith(i18n.LRM + i18n.RLI) and text.endswith(i18n.PDI), ascii(text))
             self.assertEqual(text.count(i18n.LRM), 1)  # one inside would turn the pieces around
