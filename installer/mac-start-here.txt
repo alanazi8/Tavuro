@@ -8,7 +8,8 @@ from your own provider (an Xtream Codes account or an M3U playlist). It comes wi
 of its own.
 
 You need: a Mac with macOS 14 or later (Apple Silicon or Intel) and an internet connection.
-Setting up takes about 10 minutes the first time. After that, opening it takes seconds.
+Homebrew no longer supports these Macs, so the first setup can take hours, and it may not work.
+After that, opening it takes seconds.
 
 
 1. Install Homebrew (once)
@@ -41,7 +42,7 @@ it, for example your Documents folder.
         bash run-macos.sh
 
 The first time, this installs Python and mpv with Homebrew and Tavuro's own parts
-(a few minutes, about 350 MB). Then Tavuro opens.
+(on these Macs it can take hours). Then Tavuro opens.
 
 Every time you want to use it later, repeat step 3 (cd to the folder, then bash run-macos.sh).
 Keep the Terminal window open while you watch: closing it closes Tavuro.

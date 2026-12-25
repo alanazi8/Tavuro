@@ -1,7 +1,7 @@
 """tools\\mac_build.py: puts GitHub's Mac app in release\\Tavuro-Mac.zip.
 
-Takes it only from a build (.github/workflows/mac.yml) that passed and was made from exactly the files of the last
-commit here. Needs gh, signed in.
+Takes it only from a build (.github/workflows/mac.yml) that passed and was made from the same app files as the
+last commit here. Needs gh, signed in.
 """
 import hashlib
 import io
@@ -20,18 +20,19 @@ from tavuro import APP_VERSION, REPOSITORY
 
 NAME = "Tavuro-Mac.zip"
 REPO = REPOSITORY.removeprefix("https://github.com/")
+NOT_IN_IT = ("README.md", "README.ar.md", "docs", "tests", "installer/release-page.md", "installer/whats-new.md",
+             "installer/mac-start-here.txt", "tools/mac_build.py", "tools/package.ps1", "tools/check_release.py")
 
 
-def files_of(commit):
-    """Two commits with the same files have the same tree, also when one is a merge."""
-    run = subprocess.run(["git", "rev-parse", "--verify", "--quiet", f"{commit}^{{tree}}"], capture_output=True, text=True,
-                         cwd=ROOT)
-    return run.stdout.strip()
+def same_app(commit):
+    """Whether the Mac app of that commit would be the same as one of HEAD. Changes to other files don't matter."""
+    return subprocess.run(["git", "diff", "--quiet", commit, "HEAD", "--", ".", *(f":(exclude){path}" for path in NOT_IN_IT)],
+                          capture_output=True, cwd=ROOT).returncode == 0
 
 
-def find(runs, wanted, files_of=files_of):
+def find(runs, same_app=same_app):
     return next((run for run in runs if run["event"] in ("push", "workflow_dispatch") and run["conclusion"] == "success"
-                 and files_of(run["head_sha"]) == wanted), None)
+                 and same_app(run["head_sha"])), None)
 
 
 def problem(data, digest, version):
@@ -50,9 +51,9 @@ def problem(data, digest, version):
 
 def fetch():
     api = lambda path: gh("api", f"repos/{REPO}/actions/{path}")
-    run = find(json.loads(api("workflows/mac.yml/runs?per_page=50"))["workflow_runs"], files_of("HEAD"))
+    run = find(json.loads(api("workflows/mac.yml/runs?per_page=50"))["workflow_runs"])
     if run is None:
-        sys.exit("GitHub has no finished Mac build of these files: push them to dev/beta, and wait until it passes")
+        sys.exit("GitHub has no finished Mac build of this version: push them to dev/beta, and wait until it passes")
     artifact = next((a for a in json.loads(api(f"runs/{run['id']}/artifacts"))["artifacts"]
                      if a["name"] == NAME and not a["expired"]), None)
     if artifact is None:
