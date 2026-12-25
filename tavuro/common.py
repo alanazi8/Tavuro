@@ -6,7 +6,7 @@ import unicodedata
 from datetime import date, datetime, timedelta
 from functools import lru_cache
 
-from PySide6.QtCore import QAbstractListModel, QModelIndex, QPointF, QRectF, QSize, QSizeF, Qt
+from PySide6.QtCore import QPointF, QRectF, QSize, QSizeF, QStringListModel, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QImage, QPainter, QPen
 from PySide6.QtWidgets import QLabel, QStyle
 
@@ -642,6 +642,11 @@ def votes_text(votes):
     return f"{votes / 1000:.0f}K" if votes >= 10_000 else f"{votes:,}"
 
 
+def places_of(keys):
+    """{key: where it comes first}"""
+    return dict(zip(reversed(keys), range(len(keys) - 1, -1, -1)))
+
+
 class LazyRows:
     """The rows of a long list (all 187,000 films of a big playlist), read from the library a page at a time as
     they're shown: only each row's id and key stay in memory, and the last few pages."""
@@ -651,6 +656,7 @@ class LazyRows:
 
     def __init__(self, ids, keys, fetch):
         self.ids, self.keys, self.fetch = ids, keys, fetch
+        self.places = places_of(keys)
         self._pages = OrderedDict()
 
     def __len__(self):
@@ -683,16 +689,21 @@ class LazyRows:
         self._pages.clear()
 
 
-class RowModel(QAbstractListModel):
+class RowModel(QStringListModel):
+    """Of the string list only its length is used: Qt asks for the number of rows once for every row it lays out, and
+    with 200,000 films that takes far too long when Python has to answer."""
+    repaint = Signal()
+
     def __init__(self, parent=None, key="id"):
         super().__init__(parent)
         self.key = key
         self.rows = []
+        self._places = None
         self.favorites = set()
         self.playing_id = None
 
-    def rowCount(self, parent=QModelIndex()):
-        return 0 if parent.isValid() else len(self.rows)
+    def flags(self, _index):
+        return Qt.ItemIsEnabled | Qt.ItemIsSelectable | Qt.ItemNeverHasChildren
 
     def data(self, index, role=Qt.DisplayRole):
         if not index.isValid():
@@ -708,26 +719,21 @@ class RowModel(QAbstractListModel):
         key = self.key
         old_keys = self.rows.keys if isinstance(self.rows, LazyRows) else [r[key] for r in self.rows]
         new_keys = rows.keys if isinstance(rows, LazyRows) else [r[key] for r in rows]
-        if new_keys == old_keys:
-            self.rows = rows
-            if rows:
-                self.dataChanged.emit(self.index(0), self.index(len(rows) - 1))
-            return
-        self.beginResetModel()
         self.rows = rows
-        self.endResetModel()
+        if new_keys == old_keys:
+            self.repaint.emit()
+            return
+        self._places = None
+        self.setStringList([""] * len(rows))
 
     def index_of_key(self, value):
-        if isinstance(self.rows, LazyRows):
-            try:
-                return self.rows.keys.index(value)
-            except ValueError:
-                return -1
-        return self.row_of(lambda r: r[self.key] == value)
+        if self._places is None:
+            self._places = (self.rows.places if isinstance(self.rows, LazyRows)
+                            else places_of([r[self.key] for r in self.rows]))
+        return self._places.get(value, -1)
 
     def row_of(self, predicate):
         return next((i for i, r in enumerate(self.rows) if predicate(r)), -1)
 
     def refresh_all(self):
-        if self.rows:
-            self.dataChanged.emit(self.index(0), self.index(len(self.rows) - 1))
+        self.repaint.emit()

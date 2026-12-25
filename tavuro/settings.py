@@ -1,7 +1,7 @@
 import html
 import os
 
-from PySide6.QtCore import QRect, QSize, QStandardPaths, Qt, Signal
+from PySide6.QtCore import QRect, QSize, QStandardPaths, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QIcon, QPalette, QPixmap
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QPushButton,
@@ -112,25 +112,47 @@ class SideTabs(QWidget):
         self.nav.setFixedWidth(THEME.px(200))
         self.nav.setIconSize(QSize(THEME.px(18), THEME.px(18)))
         self.pages = QStackedWidget()
-        self.nav.currentRowChanged.connect(self.pages.setCurrentIndex)
+        self.nav.currentRowChanged.connect(self._show)
+        self._unfilled = {}
+        self._fill_timer = QTimer(self, interval=10, timeout=self._fill_next)
         row.addWidget(self.nav)
         row.addWidget(self.pages, 1)
 
     def addTab(self, widget, label):
         title = QLabel(label, objectName="Title")
         title.setContentsMargins(16, 10, 16, 0)
-        holder = QWidget()
+        holder = QWidget(self)
+        holder.hide()
         column = QVBoxLayout(holder)
         column.setContentsMargins(0, 0, 0, 0)
         column.addWidget(title)
         column.addWidget(widget)
         column.addStretch()
-        scroll = QScrollArea(widgetResizable=True, frameShape=QScrollArea.NoFrame)
-        scroll.setWidget(holder)
-        self.pages.addWidget(scroll)
+        # Laying out all pages takes longer than opening a window should: the first one now, the others right after.
+        self._unfilled[self.pages.addWidget(QScrollArea(widgetResizable=True, frameShape=QScrollArea.NoFrame))] = holder
         QListWidgetItem(icons.icon(PAGE_ICONS.get(label, "settings")), label, self.nav)
         if self.nav.count() == 1:
             self.nav.setCurrentRow(0)
+
+    def _show(self, i):
+        self._fill(i)
+        self.pages.setCurrentIndex(i)
+
+    def _fill(self, i):
+        if i in self._unfilled:
+            holder = self._unfilled.pop(i)
+            self.pages.widget(i).setWidget(holder)
+            holder.show()
+
+    def _fill_next(self):
+        if self._unfilled:
+            self._fill(next(iter(self._unfilled)))
+        else:
+            self._fill_timer.stop()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._fill_timer.start()
 
     def count(self):
         return self.nav.count()
@@ -448,7 +470,7 @@ class SettingsDialog(PrefsDialog):
         self.external.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.external.setMinimumContentsLength(14)
         self.external.addItem(tr("Tavuro  (built in, default)"), "")
-        for key, path in externals.installed().items():
+        for key, path in externals.known().items():
             self.external.addItem(externals.PLAYERS[key][0], key)
         self.external.addItem(tr("Another program…"), externals.CUSTOM)
         self.external.currentIndexChanged.connect(self._external_changed)
