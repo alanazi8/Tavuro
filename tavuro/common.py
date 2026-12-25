@@ -131,7 +131,7 @@ TEXT_CONTRAST, CONTROL_CONTRAST = 4.5, 3.0
 
 
 def css_family(kind):
-    return ", ".join(f"'{name}'" for name in fonts.FAMILIES[kind]) + ", sans-serif"
+    return ", ".join(f"'{name}'" for name in fonts.families(kind)) + ", sans-serif"
 
 
 class Theme:
@@ -195,7 +195,8 @@ class Theme:
         return self._cell
 
     def font(self, points, weight=QFont.Normal, kind="ui"):
-        """kind: "ui" for reading, "display" for big titles, "num" for times, numbers and labels.
+        """kind: "ui" for reading, "display" for big titles, "num" for times and labels,
+        "digits" for what is only numbers or Latin tags, in every language.
         Made once per size and kept (painted lists ask for the same few fonts for every row); each caller gets
         its own copy, so changing it changes nothing else."""
         key = (points, int(weight), kind, self.scale)
@@ -471,7 +472,7 @@ def name_and_tags(name):
 
 
 def tag_font():
-    return THEME.font(7, QFont.DemiBold, "num")
+    return THEME.font(7, QFont.DemiBold, "digits")
 
 
 def tags_width(tags):

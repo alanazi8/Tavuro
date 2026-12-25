@@ -323,7 +323,7 @@ class EpisodeDelegate(QStyledItemDelegate):
         ink, dim, spot = row_look(p, r, option.state, self.view.hasFocus())
         playing = row["xid"] == self.model.playing_id
         x = r.left() + t.px(12)
-        p.setFont(t.font(15, QFont.DemiBold, "num"))
+        p.setFont(t.font(15, QFont.DemiBold, "digits"))
         p.setPen(t.accent_text if playing and not spot else dim)
         p.drawText(QRect(x, r.top(), t.px(40), r.height()), Qt.AlignVCenter | Qt.AlignHCenter, str(row["episode"]))
         x += t.px(40) + t.px(14)
@@ -771,7 +771,7 @@ class StreamChips(QWidget):
 
     def _metrics(self):
         t = THEME
-        font = t.font(7 if self.compact else 8, QFont.Bold, "num")
+        font = t.font(7 if self.compact else 8, QFont.Bold, "digits")
         return font, QFontMetrics(font), t.px(4 if self.compact else 7), t.px(4), t.px(18 if self.compact else 24)
 
     def sizeHint(self):

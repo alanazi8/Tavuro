@@ -20,7 +20,7 @@ class MainWindow(unittest.TestCase):
             run = subprocess.run([sys.executable, str(ROOT / "tools" / "ui_shots.py"), folder, "--size", size, "--only",
                                   only, *more], capture_output=True, text=True, encoding="utf-8", errors="replace",
                                  timeout=90, env=env)
-            self.assertEqual(run.returncode, 0, run.stderr[-3000:])
+            self.assertEqual(run.returncode, 0, run.stdout[-1500:] + run.stderr[-3000:])
             self.assertNotIn("Traceback", run.stderr)
             return {name: QImage(str(Path(folder) / f"{name}.png")).width() for name in only.split(",")}
 
@@ -29,6 +29,15 @@ class MainWindow(unittest.TestCase):
 
     def test_fits_a_small_laptop_in_arabic(self):
         self.assertEqual(self.shots("1280x720", "live,search", "--lang", "ar"), {"live": 1280, "search": 1280})
+
+    def test_no_painted_text_is_cut_off(self):
+        self.shots("1280x720", "live,guide,watching-movies,watching-series", "--find-cut")
+
+    def test_no_painted_text_is_cut_off_in_arabic(self):
+        self.shots("1280x720", "live,guide,watching-movies,watching-series", "--find-cut", "--lang", "ar")
+
+    def test_no_painted_text_is_cut_off_in_arabic_left_to_right(self):
+        self.shots("1280x720", "live,guide,watching-movies,watching-series", "--find-cut", "--lang", "ar", "--ltr")
 
     def test_settings_ask_for_the_restart_on_top(self):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:

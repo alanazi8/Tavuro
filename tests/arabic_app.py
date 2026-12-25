@@ -11,7 +11,8 @@ if os.path.isdir(r"C:\Windows\Fonts"):
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRect, QSize, Qt, Signal
-from PySide6.QtGui import QFont, QImage, QKeyEvent, QPainter, QStandardItem, QStandardItemModel, QWheelEvent
+from PySide6.QtGui import (QFont, QFontMetrics, QImage, QKeyEvent, QPainter, QStandardItem, QStandardItemModel,
+                           QTextLayout, QWheelEvent)
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QDialogButtonBox, QLabel, QListView
 
@@ -22,7 +23,7 @@ LEFT_TO_RIGHT = "ltr" in sys.argv
 rtl.setup(app, "ar", "ltr" if LEFT_TO_RIGHT else "")
 mirrored = unittest.skipIf(LEFT_TO_RIGHT, "right-to-left screens")
 
-from tavuro import banner, common, db, settings, sources, ui, vod
+from tavuro import banner, common, db, fonts, settings, sources, system, ui, vod
 from tavuro.common import THEME
 from tavuro.guide import EARLIER, LATER, GuideView
 from tavuro.help import HelpDialog
@@ -283,6 +284,24 @@ class ImdbBadge(unittest.TestCase):
                   if any(image.pixelColor(x, y).name() == common.IMDB_YELLOW.name() for y in range(image.height()))]
         self.assertEqual(len(yellow), yellow[-1] - yellow[0] + 1)
         label.deleteLater()
+
+
+class Fonts(unittest.TestCase):
+    def test_the_planned_height_is_enough_for_arabic(self):
+        self.addCleanup(THEME.apply)
+        for size in common.TEXT_SIZES:
+            THEME.apply(text_size=size)
+            for kind in ("ui", "num", "display"):
+                for points in (8.5, 9, 9.5, 10, 12.5, 16):
+                    font = THEME.font(points, QFont.Normal, kind)
+                    layout = QTextLayout("موسم12ح3 · باقي 21 د", font)
+                    layout.beginLayout()
+                    line = layout.createLine()
+                    layout.endLayout()
+                    self.assertLessEqual(line.height(), QFontMetrics(font).height() + 1, f"{kind} {points}, {size}%")
+
+    def test_plain_numbers_keep_the_number_font(self):
+        self.assertEqual(fonts.families("digits"), tuple(system.NUMBER_FONTS))
 
 
 class Keys(unittest.TestCase):
