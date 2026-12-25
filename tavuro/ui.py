@@ -6,7 +6,7 @@ import os
 import sys
 import time
 from datetime import datetime
-from functools import partial
+from functools import lru_cache, partial
 
 from PySide6.QtCore import (
     QAbstractEventDispatcher, QEvent, QPoint, QPointF, QProcess, QRect, QRectF, QSize, QStandardPaths, Qt, QThread, QTimer, Signal,
@@ -242,6 +242,9 @@ class ChannelDelegate(QStyledItemDelegate):
         p.restore()
 
 
+category_key = lru_cache(maxsize=20000)(db.search_key)
+
+
 class CategoryDelegate(QStyledItemDelegate):
     def __init__(self, view):
         super().__init__(view)
@@ -310,6 +313,28 @@ class CategoryDelegate(QStyledItemDelegate):
             p.setPen(QPen(t.border, 1))
             p.drawLine(option.rect.left() + t.px(20), y, option.rect.right() - t.px(20), y)
         p.restore()
+
+
+class SearchBox(QLineEdit):
+    def __init__(self, hint, name):
+        super().__init__(placeholderText=hint, objectName=name)
+        self._icon = self.addAction(icons.icon("search"), QLineEdit.LeadingPosition)
+        self._clear = QToolButton(self, objectName="ClearButton", cursor=Qt.PointingHandCursor,
+                                  toolTip=tr("Clear the search"), focusPolicy=Qt.NoFocus)
+        self._clear.clicked.connect(self.clear)
+        inside = QHBoxLayout(self)
+        inside.setContentsMargins(*rtl.margins(0, 0, THEME.px(4), 0))
+        inside.addStretch()
+        inside.addWidget(self._clear, 0, Qt.AlignVCenter)
+        self.textChanged.connect(lambda text: self._clear.setVisible(bool(text)))
+        self._clear.hide()
+
+    def apply_theme(self):
+        self._icon.setIcon(icons.icon("search", THEME.dim, selected_color=None))
+        self._clear.setIcon(icons.icon("close", THEME.dim, selected_color=None))
+        self._clear.setIconSize(QSize(THEME.px(14), THEME.px(14)))
+        self._clear.setFixedSize(THEME.px(30), THEME.px(30))
+        self.setTextMargins(*rtl.margins(0, 0, THEME.px(30), 0))
 
 
 def list_panel(sort_button, body, title="", content=False):
@@ -1925,17 +1950,7 @@ class MainWindow(QMainWindow):
         self.source_combo = QComboBox(minimumWidth=200)
         self.source_combo.currentIndexChanged.connect(self._on_source_changed)
         top.addWidget(self.source_combo)
-        self.search = QLineEdit(placeholderText=SEARCH_HINT, objectName="Search")
-        self.search_icon = self.search.addAction(icons.icon("search"), QLineEdit.LeadingPosition)
-        self.search_clear = QToolButton(self.search, objectName="ClearButton", cursor=Qt.PointingHandCursor,
-                                        toolTip=tr("Clear the search"), focusPolicy=Qt.NoFocus)
-        self.search_clear.clicked.connect(self.search.clear)
-        inside = QHBoxLayout(self.search)
-        inside.setContentsMargins(*rtl.margins(0, 0, THEME.px(4), 0))
-        inside.addStretch()
-        inside.addWidget(self.search_clear, 0, Qt.AlignVCenter)
-        self.search.textChanged.connect(lambda text: self.search_clear.setVisible(bool(text)))
-        self.search_clear.hide()
+        self.search = SearchBox(SEARCH_HINT, "Search")
         self.search.setMaximumWidth(THEME.px(480))
         self.search.textChanged.connect(lambda: self.search_timer.start())
         self.search.setToolTip(tr("Searches Live TV, movies, series and the TV guide at once. Click to see your recent "
@@ -2006,6 +2021,19 @@ class MainWindow(QMainWindow):
         self.categories.setMouseTracking(True)
         self.categories.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
         self.categories_panel = list_panel(self.group_sort_button, self.categories, tr("Categories"))
+        self.category_search = SearchBox(tr("Search categories"), "ListSearch")
+        self.category_search.setToolTip(tr("Type any part of a name: only the categories that have it stay in the list"))
+        self.category_search.textChanged.connect(self._on_category_search)
+        self.no_categories = QLabel(objectName="Dim", textFormat=Qt.PlainText, wordWrap=True)
+        self.no_categories.hide()
+        box = QWidget(objectName="ListHeaderRow")
+        column = QVBoxLayout(box)
+        column.setContentsMargins(THEME.px(12), THEME.px(2), THEME.px(12), THEME.px(8))
+        column.setSpacing(THEME.px(12))
+        column.addWidget(self.category_search)
+        column.addWidget(self.no_categories)
+        self.categories_panel.layout().insertWidget(1, box)
+        self._categories_searched, self._categories_scroll = "", 0
         self.splitter = EdgeSplitter(Qt.Horizontal, self.categories_panel)
         self.splitter.setHandleWidth(self.splitter.edge_handle_width())
         self.categories_panel.setMinimumWidth(180)
@@ -2232,7 +2260,7 @@ class MainWindow(QMainWindow):
         self._look_timer = QTimer(self, singleShot=True, interval=30, timeout=self._apply_look)
         self._after_fullscreen = QTimer(self, singleShot=True, interval=60, timeout=self._catch_up_after_fullscreen)
         self._buffer_restart = QTimer(self, singleShot=True, interval=1200, timeout=self._restart_with_buffer)
-        for widget in (self.search, self.categories, self.channels_view, self.guide_view, self.grid,
+        for widget in (self.search, self.category_search, self.categories, self.channels_view, self.guide_view, self.grid,
                        self.episodes_view, *self.search_page.views()):
             widget.installEventFilter(self)
         self.middle.setCurrentWidget(self._live_page())
@@ -2255,6 +2283,7 @@ class MainWindow(QMainWindow):
         if tab == self.tab:
             self._check_tab_button()
             return
+        self.category_search.clear()
         old_layout, new_layout = self._layout(), self._layout(tab)
         self.splitter_states[old_layout] = self.splitter.saveState()
         self.tab = tab
@@ -2387,6 +2416,7 @@ class MainWindow(QMainWindow):
             self.refresh({sid: set(db.PARTS)})
 
     def _on_source_changed(self):
+        self.category_search.clear()
         self.source_id = self.source_combo.currentData()
         self.groups = {LIVE: db.ALL, db.MOVIE: db.ALL, db.SERIES: db.ALL}
         self._continue_counts = {}
@@ -2451,14 +2481,15 @@ class MainWindow(QMainWindow):
             folders = self.lib.folders(self.source_id, tab)
             names = {f["name"] for f in folders}
             members = {g: f for g, f in self.lib.folder_members(self.source_id, tab).items() if f in names}
-            closed = {f["name"] for f in folders if not f["open"]}
+            open_ = {f["name"] for f in folders if f["open"] or self._categories_searched}
+            closed = names - open_
             if members.get(self.groups[tab]) in closed:
                 self.groups[tab] = db.FOLDER + members[self.groups[tab]]
             for f in folders:
                 kids = [g for g in shown if members.get(g["grp"]) == f["name"]]
                 entries.append((f["name"], db.FOLDER + f["name"], sum(g["n"] for g in kids),
-                                "folder_open" if f["open"] else "folder"))
-                if f["open"]:
+                                "folder_open" if f["name"] in open_ else "folder"))
+                if f["name"] in open_:
                     entries += [(g["grp"], g["grp"], g["n"], "child") for g in kids]
             entries += [(g["grp"], g["grp"], g["n"], "group") for g in shown if g["grp"] not in members]
             entries = [(tr("Uncategorized") if label == key == "Uncategorized" else label, key, count, kind)
@@ -2469,6 +2500,7 @@ class MainWindow(QMainWindow):
                 self.categories.setCurrentRow(keys.index(self.groups[tab] if self.groups[tab] in keys else db.ALL))
                 self.groups[tab] = self.categories.currentItem().data(Qt.UserRole)
                 self.categories.blockSignals(False)
+                self._hide_categories()
                 if load:
                     self._load_current()
                 return
@@ -2508,10 +2540,67 @@ class MainWindow(QMainWindow):
                 self.categories.setCurrentRow(next(i for i, e in enumerate(entries) if e[1] == db.ALL))
                 self.groups[tab] = db.ALL
         self.categories.blockSignals(False)
+        self._hide_categories()
         if load:
             self._load_current()
         else:
             self.categories.verticalScrollBar().setValue(scroll)
+
+    def _on_category_search(self, text):
+        words, before = db.search_key(text), self._categories_searched
+        if words == before:
+            return
+        self._categories_searched = words
+        bar = self.categories.verticalScrollBar()
+        if words and before:
+            self._hide_categories()
+        else:  # the first letter or the last: folders open or close
+            if words:
+                self._categories_scroll = bar.value()
+            elif self.source_id is not None:
+                folder = self.lib.folder_members(self.source_id, self.tab).get(self.groups[self.tab])
+                if any(f["name"] == folder and not f["open"] for f in self.lib.folders(self.source_id, self.tab)):
+                    self.lib.set_folder_open(self.source_id, self.tab, folder, True)  # what was picked in it stays
+            # A place in the custom order means nothing among a few of the categories.
+            self.categories.setDragDropMode(QAbstractItemView.NoDragDrop if words else QAbstractItemView.InternalMove)
+            self._reload_categories(load=False)
+        self.categories.doItemsLayout()
+        bar.setValue(0 if words else self._categories_scroll)
+        if not words and self.categories.currentItem() is not None:
+            self.categories.scrollToItem(self.categories.currentItem())
+
+    def _category_found(self, item):
+        name = category_key(CategoryDelegate.split(item.text())[0])
+        return all(word in name for word in self._categories_searched.split())
+
+    def _hide_categories(self):
+        """Leaves the categories that have what's typed, in the middle of a word too. The others are only hidden: the
+        chosen one stays chosen, and its channels stay on screen."""
+        folder, found = None, 0
+        for i in range(self.categories.count()):
+            item = self.categories.item(i)
+            hide = not self._category_found(item)
+            kind = item.data(KIND_ROLE)
+            if kind in FOLDER_KINDS:
+                folder = item
+            elif kind == "child" and folder is not None and not hide:
+                folder.setHidden(False)
+            if item.isHidden() != hide:
+                item.setHidden(hide)
+            found += not hide
+        self.no_categories.setVisible(bool(self._categories_searched) and not found)
+        self.no_categories.setText(tr("No category matches “{text}”.", text=self.category_search.text().strip()))
+
+    def _enter_categories(self):
+        """From the search box into the list, on the first category that was found."""
+        current = self.categories.currentItem()
+        if current is None or not self._category_found(current):
+            items = (self.categories.item(i) for i in range(self.categories.count()))
+            first = next((item for item in items if self._category_found(item)), None)
+            if first is None:
+                return
+            self.categories.setCurrentItem(first)
+        self.categories.setFocus()
 
     def _group_filter(self, tab):
         key = self.groups[tab]
@@ -2680,7 +2769,7 @@ class MainWindow(QMainWindow):
         if kind in FOLDER_KINDS:
             name = key[len(db.FOLDER):]
             menu.addAction(tr("Close folder") if kind == "folder_open" else tr("Open folder"),
-                           lambda: self._toggle_folder(name))
+                           lambda: self._toggle_folder(name)).setEnabled(not self._categories_searched)
             menu.addAction(tr("Rename folder…"), lambda: self._rename_folder(name))
             menu.addAction(tr("Delete folder"), lambda: self._delete_folder(name))
             i = folders.index(name)
@@ -2714,7 +2803,7 @@ class MainWindow(QMainWindow):
                 for label, target in ((tr("Move to top"), first), (tr("Move up"), row - 1), (tr("Move down"), row + 1),
                                       (tr("Move to bottom"), last)):
                     action = menu.addAction(label, lambda t=target: self._move_category(item, t))
-                    action.setEnabled(first <= target <= last and target != row)
+                    action.setEnabled(first <= target <= last and target != row and not self._categories_searched)
             menu.addSeparator()
         elif key == db.RECENT:
             menu.addAction(icons.icon("recent"), tr("Clear recently watched"), self._clear_recent)
@@ -2904,7 +2993,7 @@ class MainWindow(QMainWindow):
 
     def _toggle_folder(self, name):
         folder = next((f for f in self.lib.folders(self.source_id, self.tab) if f["name"] == name), None)
-        if folder is None:
+        if folder is None or self._categories_searched:  # a search has them all open
             return
         self.lib.set_folder_open(self.source_id, self.tab, name, not folder["open"])
         inside = self.lib.folder_members(self.source_id, self.tab).get(self.groups[self.tab]) == name
@@ -3345,6 +3434,7 @@ class MainWindow(QMainWindow):
         elif tried != db.ALL:  # first its own category, then all channels; _show_channels comes back here
             group = db.ALL if tried == "category" else self.playing.get("grp") or db.ALL
             self._follow_pending = db.ALL if group == db.ALL else "category"
+            self.category_search.clear()
             self.groups[LIVE] = group
             self._reload_categories(load=False)
             if self.categories.currentItem() is not None:
@@ -5450,6 +5540,17 @@ class MainWindow(QMainWindow):
                     self._focus_middle()
                     return True
                 return False
+            if obj is self.category_search:
+                if name == "ESC":
+                    self.category_search.clear() if self.category_search.text() else self._focus_middle()
+                    return True
+                if name in ("DOWN", "ENTER"):
+                    self._enter_categories()
+                    return True
+                return False
+            if obj is self.categories and name == "ESC" and self.category_search.text():
+                self.category_search.clear()
+                return True
             if obj is self.channels_view and name == rtl.flip("LEFT"):
                 self.categories.setFocus()
                 return True
@@ -5770,12 +5871,9 @@ class MainWindow(QMainWindow):
         for button, name in self._icon_buttons:
             button.setIcon(icons.icon(name, selected_color=None))
             button.setIconSize(icons.icon_size(17 if button.objectName() == "IconButton" else 16))
-        self.search_icon.setIcon(icons.icon("search", THEME.dim, selected_color=None))
+        self.search.apply_theme()
+        self.category_search.apply_theme()
         self.series_back.setIcon(icons.icon(rtl.flip("chevron_left"), THEME.dim, selected_color=None))
-        self.search_clear.setIcon(icons.icon("close", THEME.dim, selected_color=None))
-        self.search_clear.setIconSize(QSize(THEME.px(14), THEME.px(14)))
-        self.search_clear.setFixedSize(THEME.px(30), THEME.px(30))
-        self.search.setTextMargins(*rtl.margins(0, 0, THEME.px(30), 0))
         for button, name in self._icon_buttons:
             if button.objectName() == "IconButton":
                 button.setMinimumSize(THEME.px(36), THEME.px(36))

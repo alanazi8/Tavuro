@@ -43,6 +43,9 @@ class MainWindow(unittest.TestCase):
     def test_settings_change_only_what_they_are_about(self):
         self.check("settings_check")
 
+    def test_the_search_above_the_categories(self):
+        self.check("categories_check")
+
 
 if __name__ == "__main__":
     unittest.main()
