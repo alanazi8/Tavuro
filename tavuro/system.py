@@ -28,6 +28,9 @@ else:
     UI_FONTS = ["Noto Sans", "Cantarell", "Ubuntu", "DejaVu Sans", "Liberation Sans"]
     DISPLAY_FONTS = UI_FONTS
     NUMBER_FONTS = ["Barlow", "DIN", "Noto Sans Display", *UI_FONTS]
+# For a language that the fonts above can't write: Helvetica and DIN have no Arabic. It has to be measured like any other
+# font, and the one macOS picks by itself is taller.
+ARABIC_FONTS = ["Arial"] if MACOS else []
 # mpv looks fonts up itself (fontconfig on Linux, which understands the generic "sans-serif").
 MPV_FONT = "Segoe UI" if WINDOWS else "Helvetica Neue" if MACOS else "sans-serif"
 MPV_GPU_API = "d3d11" if WINDOWS else "auto"
