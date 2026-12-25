@@ -5794,7 +5794,7 @@ class MainWindow(QMainWindow):
         self.video.set_decoder(prefs["decoder"])
         self.video.seek_step = prefs["seek_step"]
         self.video.set_video_options(prefs["hdr_output"], prefs["smooth_motion"], prefs["picture_quality"],
-                                     prefs["super_resolution"])
+                                     prefs["super_resolution"], prefs["deinterlace"])
         left = prefs["player_side"] == "left"
         if left != (self.splitter.indexOf(self.player_panel) == 0):
             self.splitter.insertWidget(0 if left else 2, self.player_panel)

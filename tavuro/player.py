@@ -572,7 +572,7 @@ class VideoView(_Surface):
             pass
 
     def set_video_options(self, hdr_output="auto", smooth_motion=False, picture_quality="standard",
-                          super_resolution=False):
+                          super_resolution=False, deinterlace=True):
         self.hdr_output, self.smooth_motion = hdr_output, smooth_motion
         self.picture_quality, self.super_resolution = picture_quality, super_resolution
         diagnostics.log.info("Video settings: HDR %s, smooth motion %s, quality %s, super resolution %s",
@@ -583,7 +583,9 @@ class VideoView(_Surface):
                     self._mpv_defaults[key] = self._mpv.command("expand-text", "${" + key + "}")
                 except Exception:
                     pass
-        wanted = {"target-colorspace-hint": HDR_HINT.get(hdr_output, "auto")}
+        # "auto" goes by what the stream says about each frame, so other channels aren't touched.
+        wanted = {"target-colorspace-hint": HDR_HINT.get(hdr_output, "auto"),
+                  "deinterlace": "auto" if deinterlace else "no"}
         for group, on in ((SMOOTH_MOTION, smooth_motion), (HIGH_QUALITY, picture_quality == "high")):
             for key, value in group.items():
                 wanted[key] = value if on else self._mpv_defaults.get(key)
@@ -664,7 +666,11 @@ class VideoView(_Surface):
                  tr("{n:.0f} s buffered", n=buffered) if buffered is not None else ""]
         if any(parts):
             lines.append(tr("Download: {details}", details=" · ".join(x for x in parts if x)))
-        picture = [x for x in (self.super_resolution_text(),
+        try:
+            deinterlacing = bool(self._mpv.deinterlace_active)
+        except (AttributeError, SystemError):
+            deinterlacing = False
+        picture = [x for x in (tr("deinterlaced") if deinterlacing else "", self.super_resolution_text(),
                                tr("smooth motion") if self.smooth_motion else "",
                                tr("high quality") if self.picture_quality == "high" else "") if x]
         if picture:
