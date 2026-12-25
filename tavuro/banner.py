@@ -79,7 +79,7 @@ def badges_for(info):
 
 
 def clock_text(ts):
-    locale = QLocale.system()
+    locale = rtl.system_locale()
     return i18n.clock(locale.toString(QDateTime.fromSecsSinceEpoch(int(ts)).time(), QLocale.ShortFormat))
 
 
@@ -578,7 +578,7 @@ def render_clock(osd_w, live, ends_at=None):
     margin = int(56 * s)
     right = w - margin
     now = QDateTime.currentDateTime()
-    locale = QLocale.system()
+    locale = rtl.system_locale()
 
     def shadowed(text, font, top, color):
         fm = QFontMetrics(font)
