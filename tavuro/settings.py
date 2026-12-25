@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QWidget,
 )
 
-from . import externals, i18n, icons, rtl
+from . import APP_VERSION, externals, i18n, icons, rtl
 from .i18n import tr, trn
 from .common import ACCENTS, DENSITIES, POSTER_SIZES, THEME, TEXT_SIZES, THEMES
 from .db import DEFAULT_PAST_DAYS, DEFAULT_UPDATE_DAYS, GUIDE_PAST_DAYS, PART_NAMES, PARTS, UPDATE_CHOICES
@@ -115,7 +115,13 @@ class SideTabs(QWidget):
         self.pages = QStackedWidget()
         self.nav.currentRowChanged.connect(self._show)
         self._unfilled = {}
-        row.addWidget(self.nav)
+        side = QWidget(objectName="SettingsSide")
+        side.setAttribute(Qt.WA_StyledBackground)
+        self.side = QVBoxLayout(side)
+        self.side.setContentsMargins(0, 0, 0, 0)
+        self.side.setSpacing(0)
+        self.side.addWidget(self.nav, 1)
+        row.addWidget(side)
         row.addWidget(self.pages, 1)
 
     def addTab(self, widget, label):
@@ -141,6 +147,11 @@ class SideTabs(QWidget):
             self.pages.widget(i).setWidget(holder)
             holder.show()
         self.pages.setCurrentIndex(i)
+
+    def add_below(self, widget):
+        """At the bottom of the side panel, under the names of the pages."""
+        self.side.addWidget(widget, 0, Qt.AlignHCenter)
+        self.side.addSpacing(THEME.px(6))
 
     def count(self):
         return self.nav.count()
@@ -354,6 +365,11 @@ class SettingsDialog(PrefsDialog):
         layout.setContentsMargins(14, 14, 14, 14)
         tabs = self.tabs = SideTabs()
         layout.addWidget(tabs)
+        version = QPushButton(f"v{APP_VERSION}", objectName="Link", autoDefault=False, clicked=lambda: open_repository())
+        version.setFocusPolicy(Qt.TabFocus)
+        version.setCursor(Qt.PointingHandCursor)
+        version.setToolTip(tr("Open Tavuro's page on GitHub"))
+        tabs.add_below(version)
         combo = self.combo
 
         appearance, form = page()
