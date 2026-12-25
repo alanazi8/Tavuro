@@ -2243,6 +2243,7 @@ class MainWindow(QMainWindow):
         self.transport.nextRequested.connect(lambda: self.zap(1))
         self.transport.liveRequested.connect(self._go_live)
         self.transport.recordRequested.connect(self._transport_record)
+        self.transport.badge_box.alertClicked.connect(self._turn_on_deinterlacing)
         self.transport.volumeRequested.connect(self._set_volume)
         self.transport.muteRequested.connect(self._toggle_mute)
         self.transport.audioRequested.connect(lambda: self._track_menu_at_button("audio", self.transport.audio_button))
@@ -5551,6 +5552,10 @@ class MainWindow(QMainWindow):
         if self.fullscreen:
             self.setFocus()
             self.banner.show()
+
+    def _turn_on_deinterlacing(self):
+        self.apply_prefs(dict(self.prefs, deinterlace=True))
+        self.statusBar().showMessage(tr("Comb lines are removed now. You can change it in Settings › Video."), 8000)
 
     def _apply_sub_prefs(self, prefs):
         self.prefs.update({k: prefs[k] for k in SUB_KEYS})

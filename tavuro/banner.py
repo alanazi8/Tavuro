@@ -25,6 +25,9 @@ VOLUME_SNAP = 4
 BOOST_COLORS = (QColor("#ffd84d"), QColor("#ff9a1f"), QColor("#ff3b30"))
 
 
+GOLD = QColor("#ffc940")
+
+
 def resolution_label(width, height):
     """Wide films are cropped in height (3840x1920 is still 4K), so width counts too."""
     if not height:
@@ -51,8 +54,28 @@ def audio_label(channels):
     return {1: "MONO", 2: "STEREO", 6: "5.1", 8: "7.1"}.get(channels, f"{channels} CH" if channels else "")
 
 
+class Tag(str):
+    """A tag with something to say: a note on hover, and gold when the viewer can do something about it."""
+    note, alert = "", False
+
+
+def interlaced_tag(info):
+    if not info.get("interlaced"):
+        return ""
+    tag = Tag(f"{info.get('h') or 1080}i")
+    lines = [tr("This channel sends half a picture at a time ({format}).", format=tag)]
+    if info.get("deinterlacing"):
+        lines.append(tr("Tavuro joins the halves, so movement is smooth and has no comb lines."))
+    elif info.get("comb_lines"):
+        tag.alert = True
+        lines.append(tr("Fast movement shows comb lines. Click to remove them."))
+    tag.note = "\n".join(i18n.shown(line) for line in lines)
+    return tag
+
+
 def badges_for(info):
-    return [b for b in (resolution_label(info.get("w"), info.get("h")), fps_label(info.get("fps")),
+    fps = (info.get("fps") or 0) * (2 if info.get("deinterlacing") else 1)  # each half becomes a picture
+    return [b for b in (resolution_label(info.get("w"), info.get("h")), interlaced_tag(info), fps_label(fps),
                         audio_label(info.get("channels"))) if b]
 
 
@@ -301,7 +324,7 @@ def render_banner(data, osd_w, osd_h, info, logo):
         cw = chip_fm.horizontalAdvance(b) + 2 * chip_pad
         r = QRectF(cx, label_rect.center().y() - chip_h / 2, cw, chip_h)
         p.setPen(Qt.NoPen)
-        p.setBrush(QColor(255, 255, 255, 225))
+        p.setBrush(GOLD if getattr(b, "alert", False) else QColor(255, 255, 255, 225))
         p.drawRoundedRect(r, 6 * s, 6 * s)
         p.setPen(QColor("#141414"))
         p.drawText(r, Qt.AlignCenter, b)
