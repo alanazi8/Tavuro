@@ -187,6 +187,18 @@ class SeekStep(unittest.TestCase):
         box.setCurrentIndex(box.findData(25))
         self.assertEqual(changes[-1]["seek_step"], 25)
 
+    def test_the_wheel_leaves_a_choice_alone(self):
+        from PySide6.QtCore import QPoint, QPointF
+        from PySide6.QtGui import QWheelEvent
+        dialog = SettingsDialog(dict(DEFAULTS))
+        self.addCleanup(dialog.deleteLater)
+        changes = []
+        dialog.changed.connect(changes.append)
+        for box in (*dialog.combos.values(), dialog.external):
+            QApplication.sendEvent(box, QWheelEvent(QPointF(5, 5), QPointF(5, 5), QPoint(), QPoint(0, -120), Qt.NoButton,
+                                                    Qt.NoModifier, Qt.NoScrollPhase, False))
+        self.assertEqual(changes, [])
+
     def test_shift_arrows_have_their_own_name(self):
         from PySide6.QtGui import QKeyEvent
         from tavuro.ui import key_name

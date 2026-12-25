@@ -18,6 +18,14 @@ from .i18n import tr
 ROW_ROLE = Qt.UserRole + 1
 
 
+def run(window, *where):
+    """Shows a dialog or a menu until it's closed. Qt would keep it for as long as the main window, and every one ever
+    opened made changing a setting slower."""
+    result = window.exec(*where)
+    window.deleteLater()  # its values can still be read: it goes once the caller is done
+    return result
+
+
 def rich_safe(text):
     """Qt guesses HTML from the text: a channel named '<img src=…>' would load that image."""
     text = str(text or "")
