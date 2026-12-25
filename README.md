@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  Windows 10 and 11 · macOS 14 or later · Linux<br>
+  Windows 10 and 11 · macOS 15 or later · Linux<br>
   <strong>English</strong> · <a href="README.ar.md">العربية</a>
 </p>
 
@@ -30,7 +30,7 @@ https://github.com/user-attachments/assets/8dcfca5f-5380-4388-ab49-aecd00bfa31c
 
 ## Start here
 
-1. [Download Tavuro](../../releases/latest/download/Tavuro-Setup.exe), open the file and follow the steps.
+1. Download Tavuro for [Windows](../../releases/latest/download/Tavuro-Setup.exe), open the file and follow the steps. On a [Mac](../../releases/latest/download/Tavuro-Mac.zip), unzip it and drag Tavuro into Applications.
 2. Add your provider: an **Xtream Codes account** (server, username and password) or an **M3U playlist** (a link or a file).
 3. Pick a channel and press <kbd>Enter</kbd>. Press it again for fullscreen, or <kbd>F1</kbd> for all the shortcuts.
 
@@ -71,7 +71,7 @@ Tavuro isn't signed with a paid certificate, so Windows says "Windows protected 
 
 - **Tavuro-Setup.exe** is the one for most people.
 - **Tavuro-Portable.zip** runs without installing, from any folder or a USB stick. It keeps its playlists and settings in its own folder.
-- **Tavuro-Mac.zip** is for a Mac. `START HERE.txt` inside has the steps.
+- **Tavuro-Mac.zip** is for a Mac with an M1 or newer and macOS 15 or later. Unzip it and drag Tavuro into Applications. For an older Mac, see [Mac and Linux](#mac-and-linux).
 
 You never need `update.json`: the app reads it to find new versions.
 
@@ -113,15 +113,36 @@ Everything stays on your computer, and account logins are encrypted (on Linux wi
 ## Mac and Linux
 
 <details>
-<summary><strong>macOS 14 or later</strong></summary>
+<summary><strong>The Mac app doesn't open</strong></summary>
 
 <br>
 
-Install [Homebrew](https://brew.sh). Then, in the Tavuro folder, run this each time you want to open the app:
+Tavuro isn't signed with a paid Apple certificate, so the first time macOS says "Tavuro" Not Opened. Click **Done** (not the blue **Move to Trash**), then open **System Settings** › **Privacy & Security**, scroll down and click **Open Anyway**.
+
+</details>
+
+<details>
+<summary><strong>Intel Macs and macOS 14</strong></summary>
+
+<br>
+
+**Not sure which Mac you have?** Open the Apple menu at the top of the screen and choose **About This Mac**. It shows the chip and the macOS version.
+
+- **M1 or newer with macOS 14:** update to macOS 15 or later for free, then use the normal Mac app. That's the easiest way.
+- **Intel:** the Mac app doesn't run on it, but you can try the older way below. Homebrew, which it needs, [no longer supports these Macs](https://docs.brew.sh/Support-Tiers), so the first setup can take hours and may not work.
+
+**The older way:**
+
+1. Install [Homebrew](https://brew.sh): copy the command from its page, paste it into the **Terminal** app and press <kbd>Return</kbd>.
+2. Download **Source code (zip)** at the bottom of the [releases page](../../releases/latest), and double-click it to unzip it.
+3. In Terminal, type `cd` and a space, drag the Tavuro folder into the Terminal window, and press <kbd>Return</kbd>.
+4. Paste this and press <kbd>Return</kbd>:
 
 ```bash
 bash run-macos.sh
 ```
+
+The first time, it downloads everything it needs, and then Tavuro opens. Keep the Terminal window open while you watch: closing it closes Tavuro. To open it again later, repeat steps 3 and 4. There are [more details here](installer/mac-start-here.txt).
 
 </details>
 

@@ -1,9 +1,11 @@
-## What's new in 2.1.1
+## What's new in 2.2.0
 
-- **Subtitle background** is one even box. Two lines of text no longer have a darker strip between them.
-- **Settings has an Apply button** for the language and layout direction. It asks about the restart right there.
-- **Search** has bigger headings, and ratings under posters are no longer cut off.
-- **Cards** for updates and reminders no longer cut off the words on their buttons.
-- **Your language.** Anyone can add one with a single file: see the [short guide](https://github.com/alanazi8/Tavuro/blob/main/tavuro/translations/README.md).
-- **Legal notice** on the first screen and in Help (F1).
-- **Fewer downloads.** There is one Windows zip now, the portable one. If you used the other zip, delete `portable.txt` from the new folder before you open it, and your playlists stay where they were.
+- **Mac: a normal app.** Drag Tavuro into Applications and open it, with no Terminal or Homebrew. For M1 or newer, with macOS 15 or later.
+- **Smooth with big playlists.** The window keeps responding while long lists load, while you search, and while playlists and the TV guide update.
+- **Better sports.** 1080i channels no longer show thin lines on fast movement. A 1080i tag shows which channels these are.
+- **Search:** every row has arrows and **See all**, which opens all its results on one page. The mouse wheel now only scrolls the page.
+- **Find a category.** Type in the box above the categories, and the list gets shorter as you type.
+- **Choose your tabs.** Hide Live TV, TV Guide, Movies or Series in **Settings** › **Layout**. Search still finds everything.
+- **Settings** respond right away, and each video option says what it's good for. The language changes only when you press **Apply**.
+- **Arabic:** letters are no longer cut off, and the dividers follow the mouse.
+- **RTX Super Resolution** gives a slightly sharper picture.

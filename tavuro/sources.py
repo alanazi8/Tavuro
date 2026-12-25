@@ -5,6 +5,7 @@ streamed to a temp file and parsed incrementally so huge EPGs never sit in RAM.
 """
 import base64
 import calendar
+import codecs
 import gzip
 import json
 import os
@@ -21,8 +22,8 @@ from zoneinfo import ZoneInfo
 
 from . import APP_NAME, APP_VERSION, i18n
 from .i18n import tr, trn
-from .db import (DEFAULT_PAST_DAYS, GUIDE, MOVIE, PARTS, SERIES, get_state, load_source, mark_updated, purge_guide,
-                 save_server, search_key, set_state)
+from .db import (DEFAULT_PAST_DAYS, GUIDE, MOVIE, PARTS, SERIES, TURNS, get_state, load_source, mark_updated,
+                 purge_guide, save_server, search_key, set_state)
 from .web import ssl_context
 
 DEFAULT_UA = f"{APP_NAME}/{APP_VERSION}"
@@ -34,6 +35,7 @@ MAX_API_RESPONSE = 512 << 20
 # A few bytes of JSON become hundreds of bytes of objects, so counts are capped too, not just bytes.
 MAX_API_OBJECTS = 1_000_000    # JSON objects and arrays in one Xtream answer
 MAX_M3U_ENTRIES = 1_000_000
+PIECE = 256 << 10
 MAX_M3U_LINE = 64 << 10
 MAX_M3U_FIELD = 4096
 MAX_GUIDE_CHANNELS = 200_000
@@ -58,6 +60,8 @@ CATCHUP_MODES = {
 }
 XTREAM_STREAM_RE = re.compile(r"^(https?://[^/]+)/(?:live/)?([^/]+)/([^/]+)/(\d+)(?:\.\w+)?$")
 FLUSSONIC_HLS_RE = re.compile(r"^(.+)/(index|video|mono|playlist)\.m3u8(\?.*)?$")
+JSON_SPACE_RE = re.compile(r"[ \t\n\r]*")
+JSON_AFTER_VALUE = tuple(" \t\n\r,:]}")
 CATCHUP_FIELD_RE = re.compile(r"\$?\{(\w+)(?::(\d+))?\}")
 # These run on text a provider writes: keep them linear-time (no lazy prefixes).
 ATTR_RE = re.compile(r'(?<![\w-])([\w-]+)="([^"]*)"')
@@ -302,6 +306,78 @@ def xtream_base(server):
     return server
 
 
+def json_entries(body):
+    """The entries of a JSON list, or (name, entry) of an object, one at a time.
+
+    json.loads would do a big provider's whole list in one go, and the window can't run any Python meanwhile."""
+    decoder, scan = codecs.getincrementaldecoder("utf-8")("replace"), json.JSONDecoder().raw_decode
+    text, at, read = "", 0, 0
+
+    def more(amount):
+        nonlocal text, at, read
+        if read >= len(body):
+            return False
+        pieces = [text[at:]]
+        for _ in range(max(1, amount // PIECE)):
+            pieces.append(decoder.decode(body[read:read + PIECE], read + PIECE >= len(body)))
+            read += PIECE
+            if read >= len(body):
+                break
+        text, at = "".join(pieces), 0
+        return True
+
+    def next_char():
+        nonlocal at
+        while True:
+            at = JSON_SPACE_RE.match(text, at).end()
+            if at < len(text):
+                return text[at]
+            if not more(PIECE):
+                raise ValueError("the text ends early")
+
+    def value():
+        nonlocal at
+        next_char()
+        while True:
+            try:
+                found, end = scan(text, at)
+            except json.JSONDecodeError:
+                if not more(len(text) - at):
+                    raise
+                continue
+            if text[end:end + 1] not in JSON_AFTER_VALUE and more(PIECE):  # a number that goes on in the next piece
+                continue
+            at = end
+            return found
+
+    named = next_char() == "{"
+    close = "}" if named else "]"
+    if not named and text[at] != "[":
+        raise ValueError("neither a list nor an object")
+    at += 1
+    if next_char() == close:
+        at += 1
+    else:
+        while True:
+            name = value() if named else None
+            if named:
+                if not isinstance(name, str) or next_char() != ":":
+                    raise ValueError("an entry without a name")
+                at += 1
+            found = value()
+            yield (name, found) if named else found
+            char = next_char()
+            at += 1
+            if char == close:
+                break
+            if char != ",":
+                raise ValueError("no comma between two entries")
+    while JSON_SPACE_RE.match(text, at).end() == len(text):
+        if not more(PIECE):
+            return
+    raise ValueError("more text after the end")
+
+
 class Xtream:
     def __init__(self, src, stopped=lambda: False):
         self.src, self.stopped = src, stopped
@@ -318,7 +394,7 @@ class Xtream:
                 text = text.replace(secret, "***")
         return text
 
-    def call(self, action=None, **params):
+    def _answer(self, action, params):
         label = action or "login"
         url = self.api + (f"&action={action}" if action else "")
         if params:
@@ -333,30 +409,49 @@ class Xtream:
             raise SourceError(self._redact(f"{label}: {e.reason}")) from None
         except OSError as e:
             raise SourceError(self._redact(f"{label}: {e or type(e).__name__}")) from None
-        if body.count(b"{") + body.count(b"[") > MAX_API_OBJECTS:
+        if sum(body.count(mark, at, at + PIECE) for mark in (b"{", b"[") for at in range(0, len(body), PIECE)
+               ) > MAX_API_OBJECTS:
             # Checked before parsing: json.loads alone builds ~24 bytes of objects per byte of '{},{},...'.
             raise SourceError(tr("{label}: the server sent more than {n:,} entries", label=label, n=MAX_API_OBJECTS))
-        text = body.decode("utf-8", "replace").strip()
-        del body
+        return body
+
+    def _not_json(self, label, body):
+        text = body[:1024].decode("utf-8", "replace").strip()
         if not text:
-            raise SourceError(tr("{label}: empty response from server", label=label))
+            return SourceError(tr("{label}: empty response from server", label=label))
+        snippet = re.sub(r"\s+", " ", text[:80])
+        return SourceError(self._redact(tr("{label}: server did not return JSON ({snippet})",
+                                           label=label, snippet=repr(snippet))))
+
+    def call(self, action=None, **params):
+        label = action or "login"
+        body = self._answer(action, params)
         try:
-            data = json.loads(text)
+            data = json.loads(body.decode("utf-8", "replace"))
         except ValueError:
-            snippet = re.sub(r"\s+", " ", text[:80])
-            raise SourceError(self._redact(tr("{label}: server did not return JSON ({snippet})",
-                                              label=label, snippet=repr(snippet)))) from None
+            raise self._not_json(label, body) from None
         if action and isinstance(data, dict) and "user_info" in data and "info" not in data:
             # Panels answer unknown actions with the account info.
             raise SourceError(tr("{label}: not supported by this provider", label=label))
         return data
 
     def items(self, action, **params):
-        """Some panels return a dict keyed by index, or null when empty."""
-        data = self.call(action, **params)
-        if isinstance(data, dict):
-            data = list(data.values())
-        return [d for d in data or [] if isinstance(d, dict)]
+        """The entries of a list that can be long. Some panels return a dict keyed by index, or null when empty."""
+        return self._entries(action, self._answer(action, params))
+
+    def _entries(self, action, body):
+        if body[:100].strip() in (b"null", b"false", b'""'):
+            return
+        try:
+            for entry in TURNS.gently(json_entries(body)):
+                if isinstance(entry, tuple):
+                    name, entry = entry
+                    if name == "user_info":
+                        raise SourceError(tr("{label}: not supported by this provider", label=action))
+                if isinstance(entry, dict):
+                    yield entry
+        except ValueError:
+            raise self._not_json(action, body) from None
 
     def login(self):
         info = self.call()
@@ -568,20 +663,21 @@ def fill_gaps(conn, src, progress, keep_days, stopped=lambda: False):
             if failures >= FILL_MAX_FAILURES:
                 raise
             continue
-        rows = []
+        found = []
         for p in (data.get("epg_listings") or []) if isinstance(data, dict) else []:
             start, stop = _int(p.get("start_timestamp")), _int(p.get("stop_timestamp"))
             if 0 < start < stop <= now and stop >= keep_from:
-                rows.append((source_id, channel["epg_key"], start, stop, title_id(_decoded(p.get("title"))),
-                             _decoded(p.get("description")), source_id, channel["epg_key"], start, stop))
-        with conn:
+                found.append((start, stop, _decoded(p.get("title")), _decoded(p.get("description"))))
+        with TURNS.background(conn):
+            rows = [(source_id, channel["epg_key"], start, stop, title_id(title), descr,
+                     source_id, channel["epg_key"], start, stop) for start, stop, title, descr in found]
             added += conn.executemany(
                 "INSERT OR IGNORE INTO programmes SELECT ?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM programmes q"
                 " INDEXED BY ix_programmes_ends WHERE q.source_id=? AND q.epg_key=? AND q.stop>? AND q.start<?)",
                 rows).rowcount
             conn.execute("UPDATE sources SET history_from=? WHERE id=?", (channel["epg_key"], source_id))
         time.sleep(FILL_PAUSE)
-    with conn:
+    with TURNS.background(conn):
         conn.execute("UPDATE sources SET history_from='', history_at=? WHERE id=?", (now, source_id))
     return added
 
@@ -651,7 +747,7 @@ def fetch_vod_info(conn, src, xid):
         "released": info.get("releasedate") or info.get("release_date") or "",
         "rating": str(info.get("rating") or ""),
     }
-    with conn:
+    with TURNS.background(conn):
         _save_info(conn, src["id"], MOVIE, xid, details, info.get("plot") or info.get("description") or "")
 
 
@@ -688,7 +784,7 @@ def fetch_series_info(conn, src, series_xid):
         "rating": str(info.get("rating") or ""),
         "seasons": seasons,
     }
-    with conn:
+    with TURNS.background(conn):
         conn.execute("DELETE FROM episodes WHERE source_id=? AND series_xid=?", (src["id"], series_xid))
         conn.executemany("INSERT INTO episodes VALUES(?,?,?,?,?,?,?,?,?,?)", rows)
         _save_info(conn, src["id"], SERIES, series_xid, details, info.get("plot") or "")
@@ -708,12 +804,23 @@ def parse_xmltv_time(value):
 
 def _store_incoming(conn, source_id, keep_days):
     """A feed reaches back about a day, so earlier rows stay and the history builds up here."""
-    conn.execute("CREATE INDEX IF NOT EXISTS temp.ix_incoming ON incoming(epg_key, start)")
-    conn.execute("DELETE FROM programmes WHERE source_id=? AND start>="
-                 "(SELECT MIN(i.start) FROM incoming i WHERE i.epg_key=programmes.epg_key)", (source_id,))
-    conn.execute("INSERT OR REPLACE INTO programmes SELECT ?, epg_key, start, stop, title_id, descr FROM incoming",
-                 (source_id,))
-    conn.execute("DELETE FROM incoming")
+    with conn:
+        conn.execute("CREATE INDEX IF NOT EXISTS temp.ix_incoming ON incoming(epg_key, start)")
+    keys = conn.execute("SELECT DISTINCT epg_key FROM incoming").fetchall()
+
+    def store(some):
+        for (key,) in some:
+            conn.execute("DELETE FROM programmes WHERE source_id=? AND epg_key=? AND start>="
+                         "(SELECT MIN(start) FROM incoming WHERE epg_key=?)", (source_id, key, key))
+            conn.execute("INSERT OR IGNORE INTO epg_titles(source_id, title, skey) SELECT ?, title, skey"
+                         " FROM incoming_titles WHERE id IN (SELECT title_id FROM incoming WHERE epg_key=?)",
+                         (source_id, key))
+            conn.execute("INSERT OR REPLACE INTO programmes SELECT ?, i.epg_key, i.start, i.stop, t.id, i.descr"
+                         " FROM incoming i CROSS JOIN incoming_titles n ON n.id=i.title_id"
+                         " CROSS JOIN epg_titles t ON t.source_id=? AND t.title=n.title WHERE i.epg_key=?",
+                         (source_id, source_id, key))
+
+    TURNS.steps(conn, keys, store, size=4)
     purge_guide(conn, keep_days)
 
 
@@ -739,17 +846,33 @@ def import_xmltv(conn, source_id, path, progress, label, keep_days=DEFAULT_PAST_
     display_names = {}
     xml_ids = set()
     batch, total = [], 0
-    insert = "INSERT INTO incoming VALUES(?,?,?,?,?)"
-    title_id = _title_ids(conn, source_id)
-    with conn:
-        conn.execute("CREATE TEMP TABLE IF NOT EXISTS incoming(epg_key TEXT, start INTEGER, stop INTEGER,"
-                     " title_id INTEGER, descr TEXT)")
-        conn.execute("DELETE FROM incoming")
+    titles, new_titles = {}, []
+
+    def title_id(title):
+        if title not in titles:
+            titles[title] = len(titles) + 1
+            new_titles.append((titles[title], title, search_key(title)))
+        return titles[title]
+
+    def flush():
+        nonlocal total
+        with conn:  # only the temporary tables, which nobody waits for
+            conn.executemany("INSERT INTO incoming_titles VALUES(?,?,?)", new_titles)
+            conn.executemany("INSERT INTO incoming VALUES(?,?,?,?,?)", batch)
+        total += len(batch)
+        batch.clear()
+        new_titles.clear()
+
+    try:
+        with conn:
+            conn.execute("CREATE TEMP TABLE incoming(epg_key TEXT, start INTEGER, stop INTEGER, title_id INTEGER,"
+                         " descr TEXT)")
+            conn.execute("CREATE TEMP TABLE incoming_titles(id INTEGER PRIMARY KEY, title TEXT, skey TEXT)")
         with open_maybe_gzip(path) as f:
             events = ET.iterparse(f, events=("start", "end"))
             _, root = next(events)
             depth, inner, text, seen = 1, 0, 0, 0
-            for event, el in events:
+            for event, el in TURNS.gently(events, 1000):
                 if event == "start":
                     depth += 1
                     # Counted as it opens: unclosed elements (<a><a><a>…) stay in the tree until the entry ends.
@@ -787,9 +910,7 @@ def import_xmltv(conn, source_id, path, progress, label, keep_days=DEFAULT_PAST_
                             (el.findtext("desc") or "").strip(),
                         ))
                         if len(batch) >= 5000:
-                            conn.executemany(insert, batch)
-                            total += len(batch)
-                            batch.clear()
+                            flush()
                             progress(i18n.shown(f"{i18n.iso(label)}: {count_text(GUIDE, total)}"))
                     root.clear()
                 elif el.tag == "channel":
@@ -804,75 +925,98 @@ def import_xmltv(conn, source_id, path, progress, label, keep_days=DEFAULT_PAST_
                     root.clear()
                 else:
                     root.clear()
-        if batch:
-            conn.executemany(insert, batch)
-            total += len(batch)
+        flush()
         _store_incoming(conn, source_id, keep_days)
         link_epg(conn, source_id, xml_ids, display_names)
-        conn.execute("UPDATE sources SET epg_updated_at=? WHERE id=?", (now, source_id))
+        with TURNS.background(conn):
+            conn.execute("UPDATE sources SET epg_updated_at=? WHERE id=?", (now, source_id))
+    finally:
+        with conn:
+            conn.execute("DROP TABLE IF EXISTS temp.incoming")
+            conn.execute("DROP TABLE IF EXISTS temp.incoming_titles")
     return total
 
 
 def link_epg(conn, source_id, xml_ids, display_names):
     updates = []
-    for row in conn.execute("SELECT id, name, tvg_id FROM channels WHERE source_id=?", (source_id,)):
+    for row in TURNS.gently(conn.execute("SELECT id, name, tvg_id, epg_key FROM channels WHERE source_id=?",
+                                         (source_id,))):
         key = row["tvg_id"] if row["tvg_id"] in xml_ids else display_names.get(row["name"].strip().lower(), "")
-        updates.append((key or row["tvg_id"], row["id"]))
-    conn.executemany("UPDATE channels SET epg_key=? WHERE id=?", updates)
+        if (key or row["tvg_id"]) != row["epg_key"]:
+            updates.append((key or row["tvg_id"], row["id"]))
+    TURNS.steps(conn, updates, lambda some: conn.executemany("UPDATE channels SET epg_key=? WHERE id=?", some))
+
+
+def _store_changes(conn, table, columns, stored, rows, key):
+    """Makes `table` hold `rows` by writing only what's different: most of a provider's list is the same every day.
+    Rows leave last, so the list is never empty on the way. stored: (id, *columns) of the rows there now, last first;
+    key: which column tells whether two rows are the same item."""
+    there = {}
+    for row in TURNS.gently(stored):
+        row = tuple(row)
+        there.setdefault(row[key + 1], []).append((row[0], hash(row[1:])))
+    changed, new = [], []
+    for row in TURNS.gently(rows):
+        same = there.get(row[key])
+        if not same:
+            new.append(row)
+            continue
+        row_id, content = same.pop()
+        if content != hash(row):
+            changed.append((*row, row_id))
+    gone = [(row_id,) for same in there.values() for row_id, _content in same]
+    marks = ",".join("?" * len(columns))
+    for sql, some_rows in ((f"UPDATE {table} SET {','.join(f'{c}=?' for c in columns)} WHERE rowid=?", changed),
+                           (f"INSERT INTO {table}({','.join(columns)}) VALUES({marks})", new),
+                           (f"DELETE FROM {table} WHERE rowid=?", gone)):
+        TURNS.steps(conn, some_rows, lambda some, sql=sql: conn.executemany(sql, some))
 
 
 def store_channels(conn, source_id, channels):
-    with conn:
-        conn.execute("DELETE FROM channels WHERE source_id=?", (source_id,))
-        conn.executemany(
-            "INSERT INTO channels(source_id, num, name, grp, logo, url, tvg_id, epg_key, skey, stream_id, archive_days,"
-            " catchup_mode, catchup_source) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
-            [
-                (source_id, i, c["name"], c["grp"], c["logo"], c["url"], c["tvg_id"], c["tvg_id"], search_key(c["name"]),
-                 c.get("stream_id", 0), c.get("archive_days", 0), c.get("catchup_mode", ""), c.get("catchup_source", ""))
-                for i, c in enumerate(channels, 1)
-            ],
-        )
+    columns = ("source_id", "num", "name", "grp", "logo", "url", "tvg_id", "epg_key", "skey", "stream_id",
+               "archive_days", "catchup_mode", "catchup_source")
+    # The guide links some channels by name (link_epg), which holds until the provider changes their guide id.
+    linked = {r["url"]: (r["tvg_id"], r["epg_key"]) for r in conn.execute(
+        "SELECT url, tvg_id, epg_key FROM channels WHERE source_id=? AND epg_key<>tvg_id", (source_id,))}
+    rows = []
+    for i, c in enumerate(TURNS.gently(channels), 1):
+        tvg_id, epg_key = linked.get(c["url"], (None, ""))
+        rows.append((source_id, i, c["name"], c["grp"], c["logo"], c["url"], c["tvg_id"],
+                     epg_key if tvg_id == c["tvg_id"] else c["tvg_id"], search_key(c["name"]), c.get("stream_id", 0),
+                     c.get("archive_days", 0), c.get("catchup_mode", ""), c.get("catchup_source", "")))
+    _store_changes(conn, "channels", columns, conn.execute(
+        f"SELECT id,{','.join(columns)} FROM channels WHERE source_id=? ORDER BY num DESC", (source_id,)), rows, key=5)
+    with TURNS.background(conn):
         conn.execute("UPDATE sources SET updated_at=? WHERE id=?", (int(time.time()), source_id))
 
 
 def store_clock(conn, source_id, clock):
     if clock:
-        with conn:
+        with TURNS.background(conn):
             conn.execute("UPDATE sources SET server_tz=?, server_offset=? WHERE id=?", (*clock, source_id))
 
 
 def store_vod(conn, source_id, kind, items):
-    with conn:
-        kept = {
-            r["xid"]: (r["plot"], r["info"], r["info_at"])
-            for r in conn.execute(
-                "SELECT xid, plot, info, info_at FROM vod WHERE source_id=? AND kind=? AND info_at>0",
-                (source_id, kind))
-        }
-        conn.execute("DELETE FROM vod WHERE source_id=? AND kind=?", (source_id, kind))
-        rows = []
-        for i, it in enumerate(items, 1):
-            plot, info, info_at = kept.get(it["xid"], ("", "", 0))
-            rows.append((source_id, kind, it["xid"], i, it["name"], it["cat"], it["poster"], it["year"],
-                         it["rating"], it["url"], plot or it["plot"], info, info_at, it.get("added", 0),
-                         search_key(it["name"])))
-        conn.executemany(
-            "INSERT INTO vod(source_id, kind, xid, num, name, cat, poster, year, rating, url, plot, info, info_at,"
-            " added, skey) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-            rows,
-        )
+    """Details fetched for a title (info, info_at, its plot) stay."""
+    columns = ("source_id", "kind", "xid", "num", "name", "cat", "poster", "year", "rating", "url", "plot", "added",
+               "skey")
+    plots = {r["xid"]: r["plot"] for r in conn.execute(
+        "SELECT xid, plot FROM vod WHERE source_id=? AND kind=? AND info_at>0 AND plot<>''", (source_id, kind))}
+    rows = [(source_id, kind, it["xid"], i, it["name"], it["cat"], it["poster"], it["year"], it["rating"], it["url"],
+             plots.get(it["xid"]) or it["plot"], it.get("added", 0), search_key(it["name"]))
+            for i, it in enumerate(TURNS.gently(items), 1)]
+    _store_changes(conn, "vod", columns, conn.execute(
+        f"SELECT id,{','.join(columns)} FROM vod WHERE source_id=? AND kind=? ORDER BY num DESC", (source_id, kind)),
+        rows, key=2)
 
 
 def store_m3u_episodes(conn, source_id, episodes):
-    with conn:
-        conn.execute("DELETE FROM episodes WHERE source_id=?", (source_id,))
-        conn.executemany(
-            "INSERT INTO episodes(source_id, series_xid, season, episode, xid, title, url, still)"
-            " VALUES(?,?,?,?,?,?,?,?)",
-            [(source_id, e["series_xid"], e["season"], e["episode"], e["xid"], e["title"], e["url"], e["still"])
-             for e in episodes],
-        )
+    columns = ("source_id", "series_xid", "season", "episode", "xid", "title", "url", "still")
+    rows = [(source_id, e["series_xid"], e["season"], e["episode"], e["xid"], e["title"], e["url"], e["still"])
+            for e in episodes]
+    _store_changes(conn, "episodes", columns, conn.execute(
+        f"SELECT rowid,{','.join(columns)} FROM episodes WHERE source_id=? ORDER BY rowid DESC", (source_id,)),
+        rows, key=4)
 
 
 def count_text(part, n):
@@ -910,7 +1054,7 @@ def refresh_source(conn, source_id, progress, changed=lambda: None, keep_days=DE
             channels, _epg, clock = fetch_xtream(src, progress, account)
             store_channels(conn, source_id, channels)
             store_clock(conn, source_id, clock)
-            with conn:
+            with TURNS.background(conn):
                 conn.execute("UPDATE sources SET account=? WHERE id=?", (json.dumps(account), source_id))
             mark_updated(conn, source_id, "live")
             lines.append(count_text("live", len(channels)))

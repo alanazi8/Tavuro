@@ -8,10 +8,13 @@ from datetime import datetime
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 if os.path.isdir(r"C:\Windows\Fonts"):
     os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
+if sys.platform == "darwin":
+    os.environ.setdefault("QT_FONT_DPI", "72")  # a Mac's text size; without a screen Qt takes Windows' 96
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRect, QSize, Qt, Signal
-from PySide6.QtGui import QFont, QImage, QKeyEvent, QPainter, QStandardItem, QStandardItemModel, QWheelEvent
+from PySide6.QtGui import (QFont, QFontMetrics, QImage, QKeyEvent, QPainter, QStandardItem, QStandardItemModel,
+                           QTextLayout, QWheelEvent)
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QDialogButtonBox, QLabel, QListView
 
@@ -22,7 +25,7 @@ LEFT_TO_RIGHT = "ltr" in sys.argv
 rtl.setup(app, "ar", "ltr" if LEFT_TO_RIGHT else "")
 mirrored = unittest.skipIf(LEFT_TO_RIGHT, "right-to-left screens")
 
-from tavuro import banner, common, db, settings, sources, ui, vod
+from tavuro import banner, common, db, fonts, settings, sources, system, ui, vod
 from tavuro.common import THEME
 from tavuro.guide import EARLIER, LATER, GuideView
 from tavuro.help import HelpDialog
@@ -98,8 +101,12 @@ class LeftToRightScreens(unittest.TestCase):
         self.addCleanup(label.deleteLater)
 
     def test_a_whole_line_stays_one_right_to_left_line(self):
+        times = banner.time_range(0, 3600)
+        if not i18n.ARABIC_RE.search(times):  # a 24-hour clock: nothing but digits, which stay as they are
+            self.assertRegex(times, r"^\d\d?:\d\d – \d\d?:\d\d$")
+            times = i18n.join(["قناة", times])
         for text in (i18n.join(["قناة", "5 برامج"]), i18n.date(datetime(2026, 12, 22), "%d %b"),
-                     banner.time_range(0, 3600), sources.count_text("live", 5),
+                     times, sources.count_text("live", 5),
                      i18n.tr("Added to favorites: {name}", name="قناة الأخبار 1")):
             self.assertTrue(text.startswith(i18n.LRM + i18n.RLI) and text.endswith(i18n.PDI), ascii(text))
             self.assertEqual(text.count(i18n.LRM), 1)  # one inside would turn the pieces around
@@ -207,7 +214,7 @@ class Lists(unittest.TestCase):
         QTest.keyClick(grid, Qt.Key_Right)
         self.assertEqual(grid.currentIndex().row(), 1)
 
-    def test_search_row_arrows_and_wheel(self):
+    def test_search_row_arrows(self):
         row, model = self.view(ResultRow, 40)
         row.resize(300, 80)
         row.show()
@@ -217,13 +224,59 @@ class Lists(unittest.TestCase):
         QTest.keyClick(row, Qt.Key_Left)
         self.assertEqual(row.currentIndex().row(), 1)
         before = row.visualRect(model.index(20, 0)).x()
-        row.wheelEvent(QWheelEvent(QPointF(5, 5), QPointF(5, 5), QPoint(), QPoint(0, -120), Qt.NoButton,
-                                   Qt.NoModifier, Qt.NoScrollPhase, False))
+        row.slide(1)
+        QTest.qWait(500)
         self.assertGreater(row.visualRect(model.index(20, 0)).x(), before)  # later items come in from the left
+        row.slide(-1)
+        QTest.qWait(500)
+        self.assertEqual(row.horizontalScrollBar().value(), 0)
 
     def test_remove_a_recent_search(self):
         rect = QRect(0, 0, 200, 30)
         self.assertEqual(ui.HistoryDelegate.remove_rect(rect).left(), 0)
+
+
+class Dividers(unittest.TestCase):
+    def test_a_divider_stays_under_the_mouse(self):
+        first = QLabel("categories")
+        splitter = ui.EdgeSplitter(Qt.Horizontal, first)
+        self.addCleanup(splitter.deleteLater)
+        for widget in (first, QLabel("channels"), QLabel("player")):
+            widget.setMinimumWidth(40)
+            splitter.addWidget(widget)
+        splitter.setHandleWidth(splitter.edge_handle_width())
+        splitter.resize(1000, 300)
+        splitter.setSizes([300, 300, 344])
+        splitter.show()
+        app.processEvents()
+        for index in (1, 2):
+            handle = splitter.handle(index)
+            for grab in (3, handle.width() - 4):  # near either edge
+                start = handle.mapTo(splitter, QPoint(grab, 40))
+                QTest.mousePress(handle, Qt.LeftButton, pos=QPoint(grab, 40))
+                for step in (1, -30, 45, 20):
+                    QTest.mouseMove(handle, handle.mapFrom(splitter, start + QPoint(step, 0)))
+                    app.processEvents()
+                    self.assertEqual(handle.x() + grab, start.x() + step, (index, grab, step))
+                QTest.mouseRelease(handle, Qt.LeftButton, pos=QPoint(grab, 40))
+
+    def test_dragging_to_the_edge_still_hides_the_categories(self):
+        first = QLabel("categories")
+        splitter = ui.EdgeSplitter(Qt.Horizontal, first)
+        self.addCleanup(splitter.deleteLater)
+        for widget in (first, QLabel("channels")):
+            widget.setMinimumWidth(100)
+            splitter.addWidget(widget)
+        splitter.setHandleWidth(splitter.edge_handle_width())
+        splitter.resize(800, 300)
+        splitter.setSizes([300, 472])
+        splitter.show()
+        app.processEvents()
+        handle = splitter.handle(1)
+        QTest.mousePress(handle, Qt.LeftButton, pos=QPoint(5, 40))
+        QTest.mouseMove(handle, handle.mapFrom(splitter, QPoint(5 if LEFT_TO_RIGHT else 795, 40)))
+        QTest.mouseRelease(handle, Qt.LeftButton, pos=QPoint(5, 40))
+        self.assertTrue(splitter.edge_collapsed())
 
 
 class Guide(unittest.TestCase):
@@ -283,6 +336,24 @@ class ImdbBadge(unittest.TestCase):
                   if any(image.pixelColor(x, y).name() == common.IMDB_YELLOW.name() for y in range(image.height()))]
         self.assertEqual(len(yellow), yellow[-1] - yellow[0] + 1)
         label.deleteLater()
+
+
+class Fonts(unittest.TestCase):
+    def test_the_planned_height_is_enough_for_arabic(self):
+        self.addCleanup(THEME.apply)
+        for size in common.TEXT_SIZES:
+            THEME.apply(text_size=size)
+            for kind in ("ui", "num", "display"):
+                for points in (8.5, 9, 9.5, 10, 12.5, 16):
+                    font = THEME.font(points, QFont.Normal, kind)
+                    layout = QTextLayout("موسم12ح3 · باقي 21 د", font)
+                    layout.beginLayout()
+                    line = layout.createLine()
+                    layout.endLayout()
+                    self.assertLessEqual(line.height(), QFontMetrics(font).height() + 1, f"{kind} {points}, {size}%")
+
+    def test_plain_numbers_keep_the_number_font(self):
+        self.assertEqual(fonts.families("digits"), tuple(system.NUMBER_FONTS))
 
 
 class Keys(unittest.TestCase):

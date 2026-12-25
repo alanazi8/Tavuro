@@ -6,16 +6,28 @@ import unicodedata
 from datetime import date, datetime, timedelta
 from functools import lru_cache
 
-from PySide6.QtCore import QAbstractListModel, QModelIndex, QPointF, QRectF, QSize, QSizeF, Qt
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QImage, QPainter, QPen
+from PySide6.QtCore import QPointF, QRectF, QSize, QSizeF, QStringListModel, Qt, QUrl, Signal
+from PySide6.QtGui import QColor, QDesktopServices, QFont, QFontMetrics, QImage, QPainter, QPen
 from PySide6.QtWidgets import QLabel, QStyle
 
-from . import fonts, i18n, rtl
+from . import REPOSITORY, fonts, i18n, rtl
 from .banner import clock_text
 from .db import data_dir
 from .i18n import tr
 
 ROW_ROLE = Qt.UserRole + 1
+
+
+def run(window, *where):
+    """Shows a dialog or a menu until it's closed. Qt would keep it for as long as the main window, and every one ever
+    opened made changing a setting slower."""
+    result = window.exec(*where)
+    window.deleteLater()  # its values can still be read: it goes once the caller is done
+    return result
+
+
+def open_repository():
+    QDesktopServices.openUrl(QUrl(REPOSITORY))
 
 
 def rich_safe(text):
@@ -131,7 +143,7 @@ TEXT_CONTRAST, CONTROL_CONTRAST = 4.5, 3.0
 
 
 def css_family(kind):
-    return ", ".join(f"'{name}'" for name in fonts.FAMILIES[kind]) + ", sans-serif"
+    return ", ".join(f"'{name}'" for name in fonts.families(kind)) + ", sans-serif"
 
 
 class Theme:
@@ -195,7 +207,8 @@ class Theme:
         return self._cell
 
     def font(self, points, weight=QFont.Normal, kind="ui"):
-        """kind: "ui" for reading, "display" for big titles, "num" for times, numbers and labels.
+        """kind: "ui" for reading, "display" for big titles, "num" for times and labels,
+        "digits" for what is only numbers or Latin tags, in every language.
         Made once per size and kept (painted lists ask for the same few fonts for every row); each caller gets
         its own copy, so changing it changes nothing else."""
         key = (points, int(weight), kind, self.scale)
@@ -247,6 +260,7 @@ QLineEdit, QComboBox, QSpinBox {{ background: {c['input']}; border: 1px solid {c
 QLineEdit:hover, QComboBox:hover, QSpinBox:hover {{ border-color: {c['outline']}; }}
 QLineEdit:focus, QComboBox:focus, QSpinBox:focus {{ border-color: {c['accent']}; }}
 QLineEdit#Search {{ background: {c['input']}; border-radius: {px(19)}px; padding-left: {px(8)}px; }}
+QLineEdit#ListSearch {{ padding-left: {px(6)}px; padding-right: {px(6)}px; }}
 QComboBox::drop-down {{ subcontrol-origin: padding; subcontrol-position: center right; border: none;
     width: {px(28)}px; }}
 QComboBox::down-arrow {{ image: url({chevron_image(c['dim'])}); width: {px(12)}px; height: {px(12)}px; }}
@@ -274,6 +288,9 @@ QPushButton#Ghost {{ background: transparent; border: 1px solid transparent; col
     padding: {px(7)}px {px(12)}px; }}
 QPushButton#Ghost:hover {{ background: {c['hover2']}; color: {c['text']}; }}
 QPushButton#Ghost:checked {{ color: {c['text']}; }}
+QPushButton#Link {{ background: transparent; border: none; color: {c['dim']}; font-size: {pt(8.5)};
+    padding: {px(4)}px {px(8)}px; text-decoration: underline; }}
+QPushButton#Link:hover, QPushButton#Link:focus {{ color: {c['text']}; }}
 
 QPushButton#Tab {{ background: transparent; border: none; border-bottom: 2px solid transparent; border-radius: 0;
     color: {c['dim']}; {font('display', 600)} font-size: {pt(11)};
@@ -292,6 +309,7 @@ QToolButton#ClearButton {{ background: transparent; border: none; border-radius:
 QToolButton#ClearButton:hover {{ background: {c['hover2']}; }}
 
 QWidget#ListHeaderRow {{ background: {c['panel']}; }}
+QWidget#ListHeaderRow QLabel {{ background: transparent; }}
 QWidget#ListHeaderRow[content="true"] {{ background: {c['bg']}; }}
 QPushButton#ListHeader {{ background: transparent; border: 1px solid transparent; color: {c['dim']}; {font('ui', 600)}
     font-size: {pt(9)}; padding: {px(5)}px {px(10)}px; text-align: left; border-radius: {px(8)}px; }}
@@ -305,7 +323,8 @@ QProgressBar#Busy::chunk {{ background: {c['accent']}; border-radius: 2px; }}
 
 #Hero {{ {font('display', 700)} font-size: {pt(26)}; }}
 #Lead {{ font-size: {pt(12)}; color: {c['dim']}; }}
-QListWidget#SettingsNav {{ background: {c['panel']}; border-radius: {px(14)}px; padding: {px(8)}px; }}
+QWidget#SettingsSide {{ background: {c['panel']}; border-radius: {px(14)}px; }}
+QListWidget#SettingsNav {{ background: transparent; padding: {px(8)}px; }}
 QListWidget#SettingsNav::item {{ padding: {px(10)}px {px(12)}px; border-{tick}: 3px solid transparent; }}
 QListWidget#SettingsNav::item:hover {{ background: {c['hover']}; }}
 QListWidget#SettingsNav::item:selected {{ background: {c['hover2']}; color: {c['text']}; border-{tick}-color: {c['accent']}; }}
@@ -471,7 +490,7 @@ def name_and_tags(name):
 
 
 def tag_font():
-    return THEME.font(7, QFont.DemiBold, "num")
+    return THEME.font(7, QFont.DemiBold, "digits")
 
 
 def tags_width(tags):
@@ -641,6 +660,11 @@ def votes_text(votes):
     return f"{votes / 1000:.0f}K" if votes >= 10_000 else f"{votes:,}"
 
 
+def places_of(keys):
+    """{key: where it comes first}"""
+    return dict(zip(reversed(keys), range(len(keys) - 1, -1, -1)))
+
+
 class LazyRows:
     """The rows of a long list (all 187,000 films of a big playlist), read from the library a page at a time as
     they're shown: only each row's id and key stay in memory, and the last few pages."""
@@ -650,6 +674,7 @@ class LazyRows:
 
     def __init__(self, ids, keys, fetch):
         self.ids, self.keys, self.fetch = ids, keys, fetch
+        self.places = places_of(keys)
         self._pages = OrderedDict()
 
     def __len__(self):
@@ -682,16 +707,21 @@ class LazyRows:
         self._pages.clear()
 
 
-class RowModel(QAbstractListModel):
+class RowModel(QStringListModel):
+    """Of the string list only its length is used: Qt asks for the number of rows once for every row it lays out, and
+    with 200,000 films that takes far too long when Python has to answer."""
+    repaint = Signal()
+
     def __init__(self, parent=None, key="id"):
         super().__init__(parent)
         self.key = key
         self.rows = []
+        self._places = None
         self.favorites = set()
         self.playing_id = None
 
-    def rowCount(self, parent=QModelIndex()):
-        return 0 if parent.isValid() else len(self.rows)
+    def flags(self, _index):
+        return Qt.ItemIsEnabled | Qt.ItemIsSelectable | Qt.ItemNeverHasChildren
 
     def data(self, index, role=Qt.DisplayRole):
         if not index.isValid():
@@ -707,26 +737,21 @@ class RowModel(QAbstractListModel):
         key = self.key
         old_keys = self.rows.keys if isinstance(self.rows, LazyRows) else [r[key] for r in self.rows]
         new_keys = rows.keys if isinstance(rows, LazyRows) else [r[key] for r in rows]
-        if new_keys == old_keys:
-            self.rows = rows
-            if rows:
-                self.dataChanged.emit(self.index(0), self.index(len(rows) - 1))
-            return
-        self.beginResetModel()
         self.rows = rows
-        self.endResetModel()
+        if new_keys == old_keys:
+            self.repaint.emit()
+            return
+        self._places = None
+        self.setStringList([""] * len(rows))
 
     def index_of_key(self, value):
-        if isinstance(self.rows, LazyRows):
-            try:
-                return self.rows.keys.index(value)
-            except ValueError:
-                return -1
-        return self.row_of(lambda r: r[self.key] == value)
+        if self._places is None:
+            self._places = (self.rows.places if isinstance(self.rows, LazyRows)
+                            else places_of([r[self.key] for r in self.rows]))
+        return self._places.get(value, -1)
 
     def row_of(self, predicate):
         return next((i for i, r in enumerate(self.rows) if predicate(r)), -1)
 
     def refresh_all(self):
-        if self.rows:
-            self.dataChanged.emit(self.index(0), self.index(len(self.rows) - 1))
+        self.repaint.emit()

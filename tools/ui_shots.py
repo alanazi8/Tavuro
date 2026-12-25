@@ -1,4 +1,5 @@
-"""tools\\ui_shots.py [out folder] [--size 1920x1080] [--theme dark] [--only live,guide] [--lang ar [--ltr]] [--native]"""
+"""tools\\ui_shots.py [out folder] [--size 1920x1080] [--theme dark] [--only live,guide] [--lang ar [--ltr]] [--native]
+[--find-cut]"""
 import argparse
 import math
 import os
@@ -16,6 +17,8 @@ if NATIVE:
     sys.argv.remove("--native")
 else:
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    if sys.platform == "darwin":
+        os.environ.setdefault("QT_FONT_DPI", "72")  # a Mac's text size; without a screen Qt takes Windows' 96
 if os.path.isdir(r"C:\Windows\Fonts"):
     os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
 DATA = Path(tempfile.mkdtemp(prefix="tavuro-shots-"))
@@ -339,6 +342,9 @@ def seed(folder):
         lib.toggle_vod_favorite(sid, db.MOVIE, row["xid"])
     lib.save_resume(sid, f"movie:{movies[4]['xid']}", 2400, 6300)
     lib.save_resume(sid, f"movie:{movies[9]['xid']}", 900, 5800)
+    for n, show in enumerate(lib.vod_items(sid, db.SERIES)[:4]):
+        episode = lib.episodes(sid, show["xid"])[n]
+        lib.save_resume(sid, f"episode:{episode['xid']}", 600 + 300 * n, 2700)
     return lib, sid
 
 
@@ -389,7 +395,12 @@ def main():
     ap.add_argument("--density", default="comfortable")
     ap.add_argument("--lang", default="en")
     ap.add_argument("--ltr", action="store_true", help="Arabic text on the left-to-right screens")
+    ap.add_argument("--find-cut", action="store_true", help="list painted text that its box cuts off; fails if any")
     args = ap.parse_args()
+    cut = {}
+    if args.find_cut:
+        import cut_text
+        cut = cut_text.watch()
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     w, h = (int(v) for v in args.size.lower().split("x"))
@@ -494,6 +505,18 @@ def main():
             shoot(win, out, name("guide-later"))
             win.guide_view.go_now()
         win.set_live_view("list")
+    if want("categories"):
+        sid = win.source_id
+        win.lib.add_folder(sid, ui.LIVE, "Family")
+        win.lib.move_to_folder(sid, ui.LIVE, "Kids", "Family")
+        win.lib.set_folder_open(sid, ui.LIVE, "Family", False)
+        win._reload_categories()
+        shoot(win, out, name("categories"))
+        for n, text in enumerate(("o", "kid", "zzz"), 1):
+            win.category_search.setText(text)
+            settle(100)
+            shoot(win, out, name(f"categories-{n}"))
+        win.category_search.clear()
     if want("movies"):
         win.set_tab(db.MOVIE)
         settle(300)
@@ -509,12 +532,24 @@ def main():
         win._open_series(win.vod_model.rows[0])
         settle(300)
         shoot(win, out, name("episodes"))
+    for shot, tab in (("watching-movies", db.MOVIE), ("watching-series", db.SERIES)):
+        if want(shot):
+            win.set_tab(tab)
+            settle(200)
+            win.categories.setCurrentItem(win.categories.findItems(i18n.tr("Continue watching"), Qt.MatchContains)[0])
+            settle(300)
+            shoot(win, out, name(shot))
     if want("search"):
         win.set_tab(ui.LIVE)
         win.search.setText("night")
         win._on_search_changed()
         settle(400)
         shoot(win, out, name("search"))
+        for kind in (db.CATCHUP, db.MOVIE):
+            win.search_page.see_all(kind)
+            settle(400)
+            shoot(win, out, name(f"search-all-{kind}"))
+            win.search_page.close_all()
         win.search.clear()
         settle(200)
     if want("settings"):
@@ -569,6 +604,10 @@ def main():
         ui.HelpDialog(win).show_notice()
     win.closing = True
     print("data folder:", DATA)
+    for (place, text), (high, wide) in cut.items():
+        print(f"CUT {place} {i18n.MARKS_RE.sub('', text)!r}: {high} px too tall, {wide} px too wide")
+    if cut:
+        sys.exit(f"{len(cut)} painted texts are cut off")
 
 
 if __name__ == "__main__":

@@ -18,7 +18,7 @@
 </p>
 
 <p align="center" dir="rtl">
-  &rlm;Windows 10 و11 · macOS 14 أو أحدث · Linux<br>
+  &rlm;Windows 10 و11 · macOS 15 أو أحدث · Linux<br>
   <strong>العربية</strong> · <a href="README.md">English</a>
 </p>
 
@@ -36,7 +36,7 @@ https://github.com/user-attachments/assets/c7a2dda4-f6be-435f-b0ba-442654302bff
 
 ## ابدأ من هنا
 
-1. [نزّل Tavuro](../../releases/latest/download/Tavuro-Setup.exe)، ثم افتح الملف واتبع الخطوات.
+1. نزّل Tavuro لنظام [Windows](../../releases/latest/download/Tavuro-Setup.exe)، ثم افتح الملف واتبع الخطوات. وعلى [Mac](../../releases/latest/download/Tavuro-Mac.zip) فُك ضغط الملف واسحب Tavuro إلى مجلد التطبيقات.
 2. أضف مزوّد الخدمة: **حساب Xtream Codes** (عنوان الخادم واسم المستخدم وكلمة المرور) أو **قائمة تشغيل M3U** (رابط أو ملف).
 3. اختر قناة واضغط <kbd>Enter</kbd>. اضغطه مرة أخرى لملء الشاشة، أو اضغط <kbd>F1</kbd> لعرض كل الاختصارات.
 
@@ -77,7 +77,7 @@ https://github.com/user-attachments/assets/c7a2dda4-f6be-435f-b0ba-442654302bff
 
 - &rlm;**Tavuro-Setup.exe** يناسب معظم الناس.
 - &rlm;**Tavuro-Portable.zip** يعمل بلا تثبيت من أي مجلد أو من ذاكرة USB، ويحفظ قوائم التشغيل والإعدادات في مجلده.
-- &rlm;**Tavuro-Mac.zip** لأجهزة Mac، والخطوات في الملف <code dir="ltr">START HERE.txt</code> داخله (بالإنجليزية).
+- &rlm;**Tavuro-Mac.zip** لأجهزة Mac بمعالج M1 أو أحدث ونظام macOS 15 أو أحدث. فُك ضغطه ثم اسحب Tavuro إلى مجلد التطبيقات (Applications).
 
 لا تحتاج إلى الملف <code dir="ltr">update.json</code>، فالتطبيق يقرؤه بنفسه ليعرف الإصدارات الجديدة.
 
@@ -119,11 +119,30 @@ https://github.com/user-attachments/assets/c7a2dda4-f6be-435f-b0ba-442654302bff
 ## &rlm;Mac وLinux
 
 <details>
-<summary><strong>&rlm;macOS 14 أو أحدث</strong></summary>
+<summary><strong>تطبيق Mac لا يفتح</strong></summary>
 
 <br>
 
-ثبّت [Homebrew](https://brew.sh)، ثم شغّل الأمر التالي داخل مجلد Tavuro كلما أردت فتح التطبيق:
+لأن التطبيق غير موقّع بشهادة Apple المدفوعة، يوقفه macOS في المرة الأولى. اختر **Done** ✅ (تم)، وليس الزر الأزرق **Move to Trash** ❌ (نقل إلى سلة المهملات)، ثم افتح **System Settings** (إعدادات النظام) › **Privacy & Security** (الخصوصية والأمن)، وانزل إلى الأسفل واختر **Open Anyway** (الفتح على أي حال).
+
+</details>
+
+<details>
+<summary><strong>أجهزة Mac بمعالج Intel أو بنظام macOS 14</strong></summary>
+
+<br>
+
+**لا تعرف نوع جهازك؟** افتح قائمة Apple أعلى الشاشة، ثم اختر **About This Mac** (حول هذا الـ Mac). ستجد نوع المعالج ورقم إصدار macOS.
+
+- **معالج M1 أو أحدث مع macOS 14:** حدّث النظام مجانًا إلى macOS 15 أو أحدث، ثم استخدم تطبيق Mac العادي. هذا هو الحل الأسهل.
+- **معالج Intel:** لا يعمل عليه تطبيق Mac، لكن يمكنك تجربة الطريقة القديمة أدناه. لم يعد برنامج Homebrew الذي تحتاج إليه يدعم هذه الأجهزة، لذلك قد يستغرق الإعداد الأول ساعات، وقد لا ينجح.
+
+**الطريقة القديمة (مبسّطة لغير التقنيين):**
+
+1. ثبّت [Homebrew](https://brew.sh): انسخ الأمر من موقعه، والصقه في تطبيق **Terminal** (تجده بالبحث في جهازك)، ثم اضغط <kbd>Return</kbd>.
+2. نزّل **Source code (zip)** من أسفل [صفحة الإصدارات](../../releases/latest)، ثم انقر الملف مرتين لفك ضغطه.
+3. في Terminal اكتب <code dir="ltr">cd</code> ثم مسافة، واسحب مجلد Tavuro إلى نافذة Terminal، ثم اضغط <kbd>Return</kbd>.
+4. الصق هذا الأمر واضغط <kbd>Return</kbd>:
 
 <div dir="ltr">
 
@@ -132,6 +151,8 @@ bash run-macos.sh
 ```
 
 </div>
+
+في المرة الأولى يُنزّل كل ما يحتاج إليه، ثم يفتح Tavuro. اترك نافذة Terminal مفتوحة أثناء المشاهدة، لأن إغلاقها يغلق التطبيق. ولفتحه لاحقًا كرّر الخطوتين 3 و4 فقط.
 
 </details>
 

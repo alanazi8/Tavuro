@@ -8,10 +8,12 @@ from unittest import mock
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 if os.path.isdir(r"C:\Windows\Fonts"):
     os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
+if sys.platform == "darwin":
+    os.environ.setdefault("QT_FONT_DPI", "72")  # a Mac's text size; without a screen Qt takes Windows' 96
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from PySide6.QtCore import QObject, QSettings, QSize, Signal
-from PySide6.QtGui import QFont, QFontInfo, QFontMetrics, QStandardItemModel
+from PySide6.QtGui import QFont, QFontDatabase, QFontInfo, QFontMetrics, QStandardItemModel
 from PySide6.QtWidgets import QApplication, QWidget
 
 from tavuro import banner, db, icons
@@ -119,6 +121,14 @@ class Cards(unittest.TestCase):
             window.close()
 
 
+class Fonts(unittest.TestCase):
+    def test_english_keeps_its_fonts(self):
+        from tavuro import fonts
+        for kind, names in fonts.FAMILIES.items():
+            installed = [f for f in names if QFontDatabase.hasFamily(f)]
+            self.assertEqual([f for f in fonts.families(kind) if f in installed], installed, kind)
+
+
 class PosterFacts(unittest.TestCase):
     FACTS = ["2026", "★ 7.0", "IMDb 8.4"]
 
@@ -222,7 +232,9 @@ class TextSize(unittest.TestCase):
 
     def test_body_text_at_100_percent(self):
         THEME.apply()
-        self.assertAlmostEqual(QFontInfo(THEME.font(10)).pointSizeF(), 11.5, delta=0.3)
+        # The nearest size in whole pixels, and a pixel is a whole point on a Mac.
+        self.assertAlmostEqual(QFontInfo(THEME.font(10)).pointSizeF(), 11.5,
+                               delta=0.5 if sys.platform == "darwin" else 0.3)
 
 
 class Dialogs(unittest.TestCase):

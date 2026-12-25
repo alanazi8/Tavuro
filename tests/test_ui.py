@@ -155,8 +155,9 @@ class SearchSorting(unittest.TestCase):
         from tavuro.search import SearchPage
         page = SearchPage(LogoStub(), LogoStub())
         self.addCleanup(page.deleteLater)
+        page.resize(900, 500)
         page.show()
-        page.show_results("ufc", {db.MOVIE: self.MOVIES}, {})
+        page.show_results("ufc", page.in_order({db.MOVIE: self.MOVIES}), {})
         sort, arrow = page.sort_buttons[db.MOVIE]
         view, model = page.sections[db.MOVIE][2], page.sections[db.MOVIE][3]
         self.assertEqual(self.names(model.rows), ["UFC 334", "UFC 333", "UFC 289"])
@@ -169,7 +170,7 @@ class SearchSorting(unittest.TestCase):
         self.assertFalse(sort.isVisible())
         self.assertTrue(page.sections[db.MOVIE][1].isVisible())
         self.assertEqual(arrow.toolTip(), "Show these results")
-        page.show_results("ufc 3", {db.MOVIE: self.MOVIES}, {})
+        page.show_results("ufc 3", page.in_order({db.MOVIE: self.MOVIES}), {})
         self.assertFalse(view.isVisible())
         arrow.click()
         self.assertTrue(view.isVisible())
@@ -186,6 +187,18 @@ class SeekStep(unittest.TestCase):
         dialog.changed.connect(changes.append)
         box.setCurrentIndex(box.findData(25))
         self.assertEqual(changes[-1]["seek_step"], 25)
+
+    def test_the_wheel_leaves_a_choice_alone(self):
+        from PySide6.QtCore import QPoint, QPointF
+        from PySide6.QtGui import QWheelEvent
+        dialog = SettingsDialog(dict(DEFAULTS))
+        self.addCleanup(dialog.deleteLater)
+        changes = []
+        dialog.changed.connect(changes.append)
+        for box in (*dialog.combos.values(), dialog.external):
+            QApplication.sendEvent(box, QWheelEvent(QPointF(5, 5), QPointF(5, 5), QPoint(), QPoint(0, -120), Qt.NoButton,
+                                                    Qt.NoModifier, Qt.NoScrollPhase, False))
+        self.assertEqual(changes, [])
 
     def test_shift_arrows_have_their_own_name(self):
         from PySide6.QtGui import QKeyEvent
