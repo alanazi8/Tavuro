@@ -1,3 +1,4 @@
+"""tools\\make_icon.py writes assets\\tavuro.ico; with a folder name, the pictures of the Mac icon go there."""
 import sys
 from pathlib import Path
 
@@ -42,8 +43,26 @@ def render(size):
     return img
 
 
+def mac_icon(size):
+    """Mac icons leave more room around the tile: it's 824 of 1024 pixels wide."""
+    img = QImage(size, size, QImage.Format_ARGB32)
+    img.fill(Qt.transparent)
+    tile = render(round(size * 824 / 1024 / 0.92))
+    p = QPainter(img)
+    p.drawImage(QPointF((size - tile.width()) / 2, (size - tile.height()) / 2), tile)
+    p.end()
+    return img
+
+
 if __name__ == "__main__":
     app = QGuiApplication(sys.argv)
+    if len(sys.argv) > 1:
+        for points in (16, 32, 128, 256, 512):
+            for scale in (1, 2):
+                name = f"icon_{points}x{points}{'@2x' if scale == 2 else ''}.png"
+                if not mac_icon(points * scale).save(str(Path(sys.argv[1]) / name), "PNG"):
+                    sys.exit(f"Couldn't write {name}")
+        sys.exit()
     OUT.parent.mkdir(exist_ok=True)
     if not render(256).save(str(OUT), "ICO"):
         sys.exit("ICO writer unavailable")

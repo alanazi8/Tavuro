@@ -22,3 +22,6 @@ TODO.md
 AGENTS.md
 AGENTS.local.md
 CLAUDE.md
+
+# The other .spec files are written by PyInstaller
+!installer/*.spec

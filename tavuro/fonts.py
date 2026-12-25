@@ -4,7 +4,7 @@ from functools import lru_cache
 from PySide6.QtGui import QFont, QFontDatabase, QRawFont
 
 from .i18n import tr
-from .system import DISPLAY_FONTS, NUMBER_FONTS, UI_FONTS
+from .system import ARABIC_FONTS, DISPLAY_FONTS, NUMBER_FONTS, UI_FONTS
 
 FAMILIES = {"ui": UI_FONTS, "display": DISPLAY_FONTS, "num": NUMBER_FONTS, "digits": NUMBER_FONTS}
 SEMIBOLD = 600
@@ -27,7 +27,8 @@ def families(kind):
     if kind == "digits":
         return tuple(fonts)
     letters = tr("Movies") + tr("Series")
-    return tuple(f for f in fonts if QFontDatabase.hasFamily(f) and writes(f, letters)) or tuple(fonts)
+    able = lambda names: tuple(f for f in names if QFontDatabase.hasFamily(f) and writes(f, letters))
+    return able(fonts) or able(ARABIC_FONTS) or tuple(fonts)
 
 
 @lru_cache(maxsize=64)

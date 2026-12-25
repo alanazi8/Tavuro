@@ -1,4 +1,6 @@
-PySide6-Essentials==6.12.0
+# 6.12 needs macOS 26
+PySide6-Essentials==6.11.3; sys_platform == "darwin"
+PySide6-Essentials==6.12.0; sys_platform != "darwin"
 mpv==1.0.8
 tzdata==2026.6
 pyinstaller==6.22.3

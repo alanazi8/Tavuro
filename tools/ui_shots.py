@@ -17,6 +17,8 @@ if NATIVE:
     sys.argv.remove("--native")
 else:
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    if sys.platform == "darwin":
+        os.environ.setdefault("QT_FONT_DPI", "72")  # a Mac's text size; without a screen Qt takes Windows' 96
 if os.path.isdir(r"C:\Windows\Fonts"):
     os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
 DATA = Path(tempfile.mkdtemp(prefix="tavuro-shots-"))
