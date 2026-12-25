@@ -155,6 +155,7 @@ class SearchSorting(unittest.TestCase):
         from tavuro.search import SearchPage
         page = SearchPage(LogoStub(), LogoStub())
         self.addCleanup(page.deleteLater)
+        page.resize(900, 500)
         page.show()
         page.show_results("ufc", page.in_order({db.MOVIE: self.MOVIES}), {})
         sort, arrow = page.sort_buttons[db.MOVIE]

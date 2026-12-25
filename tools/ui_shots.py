@@ -515,6 +515,11 @@ def main():
         win._on_search_changed()
         settle(400)
         shoot(win, out, name("search"))
+        for kind in (db.CATCHUP, db.MOVIE):
+            win.search_page.see_all(kind)
+            settle(400)
+            shoot(win, out, name(f"search-all-{kind}"))
+            win.search_page.close_all()
         win.search.clear()
         settle(200)
     if want("settings"):
