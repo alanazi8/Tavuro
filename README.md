@@ -126,11 +126,23 @@ Tavuro isn't signed with a paid Apple certificate, so the first time macOS says 
 
 <br>
 
-The Mac app needs an M1 or newer and macOS 15. On other Macs, Tavuro runs from the source code: download **Source code (zip)** from the [releases page](../../releases/latest) and install [Homebrew](https://brew.sh). Here are the [detailed steps](installer/mac-start-here.txt). In short: in the Tavuro folder, run this each time you want to open the app:
+**Not sure which Mac you have?** Open the Apple menu at the top of the screen and choose **About This Mac**. It shows the chip and the macOS version.
+
+- **M1 or newer with macOS 14:** update to macOS 15 or later for free, then use the normal Mac app. That's the easiest way.
+- **Intel:** the Mac app doesn't run on it, but you can try the older way below. Homebrew, which it needs, [no longer supports these Macs](https://docs.brew.sh/Support-Tiers), so the first setup can take hours and may not work.
+
+**The older way:**
+
+1. Install [Homebrew](https://brew.sh): copy the command from its page, paste it into the **Terminal** app and press <kbd>Return</kbd>.
+2. Download **Source code (zip)** at the bottom of the [releases page](../../releases/latest), and double-click it to unzip it.
+3. In Terminal, type `cd` and a space, drag the Tavuro folder into the Terminal window, and press <kbd>Return</kbd>.
+4. Paste this and press <kbd>Return</kbd>:
 
 ```bash
 bash run-macos.sh
 ```
+
+The first time, it downloads everything it needs, and then Tavuro opens. Keep the Terminal window open while you watch: closing it closes Tavuro. To open it again later, repeat steps 3 and 4. There are [more details here](installer/mac-start-here.txt).
 
 </details>
 
