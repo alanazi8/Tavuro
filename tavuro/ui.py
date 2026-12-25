@@ -500,6 +500,7 @@ class EdgeHandle(QSplitterHandle):
         super().__init__(orientation, parent)
         self.setMouseTracking(True)
         self._press = None
+        self._grabbed = 0
         self._hover = False
         self._over = False
         self._dragging = False
@@ -525,6 +526,7 @@ class EdgeHandle(QSplitterHandle):
         on = event.button() == Qt.LeftButton and self._on_tab(event.position().toPoint())
         self._press = event.globalPosition().toPoint() if on else None
         self._dragging = event.button() == Qt.LeftButton
+        self._grabbed = event.position().toPoint().x()
         self.update()
         super().mousePressEvent(event)
 
@@ -537,7 +539,13 @@ class EdgeHandle(QSplitterHandle):
             self.splitter().toggle_edge()
 
     def mouseMoveEvent(self, event):
-        super().mouseMoveEvent(event)
+        if self._dragging and rtl.mirrored():
+            # Right to left, Qt counts from the wrong edge of the handle: it stayed its own width away from the mouse.
+            s = self.splitter()
+            left = s.mapFromGlobal(event.globalPosition().toPoint()).x() - self._grabbed
+            s.moveSplitter(s.contentsRect().width() - left - self.width(), s.indexOf(self))
+        else:
+            super().mouseMoveEvent(event)
         hover = self._on_tab(event.position().toPoint())
         if hover != self._hover or not self._over:
             self._hover, self._over = hover, True
