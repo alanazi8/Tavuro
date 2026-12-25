@@ -828,8 +828,11 @@ class VideoView(_Surface):
         if self._render is None:
             return
         self.makeCurrent()
+        # python-mpv frees the old callback before mpv has the new one, and mpv's video thread may be calling it.
+        in_use = self._render._update_fn_wrapper
         self._render.update_cb = None
         self._render.free()
+        del in_use
         self._render = None
         self.doneCurrent()
 
