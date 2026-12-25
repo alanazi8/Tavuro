@@ -30,12 +30,18 @@ class MainWindow(unittest.TestCase):
     def test_fits_a_small_laptop_in_arabic(self):
         self.assertEqual(self.shots("1280x720", "live,search", "--lang", "ar"), {"live": 1280, "search": 1280})
 
-    def test_settings_ask_for_the_restart_on_top(self):
+    def check(self, name):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
             env = dict(os.environ, PYTHONUTF8="1", TEMP=folder, TMP=folder, TMPDIR=folder)
-            run = subprocess.run([sys.executable, str(ROOT / "tests" / "restart_check.py")], capture_output=True,
+            run = subprocess.run([sys.executable, str(ROOT / "tests" / f"{name}.py")], capture_output=True,
                                  text=True, encoding="utf-8", errors="replace", timeout=90, env=env)
         self.assertIn("all good", run.stdout, run.stderr[-3000:])
+
+    def test_settings_ask_for_the_restart_on_top(self):
+        self.check("restart_check")
+
+    def test_settings_change_only_what_they_are_about(self):
+        self.check("settings_check")
 
 
 if __name__ == "__main__":

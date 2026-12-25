@@ -30,7 +30,7 @@ from .banner import AUDIO, EXIT, MUTE, NEXT, PAUSE, SUBS, VOLUME, Banner, badges
 from .loader import ListLoader
 from .common import (ROW_ROLE, THEME, LazyRows, RowModel, SectionLabel, css_family, date_text, draw_tags, name_and_tags,
                      tags_width, day_and_time, day_bounds, day_name, day_offset, field, hhmm, local_dt,
-                     minutes_left, paint_logo, paint_playing, paint_progress, rich_safe, row_look, when_text)
+                     minutes_left, paint_logo, paint_playing, paint_progress, rich_safe, row_look, run, when_text)
 from .guide import GuideView
 from .i18n import tr, trn
 from .help import NOTICE, PERSONAL, HelpDialog
@@ -124,6 +124,8 @@ QT_KEYS = {
     **{getattr(Qt, f"Key_{d}"): str(d) for d in range(10)},
 }
 NAV_KEYS = ("UP", "DOWN", "LEFT", "RIGHT", "PGUP", "PGDWN", "HOME", "ENTER", "ESC", "BS")
+LOOK_KEYS = ("theme", "accent", "text_scale", "poster", "density")  # as Theme.apply takes them
+VIDEO_KEYS = ("hdr_output", "smooth_motion", "picture_quality", "super_resolution")  # as set_video_options takes them
 LEAVE_KEYS = ("ESC", "BS", "f", "MBTN_LEFT_DBL")
 BUTTONS = (PAUSE, NEXT, MUTE, AUDIO, SUBS, EXIT)
 
@@ -1762,7 +1764,7 @@ class SourcesDialog(QDialog):
         sid = item.data(Qt.UserRole)
         saved = self.lib.source(sid)
         form = SourceForm(saved["kind"], self, saved)
-        if form.exec() == QDialog.Accepted:
+        if run(form) == QDialog.Accepted:
             changed = self.lib.update_source(sid, **form.values())
             self._reload()
             self.list.setCurrentRow(next(i for i in range(self.list.count())
@@ -1771,7 +1773,7 @@ class SourcesDialog(QDialog):
 
     def _add(self, kind):
         form = SourceForm(kind, self)
-        if form.exec() == QDialog.Accepted:
+        if run(form) == QDialog.Accepted:
             sid = self.lib.add_source(**form.values())
             self._reload()
             self.added.emit(sid)
@@ -2354,6 +2356,7 @@ class MainWindow(QMainWindow):
         root.addWidget(self.splitter, 1)
         self.setCentralWidget(central)
         self.statusBar().setSizeGripEnabled(False)
+        self._look_timer = QTimer(self, singleShot=True, interval=30, timeout=self._apply_look)
         self._after_fullscreen = QTimer(self, singleShot=True, interval=60, timeout=self._catch_up_after_fullscreen)
         self._buffer_restart = QTimer(self, singleShot=True, interval=1200, timeout=self._restart_with_buffer)
         for widget in (self.search, self.categories, self.channels_view, self.guide_view, self.grid,
@@ -2505,7 +2508,7 @@ class MainWindow(QMainWindow):
 
     def _add_first_source(self, kind):
         form = SourceForm(kind, self)
-        if form.exec() == QDialog.Accepted:
+        if run(form) == QDialog.Accepted:
             sid = self.lib.add_source(**form.values())
             self._reload_sources()
             self.refresh({sid: set(db.PARTS)})
@@ -2849,7 +2852,7 @@ class MainWindow(QMainWindow):
         self._add_hidden_actions(menu)
         if self.lib.unlocked and self._pin_hash() and self._locked_names:
             menu.addAction(icons.icon("lock"), tr("Lock again now"), self._lock_now)
-        menu.exec(self.categories.viewport().mapToGlobal(pos))
+        run(menu, self.categories.viewport().mapToGlobal(pos))
 
     def _clear_recent(self):
         self.lib.clear_recent(self.source_id)
@@ -3289,7 +3292,7 @@ class MainWindow(QMainWindow):
             fav = row["xid"] in self.lib.vod_favorites(self.source_id, kind)
             menu.addAction(icons.icon("star"), tr("Remove from favorites") if fav else tr("Add to favorites"),
                            lambda: self._toggle_vod_favorite(kind, row["xid"], row["name"]))
-        menu.exec(pos)
+        run(menu, pos)
 
     def _on_imdb_done(self, message):
         if message:
@@ -3374,7 +3377,7 @@ class MainWindow(QMainWindow):
         dialog.edited.connect(lambda sid, changed: (self._reload_sources(), changed and everything(sid)))
         dialog.updateRequested.connect(everything)
         dialog.removed.connect(self._on_source_removed)
-        dialog.exec()
+        run(dialog)
 
     def _on_source_removed(self, sid):
         if self.source_id == sid:
@@ -3544,8 +3547,8 @@ class MainWindow(QMainWindow):
         self.transport.set_tracks(track_name(current_audio) if current_audio else "", len(audio),
                                   track_name(current_sub) if current_sub else "", len(subs))
 
-    def _menu(self):
-        menu = QMenu(self)
+    def _menu(self, parent=None):
+        menu = QMenu(parent or self)
         if self.fullscreen:
             if self._big_icons is None:
                 self._big_icons = BigMenuIcons(QStyleFactory.create("Fusion"))
@@ -3565,8 +3568,8 @@ class MainWindow(QMainWindow):
         font.setBold(True)
         action.setFont(font)
 
-    def _track_menu(self, kind):
-        menu = self._menu()
+    def _track_menu(self, kind, parent=None):
+        menu = self._menu(parent)
         tracks = self.video.tracks(kind)
         self._menu_header(menu, tr("Audio") if kind == "audio" else tr("Subtitles"))
         if kind == "sub":
@@ -3588,7 +3591,7 @@ class MainWindow(QMainWindow):
         menu = self._track_menu(kind)
         size = menu.sizeHint()
         pos = button.mapToGlobal(QPoint(0 if rtl.mirrored() else button.width() - size.width(), -size.height()))
-        menu.exec(pos)
+        run(menu, pos)
 
     def _track_menu_on_banner(self, kind, key):
         rect = self.banner.button_rect(key)
@@ -3598,9 +3601,9 @@ class MainWindow(QMainWindow):
             size = menu.sizeHint()
             left = rect.left() / dpr if rtl.mirrored() else rect.right() / dpr - size.width()
             anchor = QPoint(int(left), int(rect.top() / dpr) - size.height() - 8)
-            menu.exec(self.video.mapToGlobal(anchor))
+            run(menu, self.video.mapToGlobal(anchor))
         else:
-            menu.exec(self.video.mapToGlobal(self.video.rect().center()))
+            run(menu, self.video.mapToGlobal(self.video.rect().center()))
         self.banner.show()
 
     def _select_track(self, kind, track_id):
@@ -3624,10 +3627,10 @@ class MainWindow(QMainWindow):
             return
         menu = self._menu()
         menu.addAction(tr("Play") if self.video.paused else tr("Pause"), self._toggle_pause)
-        audio = self._track_menu("audio")
+        audio = self._track_menu("audio", menu)
         audio.setTitle(tr("Audio"))
         menu.addMenu(audio)
-        subs = self._track_menu("sub")
+        subs = self._track_menu("sub", menu)
         subs.setTitle(tr("Subtitles"))
         menu.addMenu(subs)
         menu.addSeparator()
@@ -3658,7 +3661,7 @@ class MainWindow(QMainWindow):
                        lambda: self.video.osd("\n".join(self.video.playback_info()), 8000))
         self._sleep_menu(menu)
         menu.addAction(icons.icon("stop"), tr("Stop"), lambda: (self.set_fullscreen(False), self._stop_playback()))
-        menu.exec(QCursor.pos())
+        run(menu, QCursor.pos())
 
     def _external(self, live=False):
         key = self.prefs["external_player"]
@@ -3696,7 +3699,7 @@ class MainWindow(QMainWindow):
             menu.addAction(tr("This program can't be recorded")).setEnabled(False)
         button = self.transport.record_button
         left = button.width() - menu.sizeHint().width() if rtl.mirrored() else 0
-        menu.exec(button.mapToGlobal(QPoint(left, -menu.sizeHint().height())))
+        run(menu, button.mapToGlobal(QPoint(left, -menu.sizeHint().height())))
 
     def _update_transport_record(self):
         p, kind = self.playing, self._playing_kind()
@@ -3740,7 +3743,7 @@ class MainWindow(QMainWindow):
         if self.fullscreen:
             self.set_fullscreen(False)
         dialog = RecordTimeDialog(channel["name"], self)
-        if dialog.exec() == QDialog.Accepted and dialog.minutes():
+        if run(dialog) == QDialog.Accepted and dialog.minutes():
             self._record_for(channel, dialog.minutes(), sid)
 
     def _set_speed(self, speed):
@@ -3977,7 +3980,7 @@ class MainWindow(QMainWindow):
         self._add_channel_record_actions(menu, row)
         menu.addSeparator()
         menu.addAction(tr("Copy stream URL"), lambda: self._copy_url(row["url"]))
-        menu.exec(self.channels_view.viewport().mapToGlobal(pos))
+        run(menu, self.channels_view.viewport().mapToGlobal(pos))
 
     def _copy_url(self, url):
         address = sources.stream_address(self.lib.source(self.source_id), url)
@@ -4044,7 +4047,7 @@ class MainWindow(QMainWindow):
         menu.addAction(icons.icon("star"), tr("Remove from favorites") if fav else tr("Add to favorites"),
                        lambda: self._toggle_favorite(row))
         menu.addAction(icons.icon("recent"), tr("Go to now  (Home)"), self.guide_view.go_now)
-        menu.exec(pos)
+        run(menu, pos)
 
     def _schedule_menu(self, pos):
         item = self.schedule.itemAt(pos)
@@ -4061,7 +4064,7 @@ class MainWindow(QMainWindow):
                            lambda: self._toggle_reminder(row, programme))
         self._add_record_actions(menu, row, programme)
         menu.addAction(icons.icon("play"), tr("Play"), lambda: self._play_channel_of(row))
-        menu.exec(self.schedule.viewport().mapToGlobal(pos))
+        run(menu, self.schedule.viewport().mapToGlobal(pos))
 
     def _freeze_context(self):
         p = self.playing or {}
@@ -4314,7 +4317,7 @@ class MainWindow(QMainWindow):
         dialog.cancelRequested.connect(self._stop_recording)
         dialog.resumeRequested.connect(self._resume_download)
         dialog.folderRequested.connect(lambda: open_folder(record_folder(self.prefs)))
-        dialog.exec()
+        run(dialog)
 
     def _play_recording(self, r):
         self._save_resume()
@@ -4467,7 +4470,7 @@ class MainWindow(QMainWindow):
         quit_button = box.addButton(tr("Quit anyway"), QMessageBox.DestructiveRole)
         cancel = box.addButton(QMessageBox.Cancel)
         box.setDefaultButton(tray or cancel)
-        box.exec()
+        run(box)
         if tray is not None and box.clickedButton() is tray:
             self._to_tray()
             return False
@@ -5200,7 +5203,7 @@ class MainWindow(QMainWindow):
         if len(everything) > len(season):
             menu.addAction(icons.icon("download"), tr("Download every season  ({n} episodes)", n=len(everything)),
                            lambda: self._download_episodes(everything, series))
-        menu.exec(self.episodes_view.viewport().mapToGlobal(pos))
+        run(menu, self.episodes_view.viewport().mapToGlobal(pos))
 
     @staticmethod
     def _episode_watched(e):
@@ -5256,7 +5259,7 @@ class MainWindow(QMainWindow):
         box.setDefaultButton(every)
         remember = QCheckBox(tr("Remember my choice  (Settings › Player can change it)"))
         box.setCheckBox(remember)
-        box.exec()
+        run(box)
         clicked = box.clickedButton()
         choice = "all" if clicked is every else "one" if clicked is only else None
         if choice and remember.isChecked():
@@ -5294,7 +5297,7 @@ class MainWindow(QMainWindow):
         menu.addAction(icons.icon("star"), fav, lambda: self._toggle_vod_favorite(row["kind"], row["xid"], row["name"]))
         if row["url"]:
             menu.addAction(tr("Copy stream URL"), lambda: self._copy_url(row["url"]))
-        menu.exec(self.grid.viewport().mapToGlobal(pos))
+        run(menu, self.grid.viewport().mapToGlobal(pos))
 
     def set_fullscreen(self, on):
         if on == self.fullscreen or (on and not self.playing):
@@ -5670,7 +5673,7 @@ class MainWindow(QMainWindow):
         dialog.adjustSize()
         area = self.screen().availableGeometry() if self.fullscreen else self.frameGeometry()
         dialog.move(area.right() - dialog.width() - 40, area.top() + 60)
-        dialog.exec()
+        run(dialog)
         save_prefs(self.settings, self.prefs)
         if self.fullscreen:
             self.setFocus()
@@ -5712,7 +5715,7 @@ class MainWindow(QMainWindow):
                 dialog.accept()
 
         dialog.applyRequested.connect(apply)
-        dialog.exec()
+        run(dialog)
         self.settings_dialog = None
         if not self._restored:  # a restore wrote the backup's settings: keep them
             save_prefs(self.settings, self.prefs)
@@ -5733,7 +5736,7 @@ class MainWindow(QMainWindow):
 
     def save_backup(self, parent):
         ask = BackupPasswordDialog(parent, saving=True)
-        if ask.exec() != QDialog.Accepted:
+        if run(ask) != QDialog.Accepted:
             return
         name = f"Tavuro backup {datetime.now():%Y-%m-%d}{backup.EXTENSION}"
         start = os.path.join(QStandardPaths.writableLocation(QStandardPaths.DocumentsLocation), name)
@@ -5785,7 +5788,7 @@ class MainWindow(QMainWindow):
         error = ""
         while True:
             ask = BackupPasswordDialog(parent, saving=False, error=error)
-            if ask.exec() != QDialog.Accepted:
+            if run(ask) != QDialog.Accepted:
                 return
             try:
                 settings, added, merged, left_out = backup.restore(self.lib, data, ask.password.text())
@@ -5865,12 +5868,12 @@ class MainWindow(QMainWindow):
             sizes = [sizes[2], sizes[0], sizes[1]]
         self.splitter.setSizes(sizes)
 
-    def apply_prefs(self, prefs, initial=False):
-        old, self.prefs = self.prefs, dict(prefs)
-        THEME.apply(prefs["theme"], prefs["accent"], prefs["text_scale"], prefs["poster"], prefs["density"])
-        app = QApplication.instance()
-        if app is not None:
-            app.setStyleSheet(THEME.stylesheet())
+    def _apply_look(self, initial=False):
+        prefs = self.prefs
+        THEME.apply(*(prefs[k] for k in LOOK_KEYS))
+        app, sheet = QApplication.instance(), THEME.stylesheet()
+        if app is not None and app.styleSheet() != sheet:  # by far the slowest part
+            app.setStyleSheet(sheet)
         banner.ACCENT = THEME.accent
         self.posters.set_size(THEME.poster)
         self.grid.setGridSize(THEME.cell)
@@ -5909,21 +5912,33 @@ class MainWindow(QMainWindow):
         for view in (self.channels_view, self.grid, self.episodes_view):
             view.doItemsLayout()
             view.viewport().update()
+        self.banner.render()
+
+    def apply_prefs(self, prefs, initial=False):
+        old, self.prefs = self.prefs, dict(prefs)
+        changed = lambda *keys: initial or any(old.get(k) != prefs[k] for k in keys)
+        if initial:
+            self._apply_look(initial=True)
+        elif changed(*LOOK_KEYS):
+            self._look_timer.start()  # the choice itself shows first
         self.banner.hide_after_ms = prefs["banner_secs"] * 1000
         self.updates.every = prefs["app_update"]
-        self.banner.show_clock = prefs["show_clock"]
-        self.banner.render()
+        if changed("show_clock"):
+            self.banner.show_clock = prefs["show_clock"]
+            self.banner.render()
         if prefs["live_buffer"] != self.video.live_buffer:
             self.video.live_buffer = prefs["live_buffer"]
             if not initial and self._playing_kind() == LIVE:
                 self._buffer_restart.start()
         self.video.preferred_audio = prefs["audio_lang"]
         self.video.preferred_subs = prefs["subs_lang"]
-        self._apply_sub_prefs(prefs)
-        self.video.set_decoder(prefs["decoder"])
+        if changed(*SUB_KEYS):
+            self._apply_sub_prefs(prefs)
+        if changed("decoder"):
+            self.video.set_decoder(prefs["decoder"])
         self.video.seek_step = prefs["seek_step"]
-        self.video.set_video_options(prefs["hdr_output"], prefs["smooth_motion"], prefs["picture_quality"],
-                                     prefs["super_resolution"])
+        if changed(*VIDEO_KEYS):
+            self.video.set_video_options(*(prefs[k] for k in VIDEO_KEYS))
         left = prefs["player_side"] == "left"
         if left != (self.splitter.indexOf(self.player_panel) == 0):
             self.splitter.insertWidget(0 if left else 2, self.player_panel)
@@ -5935,6 +5950,9 @@ class MainWindow(QMainWindow):
                 self.settings.remove(key)
         self.guide_view.set_past_days(prefs["guide_past_days"])
         self.poster_delegate.show_imdb = self.detail.show_imdb = prefs["imdb"]
+        if not initial and changed("imdb"):
+            self.search_page.apply_theme(prefs["imdb"])
+            self.grid.viewport().update()
         if prefs["imdb"] and (initial or not old.get("imdb")):
             if initial:
                 QTimer.singleShot(IMDB_START_DELAY_MS, lambda: self.imdb_worker.request(download=True))
@@ -5955,7 +5973,7 @@ class MainWindow(QMainWindow):
             save_prefs(self.settings, self.prefs)
 
     def show_help(self):
-        HelpDialog(self).exec()
+        run(HelpDialog(self))
         if self.fullscreen:
             self.setFocus()
 
