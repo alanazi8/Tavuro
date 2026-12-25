@@ -156,7 +156,7 @@ class SearchSorting(unittest.TestCase):
         page = SearchPage(LogoStub(), LogoStub())
         self.addCleanup(page.deleteLater)
         page.show()
-        page.show_results("ufc", {db.MOVIE: self.MOVIES}, {})
+        page.show_results("ufc", page.in_order({db.MOVIE: self.MOVIES}), {})
         sort, arrow = page.sort_buttons[db.MOVIE]
         view, model = page.sections[db.MOVIE][2], page.sections[db.MOVIE][3]
         self.assertEqual(self.names(model.rows), ["UFC 334", "UFC 333", "UFC 289"])
@@ -169,7 +169,7 @@ class SearchSorting(unittest.TestCase):
         self.assertFalse(sort.isVisible())
         self.assertTrue(page.sections[db.MOVIE][1].isVisible())
         self.assertEqual(arrow.toolTip(), "Show these results")
-        page.show_results("ufc 3", {db.MOVIE: self.MOVIES}, {})
+        page.show_results("ufc 3", page.in_order({db.MOVIE: self.MOVIES}), {})
         self.assertFalse(view.isVisible())
         arrow.click()
         self.assertTrue(view.isVisible())
