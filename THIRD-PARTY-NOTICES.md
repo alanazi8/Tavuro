@@ -30,7 +30,7 @@ The app's `licenses` folder has the full license texts, and `SOURCES.txt` next t
 
 Because libmpv and FFmpeg are GPL builds, a distributed Tavuro binary as a whole is covered by the GPL. Whoever passes the app on has to offer its source too: each release has it as GitHub's "Source code" download, and `SOURCES.txt` covers the rest. You may replace the Qt libraries, or libmpv, in the app's `_internal` folder with your own builds.
 
-Versions 2.0.0 to 2.1.1 use the libmpv build of 2026-11-05.
+Versions 2.0.0 to 2.2.0 use the libmpv build of 2026-11-05.
 
 ## Used on Linux and macOS (installed with pip, not bundled)
 
