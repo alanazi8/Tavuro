@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  Windows 10 and 11 · macOS 14 or later · Linux<br>
+  Windows 10 and 11 · macOS 15 or later · Linux<br>
   <strong>English</strong> · <a href="README.ar.md">العربية</a>
 </p>
 
@@ -71,7 +71,7 @@ Tavuro isn't signed with a paid certificate, so Windows says "Windows protected 
 
 - **Tavuro-Setup.exe** is the one for most people.
 - **Tavuro-Portable.zip** runs without installing, from any folder or a USB stick. It keeps its playlists and settings in its own folder.
-- **Tavuro-Mac.zip** is for a Mac. `START HERE.txt` inside has the steps.
+- **Tavuro-Mac.zip** is for a Mac with an M1 or newer and macOS 15 or later. Unzip it and drag Tavuro into Applications.
 
 You never need `update.json`: the app reads it to find new versions.
 
@@ -113,11 +113,20 @@ Everything stays on your computer, and account logins are encrypted (on Linux wi
 ## Mac and Linux
 
 <details>
-<summary><strong>macOS 14 or later</strong></summary>
+<summary><strong>The Mac app doesn't open</strong></summary>
 
 <br>
 
-Install [Homebrew](https://brew.sh). Then, in the Tavuro folder, run this each time you want to open the app:
+Tavuro isn't signed with a paid Apple certificate, so macOS stops it the first time. Click **Done**, then open **System Settings** › **Privacy & Security**, scroll down and click **Open Anyway**.
+
+</details>
+
+<details>
+<summary><strong>Intel Macs and macOS 14</strong></summary>
+
+<br>
+
+The Mac app needs an M1 or newer and macOS 15. On other Macs, Tavuro runs from the source code: download **Source code (zip)** from the [releases page](../../releases/latest) and install [Homebrew](https://brew.sh). Here are the [detailed steps](installer/mac-start-here.txt). In short: in the Tavuro folder, run this each time you want to open the app:
 
 ```bash
 bash run-macos.sh

@@ -1,5 +1,7 @@
-Tavuro for Mac: how to start it
-===============================
+Tavuro on an Intel Mac or macOS 14: how to start it
+===================================================
+
+With an M1 or newer and macOS 15 or later, use the Mac app (Tavuro-Mac.zip) instead: it needs none of this.
 
 Tavuro is an IPTV player: it plays the channels, TV guide, catch-up, movies and series
 from your own provider (an Xtream Codes account or an M3U playlist). It comes with no channels
@@ -25,7 +27,7 @@ the video player (mpv). Skip this step if you already have it.
 
 2. Unzip Tavuro
 ---------------
-Double-click the zip file. You get a folder called Tavuro. Move it somewhere you'll keep
+Double-click the zip file. You get a folder whose name starts with Tavuro. Move it somewhere you'll keep
 it, for example your Documents folder.
 
 
