@@ -11,12 +11,12 @@ from PySide6.QtWidgets import (
 
 from . import APP_VERSION, externals, i18n, icons, rtl
 from .i18n import tr, trn
-from .common import ACCENTS, DENSITIES, POSTER_SIZES, THEME, TEXT_SIZES, THEMES
+from .common import ACCENTS, DENSITIES, POSTER_SIZES, THEME, TEXT_SIZES, THEMES, open_repository
 from .db import DEFAULT_PAST_DAYS, DEFAULT_UPDATE_DAYS, GUIDE_PAST_DAYS, PART_NAMES, PARTS, UPDATE_CHOICES
 
 DEFAULTS = dict(
     language="", layout_direction="", theme="dark", accent="amber", text_scale=100, poster="medium",
-    density="comfortable", player_side="right",
+    density="comfortable", player_side="right", tab_live=True, tab_guide=True, tab_movie=True, tab_series=True,
     hdr_output="auto", smooth_motion=False, picture_quality="standard", super_resolution=False, deinterlace=True,
     external_player="", external_player_path="", external_live=False,
     banner_secs=3, seek_step=10, show_clock=True, record_folder="", record_keep_awake=True, close_to_tray=False,
@@ -41,6 +41,7 @@ SUB_BACKGROUNDS = [(tr("None  (default)"), "none"), (tr("Black box, white text")
 SUB_BG_OPACITIES = [25, 50, 75, 90, 100]
 SUB_KEYS = ("sub_scale", "sub_offset", "sub_bg", "sub_bg_opacity")
 RESTART_KEYS = ("language", "layout_direction")  # as rtl.would_change takes them
+TAB_KEYS = ("tab_live", "tab_guide", "tab_movie", "tab_series")  # in their order at the top
 # mpv matches these against the stream's tags, which use either ISO 639-1 or 639-2 codes.
 LANGUAGES = [
     (tr("Arabic"), "ar,ara"), (tr("English"), "en,eng"), (tr("French"), "fr,fre,fra"), (tr("Spanish"), "es,spa"),
@@ -67,6 +68,8 @@ def load_prefs(settings):
             except (TypeError, ValueError):
                 value = default
         prefs[key] = value
+    if not any(prefs[k] for k in TAB_KEYS):  # Settings always leaves one
+        prefs.update(dict.fromkeys(TAB_KEYS, True))
     return prefs
 
 
@@ -392,6 +395,14 @@ class SettingsDialog(PrefsDialog):
             (tr("Right of the lists"), "right"), (tr("Left of the lists"), "left")])
         combo(form, tr("Poster size"), "poster", [(label, k) for k, (label, _size) in POSTER_SIZES.items()])
         combo(form, tr("Channel list"), "density", [(label, k) for k, label in DENSITIES.items()])
+        self.tab_boxes = {}
+        for key, label in zip(TAB_KEYS, (tr("Live TV"), tr("TV Guide"), tr("Movies"), tr("Series"))):
+            box = WrapCheckBox(label)
+            box.toggled.connect(lambda on, k=key: self._set(k, on))
+            form.addRow("" if self.tab_boxes else tr("Tabs at the top"), box)
+            self.tab_boxes[key] = box
+        hint(form, tr("Uncheck what you don't use. Search still finds everything, in the hidden tabs too. One tab always "
+                      "stays."))
         tabs.addTab(layout_page, tr("Layout"))
 
         player, form = page()
@@ -672,6 +683,9 @@ class SettingsDialog(PrefsDialog):
         super()._update_enabled()
         self.apply_button.setEnabled(any(self.prefs[k] != v for k, v in self.picked.items())
                                      or rtl.would_change(*(self.picked[k] for k in RESTART_KEYS)))
+        on = [k for k in TAB_KEYS if self.prefs[k]]
+        for key, box in self.tab_boxes.items():
+            box.setEnabled(on != [key])
 
     def _apply(self):
         self.prefs.update(self.picked)
@@ -697,6 +711,8 @@ class SettingsDialog(PrefsDialog):
     def _load(self, prefs):
         self._loading = True
         self._load_combos(prefs)
+        for key, box in self.tab_boxes.items():
+            box.setChecked(prefs[key])
         self.clock.setChecked(prefs["show_clock"])
         self.autoplay.setChecked(prefs["autoplay_next"])
         self.autoplay_catchup.setChecked(prefs["autoplay_catchup"])
