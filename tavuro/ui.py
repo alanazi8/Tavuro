@@ -1,3 +1,4 @@
+import gc
 import html
 import json
 import math
@@ -5,9 +6,10 @@ import os
 import sys
 import time
 from datetime import datetime
+from functools import partial
 
 from PySide6.QtCore import (
-    QEvent, QPoint, QPointF, QProcess, QRect, QRectF, QSize, QStandardPaths, Qt, QThread, QTimer, Signal,
+    QAbstractEventDispatcher, QEvent, QPoint, QPointF, QProcess, QRect, QRectF, QSize, QStandardPaths, Qt, QThread, QTimer, Signal,
 )
 from PySide6.QtGui import (
     QColor, QCursor, QFont, QFontMetrics, QGuiApplication, QIcon, QImage, QKeySequence, QPainter, QPainterPath, QPen, QPixmap, QShortcut,
@@ -25,6 +27,7 @@ from . import (APP_NAME, APP_VERSION, backup, banner, db, diagnostics, externals
                system,
                vault)
 from .banner import AUDIO, EXIT, MUTE, NEXT, PAUSE, SUBS, VOLUME, Banner, badges_for, duration_text
+from .loader import ListLoader
 from .common import (ROW_ROLE, THEME, LazyRows, RowModel, SectionLabel, css_family, date_text, draw_tags, name_and_tags,
                      tags_width, day_and_time, day_bounds, day_name, day_offset, field, hhmm, local_dt,
                      minutes_left, paint_logo, paint_playing, paint_progress, rich_safe, row_look, when_text)
@@ -61,6 +64,15 @@ TABS =[(LIVE, tr("Live TV")), (db.MOVIE, tr("Movies")), (db.SERIES, tr("Series")
 SEARCH_HINT = tr("Search channels, guide, movies, series")
 RECORD_RED = QColor("#ef4444")
 LAZY_LIST_FROM = 2000
+BIG_LIBRARY = 10_000  # from here on, long lists and searches are read in the background
+# While an update runs, two threads want Python at once. The window needs it hundreds of times to draw one screen, and
+# would wait up to this long (in seconds) each time; Python's own 0.005 adds up to seconds.
+sys.setswitchinterval(0.0005)
+# A full garbage collection looks at every object of a big library, and everything stands still meanwhile. Not by
+# itself, then: _tidy does it, and leaves out what it has seen before.
+gc.set_threshold(2000, 10, 1_000_000)
+TIDY_MS = 300_000
+PLAYERS_DELAY_MS = 3000
 GAP = "  "
 HIDDEN_MARK = "   · " + tr("hidden")
 ITEM_SORTS = {LIVE: db.CHANNEL_SORTS, db.MOVIE: db.VOD_SORTS, db.SERIES: db.VOD_SORTS}
@@ -586,6 +598,11 @@ class HintListView(QListView):
     def __init__(self, parent=None, **kwargs):
         super().__init__(parent, **kwargs)
         self.hint_icon, self.hint_title, self.hint_text = "", "", ""
+
+    def setModel(self, model):
+        super().setModel(model)
+        if isinstance(model, RowModel):
+            model.repaint.connect(self.viewport().update)
 
     def set_hint(self, icon_name, title, text=""):
         if (icon_name, title, text) != (self.hint_icon, self.hint_title, self.hint_text):
@@ -1892,6 +1909,13 @@ class MainWindow(QMainWindow):
         self.banner = Banner(self.video, self.posters, self._banner_content, self)
         self.banner.keep_up = self._banner_in_use
         self.fetcher = InfoFetcher(self)
+        self.loader = ListLoader(self)
+        self._big_library = False
+        self._categories_now = None
+        self._group_counts = {}
+        self._continue_counts = {}
+        self._play_when_loaded = None
+        self._vod_shown = None
         self._drag = None
         self._pressed = None
         self.drag_timer = QTimer(self, singleShot=True, interval=30, timeout=self.banner.render)
@@ -1915,6 +1939,13 @@ class MainWindow(QMainWindow):
         self.reminder_timer.start()
         self.recorders = {}
         self.keep_awake = KeepAwake()
+        self.tidy_timer = QTimer(self, interval=TIDY_MS, timeout=self._tidy)
+        self.tidy_timer.start()
+        QTimer.singleShot(PLAYERS_DELAY_MS, externals.look)
+        gc.freeze()
+        dispatcher = QAbstractEventDispatcher.instance()
+        dispatcher.awake.connect(db.TURNS.window_awake)
+        dispatcher.aboutToBlock.connect(db.TURNS.window_idle)
         self.tray = None
         self._quitting = False
         self._session_ending = False
@@ -2137,7 +2168,7 @@ class MainWindow(QMainWindow):
         self.guide_view.activated.connect(self._on_guide_activated)
         self.guide_view.menuRequested.connect(self._guide_menu)
         self.guide_view.leaveLeft.connect(lambda: self.categories.setFocus())
-        self.model.dataChanged.connect(lambda *_: self.guide_view.viewport().update())
+        self.model.repaint.connect(self.guide_view.viewport().update)
         self.middle.addWidget(self.guide_view)
 
         self.vod_model = RowModel(self, key="xid")
@@ -2427,16 +2458,26 @@ class MainWindow(QMainWindow):
             self.open_sources()
             return
         self._auto_update(opening=True)
+        self._read_groups()
         last = self.settings.value("channel")
         # Not when live TV goes to another player: that would open by itself at every start.
         if last and self.source_id is not None and self.prefs["play_last_channel"] and not self._external(live=True):
-            rows = self.model.rows if self.tab == LIVE else self.lib.channels(
-                self.source_id, self._group_filter(LIVE), sort=self.sorts[LIVE]["items"])
-            i = next((i for i, r in enumerate(rows) if r["name"] == last), -1)
-            if i >= 0:
-                self.play_row(rows[i], list(rows), i)
+            if self.tab == LIVE and not self.loader.busy(LIVE):
+                self._play_by_name(self.model.rows, last)
+            else:
+                self._play_when_loaded = last
+                if self.tab != LIVE:
+                    self._read_channels(lambda rows, _favorites: self._play_by_name(rows, last))
 
-    def _reload_sources(self, initial=False):
+    def _play_by_name(self, rows, name):
+        self._play_when_loaded = None
+        i = next((i for i, r in enumerate(rows) if r["name"] == name), -1)
+        if i >= 0 and not self.playing:
+            self.play_row(rows[i], list(rows), i)
+
+    def _reload_sources(self, initial=False, counted=False):
+        if not counted:
+            self._group_counts.clear()
         wanted = self.source_id or (int(self.settings.value("source", 0) or 0) if initial else None)
         self.source_combo.blockSignals(True)
         self.source_combo.clear()
@@ -2447,6 +2488,7 @@ class MainWindow(QMainWindow):
         self.source_combo.blockSignals(False)
         self.source_combo.setVisible(self.source_combo.count() > 1)
         self.source_id = self.source_combo.currentData()
+        self._big_library = self.lib.size() > BIG_LIBRARY
         self._reload_categories()
         self._update_welcome()
 
@@ -2471,37 +2513,61 @@ class MainWindow(QMainWindow):
     def _on_source_changed(self):
         self.source_id = self.source_combo.currentData()
         self.groups = {LIVE: db.ALL, db.MOVIE: db.ALL, db.SERIES: db.ALL}
+        self._continue_counts = {}
         self.series = None
         if self.tab != LIVE:
             self.middle.setCurrentWidget(self.grid)
         self._reload_categories()
 
+    def _groups(self, tab):
+        """The categories with their counts, which only an update changes."""
+        key = self.source_id, tab
+        if key not in self._group_counts:
+            self._group_counts[key] = (self.lib.groups if tab == LIVE else partial(self.lib.vod_groups, kind=tab))(
+                self.source_id)
+        return self._group_counts[key]
+
+    def _read_groups(self, then=lambda: None):
+        sid = self.source_id
+        if sid is None:
+            then()
+            return
+
+        def show(found):
+            self._group_counts = {(sid, tab): groups for tab, groups in found.items()}
+            then()
+        self._read("groups", self._big_library, lambda lib: {
+            LIVE: lib.groups(sid), db.MOVIE: lib.vod_groups(sid, db.MOVIE), db.SERIES: lib.vod_groups(sid, db.SERIES)}, show)
+
     def _reload_categories(self, load=True):
         scroll = self.categories.verticalScrollBar().value()
         self.categories.blockSignals(True)
-        self.categories.clear()
         tab = self.tab
-        if self.source_id is not None:
+        if self.source_id is None:
+            self.categories.clear()
+            self._categories_now = None
+        else:
             if tab == LIVE:
                 fav_count = len(self.lib.favorite_names(self.source_id))
-                total, all_label = self.lib.channel_count(self.source_id), tr("All channels")
-                groups = self.lib.groups(self.source_id)
+                all_label = tr("All channels")
+                groups = self._groups(tab)
             else:
                 fav_count = len(self.lib.vod_favorites(self.source_id, tab))
-                total = self.lib.vod_count(self.source_id, tab)
                 all_label = tr("All movies") if tab == db.MOVIE else tr("All series")
-                groups = self.lib.vod_groups(self.source_id, tab)
+                groups = self._groups(tab)
+            hidden = self.lib.hidden_groups(self.source_id, tab)
+            self._locked_names = locked = self.lib.locked_groups(self.source_id, tab)
+            total = sum(g["n"] for g in groups if (self.lib.show_hidden or g["grp"] not in hidden)
+                        and (self.lib.unlocked or g["grp"] not in locked))
             entries = [(tr("Favorites"), db.FAVORITES, fav_count, "pinned"), (all_label, db.ALL, total, "pinned")]
             if tab == LIVE:
                 entries.insert(1, (tr("Recently watched"), db.RECENT, self.lib.recent_count(self.source_id), "pinned"))
             if tab != LIVE:
-                entries.insert(0, (tr("Continue watching"), db.CONTINUE,
-                                   len(self.lib.continue_watching(self.source_id, tab)), "pinned"))
+                self._count_continue(tab)
+                entries.insert(0, (tr("Continue watching"), db.CONTINUE, self._continue_counts.get(tab, 0), "pinned"))
             order = self.sorts[tab]["groups"]
             positions = self.lib.group_positions(self.source_id, tab) if order == "custom" else None
             groups = db.sort_groups(groups, order, positions)
-            hidden = self.lib.hidden_groups(self.source_id, tab)
-            self._locked_names = locked = self.lib.locked_groups(self.source_id, tab)
             if self.groups[tab] in locked and not self.lib.unlocked:
                 self.groups[tab] = db.ALL
             self._group_names = [g["grp"] for g in groups]
@@ -2521,6 +2587,17 @@ class MainWindow(QMainWindow):
             entries += [(g["grp"], g["grp"], g["n"], "group") for g in shown if g["grp"] not in members]
             entries = [(tr("Uncategorized") if label == key == "Uncategorized" else label, key, count, kind)
                        for label, key, count, kind in entries]
+            looks = (tab, entries, hidden, locked, self.lib.unlocked)
+            if looks == self._categories_now:  # the same list as it is on screen
+                keys = [e[1] for e in entries]
+                self.categories.setCurrentRow(keys.index(self.groups[tab] if self.groups[tab] in keys else db.ALL))
+                self.groups[tab] = self.categories.currentItem().data(Qt.UserRole)
+                self.categories.blockSignals(False)
+                if load:
+                    self._load_current()
+                return
+            self._categories_now = looks
+            self.categories.clear()
             kind_icons = {"folder": folder_icon(False), "folder_open": folder_icon(True), "child": branch_icon()}
             for label, key, count, kind in entries:
                 # Isolated left-to-right: digits after Arabic text would otherwise join it.
@@ -2596,14 +2673,30 @@ class MainWindow(QMainWindow):
                 self._close_series(focus=False)
             self._load_vod(top)
 
+    def _read(self, slot, long, work, done):
+        """done(work(library)): at once for a short list, or a moment later, with the reading in the background."""
+        if long:
+            self.loader.request(slot, self.lib, work, done)
+        else:
+            self.loader.forget(slot)
+            done(work(self.lib))
+
+    def _read_channels(self, done):
+        sid, group, sort = self.source_id, self._group_filter(LIVE), self.sorts[LIVE]["items"]
+        self._read(LIVE, self._big_library, lambda lib: (lib.channels(sid, group, None, sort), lib.favorite_names(sid)),
+                   lambda found: done(*found))
+
     def _load_channels(self, top=False):
         current = self._current_row()
         keep = None if top else current["name"] if current else self.settings.value("channel")
         if self.source_id is None:
-            rows = []
+            self.loader.forget(LIVE)
+            self._show_channels([], set(), keep)
         else:
-            rows = self.lib.channels(self.source_id, self._group_filter(LIVE), None, self.sorts[LIVE]["items"])
-            self.model.favorites = self.lib.favorite_names(self.source_id)
+            self._read_channels(lambda rows, favorites: self._show_channels(rows, favorites, keep))
+
+    def _show_channels(self, rows, favorites, keep):
+        self.model.favorites = favorites
         self.model.set_rows(rows)
         if rows:
             i = self.model.row_of(lambda r: r["name"] == keep) if keep else -1
@@ -2615,15 +2708,17 @@ class MainWindow(QMainWindow):
         self.channels_view.set_hint(*LIVE_HINTS.get(key, (
             "live", tr("No channels here"), tr("This category is empty, or its channels are hidden or locked."))))
         self._sync_guide()
+        if self._play_when_loaded:
+            self._play_by_name(rows, self._play_when_loaded)
+        self._follow_playing()
 
     def _refresh_now(self):
         if self.source_id is None or self.fullscreen or self.tab != LIVE or self.searching:
             return
         now = time.time()
         if any(r["now_stop"] and r["now_stop"] <= now for r in self.model.rows):
-            self.model.set_rows(self.lib.channels(self.source_id, self._group_filter(LIVE), None,
-                                                  self.sorts[LIVE]["items"]))
-            self._sync_guide()
+            if not self.loader.busy(LIVE):
+                self._read_channels(lambda rows, _favorites: (self.model.set_rows(rows), self._sync_guide()))
         else:
             self.model.refresh_all()
         if self.day_bar.day == 0 and not self.picked:
@@ -2832,7 +2927,7 @@ class MainWindow(QMainWindow):
             self._reload_categories(load=False)
             return
         self.settings.remove("parental/pin")
-        with self.lib.conn:
+        with db.TURNS.window(self.lib.conn):
             self.lib.conn.execute("UPDATE group_prefs SET locked=0")
         self.statusBar().showMessage(tr("PIN removed: no categories are locked"), 8000)
         self._reload_categories()
@@ -2971,6 +3066,7 @@ class MainWindow(QMainWindow):
         self._on_categories_moved()
 
     def _on_categories_moved(self):
+        self._categories_now = None
         if self.source_id is None:
             return
         items = [self.categories.item(i) for i in range(self.categories.count())]
@@ -3064,6 +3160,7 @@ class MainWindow(QMainWindow):
         if not self.searching:
             return
         self.day_bar.show_day(0)
+        self.loader.forget("search")
         self.searching = False
         self.search_timer.stop()
         if self.search.text():
@@ -3088,17 +3185,23 @@ class MainWindow(QMainWindow):
 
     def _load_search(self):
         text, sid = self.search.text().strip(), self.source_id
-        results, favorites = {}, {}
-        if sid is not None and len(text) >= SEARCH_MIN_CHARS:
-            results[LIVE] = self.lib.channels(sid, db.ALL, text, "number")
-            favorites[LIVE] = self.lib.favorite_names(sid)
-            for kind in (db.MOVIE, db.SERIES):
-                results[kind] = self.lib.vod_items(sid, kind, db.ALL, text, "default")
-                favorites[kind] = self.lib.vod_favorites(sid, kind)
-            results[db.EPG] = self.lib.search_programmes(sid, text)
-            results[CATCHUP] = self.lib.search_catchup(sid, text)
-        self.search_page.show_results(text, results, favorites)
-        self._update_search_marks()
+        enough = sid is not None and len(text) >= SEARCH_MIN_CHARS
+
+        def find(lib):
+            if not enough:
+                return {}, {}
+            results = {LIVE: lib.channels(sid, db.ALL, text, "number"),
+                       **{kind: lib.vod_items(sid, kind, db.ALL, text, "default") for kind in (db.MOVIE, db.SERIES)},
+                       db.EPG: lib.search_programmes(sid, text), CATCHUP: lib.search_catchup(sid, text)}
+            favorites = {LIVE: lib.favorite_names(sid),
+                         **{kind: lib.vod_favorites(sid, kind) for kind in (db.MOVIE, db.SERIES)}}
+            return self.search_page.in_order(results), favorites
+
+        def show(found):
+            if self.searching and self.search.text().strip() == text:
+                self.search_page.show_results(text, *found)
+                self._update_search_marks()
+        self._read("search", self._big_library and enough, find, show)
 
     def _update_search_marks(self):
         kind = self._playing_kind()
@@ -3207,6 +3310,11 @@ class MainWindow(QMainWindow):
     def _update_policies(self):
         return {part: self.prefs[f"update_{part}"] for part in db.PARTS}
 
+    def _tidy(self):
+        if not (self.importer and self.importer.isRunning()) and not self.imdb_worker.isRunning():
+            gc.collect()
+            gc.freeze()
+
     def _auto_update(self, opening=False):
         due = db.parts_due(self.lib.conn, self._update_policies(), opening)
         if due:
@@ -3239,7 +3347,7 @@ class MainWindow(QMainWindow):
 
     def _on_import_stage(self, sid):
         if sid == self.source_id:
-            self._reload_categories()
+            self._read_groups(self._reload_categories)
 
     def _on_import_done(self, messages):
         if self.closing:  # this would start the IMDb worker or a queued refresh again, and exit with them running
@@ -3249,9 +3357,9 @@ class MainWindow(QMainWindow):
         text = "   ·   ".join(messages + warnings)
         self.statusBar().showMessage(text, 60000 if warnings or i18n.is_failure(text) else 15000)
         self.guide_view.refresh()
-        self._reload_sources()
+        self._read_groups(lambda: self._reload_sources(counted=True))
         if self.settings_dialog:
-            self.settings_dialog.set_guide_info(self._guide_summary())
+            self._show_guide_info(self.settings_dialog)
             self.settings_dialog.set_update_times(self._update_times())
         if self.prefs["imdb"]:
             self.imdb_worker.request(download=False)
@@ -3332,7 +3440,7 @@ class MainWindow(QMainWindow):
         self.model.refresh_all()
         self.settings.setValue("channel", row["name"])
         self._update_search_marks()
-        i = self.model.row_of(lambda r: r["id"] == row["id"])
+        i = self.model.index_of_key(row["id"])
         if i >= 0 and self.channels_view.currentIndex().row() != i:
             self.channels_view.setCurrentIndex(self.model.index(i))
         self._follow_pending = i < 0
@@ -3343,37 +3451,28 @@ class MainWindow(QMainWindow):
     def _update_recent_count(self):
         if self.tab != LIVE or self.source_id is None:
             return
-        for i in range(self.categories.count()):
-            item = self.categories.item(i)
-            if item.data(Qt.UserRole) == db.RECENT:
-                item.setText(tr("Recently watched") + f"   {self.lib.recent_count(self.source_id):,}")
-                break
+        self._set_count(db.RECENT, tr("Recently watched"), self.lib.recent_count(self.source_id))
 
     def _follow_playing(self):
         """The Live TV list catches up with a channel it didn't show (played from the search, or zapped to through
         the results): select it, switching to its category. Waits until the list is on screen."""
         if not self._follow_pending or self.tab != LIVE or self.searching or self.fullscreen:
             return
-        self._follow_pending = False
+        tried, self._follow_pending = self._follow_pending, False
         if self._playing_kind() != LIVE or self.play_source != self.source_id:
             return
-        pid = self.playing["id"]
-        i = self.model.row_of(lambda r: r["id"] == pid)
-        if i < 0:
-            self.groups[LIVE] = self.playing.get("grp") or db.ALL
+        i = self.model.index_of_key(self.playing["id"])
+        if i >= 0:
+            self.channels_view.setCurrentIndex(self.model.index(i))
+            self.channels_view.scrollTo(self.model.index(i), QAbstractItemView.PositionAtCenter)
+        elif tried != db.ALL:  # first its own category, then all channels; _show_channels comes back here
+            group = db.ALL if tried == "category" else self.playing.get("grp") or db.ALL
+            self._follow_pending = db.ALL if group == db.ALL else "category"
+            self.groups[LIVE] = group
             self._reload_categories(load=False)
             if self.categories.currentItem() is not None:
                 self.categories.scrollToItem(self.categories.currentItem(), QAbstractItemView.PositionAtCenter)
             self._load_channels(top=True)
-            i = self.model.row_of(lambda r: r["id"] == pid)
-            if i < 0 and self.groups[LIVE] != db.ALL:
-                self.groups[LIVE] = db.ALL
-                self._reload_categories(load=False)
-                self._load_channels(top=True)
-                i = self.model.row_of(lambda r: r["id"] == pid)
-        if i >= 0:
-            self.channels_view.setCurrentIndex(self.model.index(i))
-            self.channels_view.scrollTo(self.model.index(i), QAbstractItemView.PositionAtCenter)
 
     def zap(self, step):
         if self._playing_kind() == CATCHUP:
@@ -4480,22 +4579,36 @@ class MainWindow(QMainWindow):
         tab = self.tab
         current = self._current_vod()
         keep = None if top else current["xid"] if current and current["kind"] == tab else self.vod_keep[tab]
+        if self._vod_shown != tab:  # films and series share the grid
+            self.vod_model.set_rows([])
+            self.detail.clear()
+        self._vod_shown = tab
         if self.source_id is None:
-            rows = []
-        else:
-            group, sort = self._group_filter(tab), self.sorts[tab]["items"]
-            keys = [] if group == db.CONTINUE else self.lib.vod_items(self.source_id, tab, group, None, sort,
-                                                                       keys_only=True)
-            ids = [k[0] for k in keys]
+            self.loader.forget("vod")
+            self._show_vod([], set(), keep)
+            return
+        sid, group, sort = self.source_id, self._group_filter(tab), self.sorts[tab]["items"]
+
+        def read(lib):
+            favorites = lib.vod_favorites(sid, tab)
             if group == db.CONTINUE:
-                rows = self.lib.vod_items(self.source_id, tab, group, None, sort)
-            elif len(ids) > LAZY_LIST_FROM:
-                sid = self.source_id
-                rows = LazyRows(ids, [k[1] for k in keys], lambda chunk: self.lib.vod_rows(sid, chunk))
-            else:
-                found = self.lib.vod_rows(self.source_id, ids)
-                rows = [found[i] for i in ids if i in found]
-            self.vod_model.favorites = self.lib.vod_favorites(self.source_id, tab)
+                return lib.vod_items(sid, tab, group, None, sort), favorites
+            keys = lib.vod_items(sid, tab, group, None, sort, keys_only=True)
+            ids = [k[0] for k in keys]
+            if len(ids) > LAZY_LIST_FROM:
+                return LazyRows(ids, [k[1] for k in keys], lambda chunk: self.lib.vod_rows(sid, chunk)), favorites
+            found = lib.vod_rows(sid, ids)
+            return [found[i] for i in ids if i in found], favorites
+
+        if self._big_library and not self.vod_model.rows:
+            self.grid.set_hint(TAB_ICONS[tab], tr("Loading…"))
+        self._read("vod", self._big_library, read, lambda found: self._show_vod(*found, keep))
+
+    def _show_vod(self, rows, favorites, keep):
+        tab = self._vod_shown
+        if tab != self.tab:
+            return
+        self.vod_model.favorites = favorites
         self.vod_model.playing_id = self.playing.get("xid") if self._playing_kind() == db.MOVIE else None
         self.grid.set_hint(*VOD_HINTS.get(self.groups[tab], (
             TAB_ICONS[tab], tr("Nothing here yet"), tr("This category is empty, or the playlist is still loading."))))
@@ -4608,13 +4721,24 @@ class MainWindow(QMainWindow):
     def _update_vod_counts(self):
         if self.tab == LIVE or self.source_id is None:
             return
-        counts = {db.CONTINUE: (tr("Continue watching"), len(self.lib.continue_watching(self.source_id, self.tab))),
-                  db.FAVORITES: (tr("Favorites"), len(self.lib.vod_favorites(self.source_id, self.tab)))}
+        self._count_continue(self.tab)
+        self._set_count(db.FAVORITES, tr("Favorites"), len(self.lib.vod_favorites(self.source_id, self.tab)))
+
+    def _set_count(self, key, label, n):
         for i in range(self.categories.count()):
             item = self.categories.item(i)
-            if item.data(Qt.UserRole) in counts:
-                label, n = counts[item.data(Qt.UserRole)]
+            if item.data(Qt.UserRole) == key:
                 item.setText(f"{label}   {n:,}")
+                break
+
+    def _count_continue(self, tab):
+        sid = self.source_id
+
+        def show(n):
+            self._continue_counts[tab] = n
+            if tab == self.tab and sid == self.source_id:
+                self._set_count(db.CONTINUE, tr("Continue watching"), n)
+        self._read("continue", self._big_library, lambda lib: len(lib.continue_watching(sid, tab)), show)
 
     def _play_selected_movie(self, start_over=False):
         row = self._current_vod()
@@ -5575,7 +5699,8 @@ class MainWindow(QMainWindow):
         dialog.set_pin_state(bool(self._pin_hash()))
         dialog.backupRequested.connect(lambda: self.save_backup(dialog))
         dialog.restoreRequested.connect(lambda: self.restore_backup(dialog))
-        dialog.set_guide_info(self._guide_summary())
+        self.settings_dialog = dialog
+        self._show_guide_info(dialog)
         language = lambda: (self.prefs["language"], self.prefs["layout_direction"])
         asked, restart = None, False
 
@@ -5587,7 +5712,6 @@ class MainWindow(QMainWindow):
                 dialog.accept()
 
         dialog.applyRequested.connect(apply)
-        self.settings_dialog = dialog
         dialog.exec()
         self.settings_dialog = None
         if not self._restored:  # a restore wrote the backup's settings: keep them
@@ -5697,8 +5821,12 @@ class MainWindow(QMainWindow):
         QProcess.startDetached(program, args, os.getcwd())
         self.close()
 
-    def _guide_summary(self):
-        count, oldest = self.lib.guide_stats()
+    def _show_guide_info(self, dialog):
+        externals.look()  # for the next time
+        self._read("guide info", self._big_library, lambda lib: lib.guide_stats(), lambda found:
+                   self.settings_dialog is dialog and dialog.set_guide_info(self._guide_summary(*found)))
+
+    def _guide_summary(self, count, oldest):
         stored = (tr("Stored now: {programs}, back to {date}.", programs=sources.count_text(db.GUIDE, count),
                      date=date_text(oldest, "%d %b")) if oldest and local_dt(oldest) else
                   tr("Stored now: {programs}.", programs=sources.count_text(db.GUIDE, count)))
@@ -5752,6 +5880,7 @@ class MainWindow(QMainWindow):
         self.search_page.apply_theme(prefs["imdb"])
         self.categories.setIconSize(QSize(THEME.px(icons.LIST_ICON_W), THEME.px(icons.LIST_ICON_H)))
         self.splitter.setHandleWidth(self.splitter.edge_handle_width())
+        self._categories_now = None  # its icons and colors belong to the old theme
         if not initial:
             self._reload_categories(load=False)
         self._fill_history(self._history())
@@ -5875,6 +6004,7 @@ class MainWindow(QMainWindow):
         self.hide()
         self.banner.clear()
         self.video.shutdown()
+        self.loader.stop()
         self.fetcher.stop()
         self.imdb_worker.stop()
         self.imdb_worker.wait()

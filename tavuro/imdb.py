@@ -219,10 +219,11 @@ class Updater:
     def match(self, lib_conn, imdb_conn):
         self.progress(tr("IMDb: matching titles…"))
         items = lib_conn.execute("SELECT source_id, kind, xid, name, year FROM vod").fetchall()
-        wanted = [library_keys(r["name"]) for r in items]
+        wanted = [library_keys(r["name"]) for r in db.TURNS.gently(items)]
         needed = list({k for keys in wanted for k in keys})
         found = {}
         for start in range(0, len(needed), 500):
+            db.TURNS.let_window()
             if self.stopped:
                 raise Cancelled
             chunk = needed[start:start + 500]
@@ -231,7 +232,7 @@ class Updater:
                     f" WHERE key IN ({','.join('?' * len(chunk))})", chunk):
                 found.setdefault(key, []).append((tid, year, series, rating, votes))
         matches = []
-        for row, keys in zip(items, wanted):
+        for row, keys in db.TURNS.gently(zip(items, wanted)):
             series = int(row["kind"] == db.SERIES)
             year = int(row["year"]) if row["year"].isdigit() else name_year(row["name"])
             for key in keys:
@@ -239,9 +240,13 @@ class Updater:
                 if hit:
                     matches.append((row["source_id"], row["kind"], row["xid"], f"tt{hit[0]:07d}", hit[3], hit[4]))
                     break
-        with lib_conn:
-            lib_conn.execute("DELETE FROM imdb")
-            lib_conn.executemany("INSERT OR REPLACE INTO imdb VALUES(?,?,?,?,?,?)", matches)
+        there = {tuple(r)[:3]: tuple(r)[3:] for r in lib_conn.execute(
+            "SELECT source_id, kind, xid, tconst, rating, votes FROM imdb")}
+        changed = [m for m in matches if there.pop(m[:3], None) != m[3:]]
+        db.TURNS.steps(lib_conn, changed, lambda some: lib_conn.executemany(
+            "INSERT OR REPLACE INTO imdb VALUES(?,?,?,?,?,?)", some))
+        db.TURNS.steps(lib_conn, list(there), lambda some: lib_conn.executemany(
+            "DELETE FROM imdb WHERE source_id=? AND kind=? AND xid=?", some))
         return len(matches), len(items)
 
     def run(self, download=True, force=False):

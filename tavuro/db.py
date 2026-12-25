@@ -1,7 +1,10 @@
+import heapq
 import re
 import sqlite3
+import threading
 import time
 import unicodedata
+from contextlib import contextmanager
 from pathlib import Path
 
 from . import i18n, system, vault
@@ -13,6 +16,95 @@ def data_dir() -> Path:
 
 
 DB_PATH = data_dir() / "library.db"
+
+
+class _Turns:
+    """SQLite lets one connection write at a time, and an update of a big playlist writes for minutes. It does that in
+    steps of about STEP seconds, and between them the window goes first, so a click never waits longer than a step.
+    Python runs one thread at a time too, so an update's long loops also pause while the window has something to do."""
+    STEP = 0.02
+    PAUSE = 0.1
+    STUCK = 0.5  # busy for longer than this isn't Python's turn to wait for
+
+    def __init__(self):
+        self._writing = threading.RLock()
+        self._counting = threading.Lock()
+        self._window_waits = 0
+        self._busy_since = 0.0
+
+    def window_awake(self):
+        self._busy_since = self._busy_since or time.perf_counter()
+
+    def window_idle(self):
+        self._busy_since = 0.0
+
+    def let_window(self):
+        began = time.perf_counter()
+        while (since := self._busy_since) and (now := time.perf_counter()) - since < self.STUCK and now - began < self.PAUSE:
+            time.sleep(0.001)
+
+    def gently(self, rows, every=100):
+        """The same rows, with a look at the window now and then."""
+        for i, row in enumerate(rows):
+            if self._busy_since and i % every == 0:
+                self.let_window()
+            yield row
+
+    @contextmanager
+    def window(self, conn):
+        with self._counting:
+            self._window_waits += 1
+        try:
+            self._writing.acquire()
+        finally:
+            with self._counting:
+                self._window_waits -= 1
+        try:
+            with conn:
+                yield
+        finally:
+            self._writing.release()
+
+    @contextmanager
+    def background(self, conn):
+        while True:
+            while self._window_waits:
+                time.sleep(0.001)
+            self._writing.acquire()
+            if not self._window_waits:
+                break
+            self._writing.release()
+        try:
+            with conn:
+                yield
+        finally:
+            self._writing.release()
+
+    def steps(self, conn, rows, write, size=100):
+        """write(some of the rows), until all are written. How many at once follows from how long the last ones took."""
+        at = count = 0
+        while at < len(rows):
+            self.let_window()
+            with self.background(conn):
+                began = time.perf_counter()
+                write(rows[at:at + size])
+            took = time.perf_counter() - began  # with the commit, which can be the longest part
+            at += size
+            count += 1
+            size = max(1, min(5000, int(size * min(2, self.STEP / max(took, 1e-4)))))
+            if count % CHECKPOINT_STEPS == 0:
+                checkpoint(conn)
+        checkpoint(conn)
+
+
+TURNS = _Turns()
+CHECKPOINT_STEPS = 25
+WINDOW_CHECKPOINT = 20000  # pages, 80 MB
+
+
+def checkpoint(conn):
+    """Moves finished writes into the main file. That can take a while, but nobody has to wait for it."""
+    conn.execute("PRAGMA wal_checkpoint(PASSIVE)").fetchall()
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS sources(
@@ -51,6 +143,7 @@ CREATE TABLE IF NOT EXISTS channels(
 CREATE INDEX IF NOT EXISTS ix_channels_num ON channels(source_id, num);
 CREATE INDEX IF NOT EXISTS ix_channels_grp ON channels(source_id, grp, num);
 CREATE INDEX IF NOT EXISTS ix_channels_epg ON channels(source_id, epg_key, num);
+CREATE INDEX IF NOT EXISTS ix_channels_name ON channels(source_id, name);
 CREATE TABLE IF NOT EXISTS epg_titles(  -- each programme title once, so days of guide stay small to store and search
     id INTEGER PRIMARY KEY,
     source_id INTEGER NOT NULL,
@@ -358,10 +451,20 @@ def category_prefix_key(name):
 NAME_SORTS = {"name": title_key, "name_desc": title_key, "prefix": prefix_key, "prefix_desc": prefix_key}
 
 
+def sort_in_pieces(rows, key, reverse=False, piece=4000):
+    """sorted(), without keeping every other thread waiting while it compares 200,000 names in one go."""
+    if len(rows) <= piece:
+        return sorted(rows, key=key, reverse=reverse)
+    first = lambda pair: pair[0]
+    pieces = [sorted(((key(r), r) for r in rows[at:at + piece]), key=first, reverse=reverse)
+              for at in range(0, len(rows), piece)]
+    return [r for _key, r in heapq.merge(*pieces, key=first, reverse=reverse)]
+
+
 def sort_by_name(rows, sort, column="name"):
     if sort in NAME_SORTS:
         key = NAME_SORTS[sort]
-        return sorted(rows, key=lambda r: key(r[column]), reverse=sort.endswith("_desc"))
+        return sort_in_pieces(rows, lambda r: key(r[column]), sort.endswith("_desc"))
     return rows
 
 
@@ -409,8 +512,13 @@ def catchup_ok(channel, programme, now=None):
 
 
 def purge_guide(conn, keep_days):
-    conn.execute("DELETE FROM programmes WHERE stop<?", (int(time.time()) - keep_days * 86400,))
-    conn.execute("DELETE FROM epg_titles WHERE id NOT IN (SELECT title_id FROM programmes)")
+    old = conn.execute("SELECT source_id, epg_key, start FROM programmes INDEXED BY ix_programmes_when WHERE stop<?"
+                       " ORDER BY source_id, epg_key, start",  # neighbors share pages: far less to write
+                       (int(time.time()) - keep_days * 86400,)).fetchall()
+    TURNS.steps(conn, old, lambda some: conn.executemany(
+        "DELETE FROM programmes WHERE source_id=? AND epg_key=? AND start=?", some))
+    unused = conn.execute("SELECT id FROM epg_titles WHERE id NOT IN (SELECT title_id FROM programmes)").fetchall()
+    TURNS.steps(conn, unused, lambda some: conn.executemany("DELETE FROM epg_titles WHERE id=?", some))
 
 
 def _move_programmes(conn):
@@ -430,6 +538,7 @@ def connect() -> sqlite3.Connection:
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA synchronous=NORMAL")
+    conn.execute(f"PRAGMA wal_autocheckpoint={WINDOW_CHECKPOINT}")
     columns = {r[1] for r in conn.execute("PRAGMA table_info(vod)")}
     if columns and "added" not in columns:
         conn.execute("ALTER TABLE vod ADD COLUMN added INTEGER NOT NULL DEFAULT 0")
@@ -489,14 +598,14 @@ def get_state(conn, source_id, key, default=""):
 
 
 def set_state(conn, source_id, key, value):
-    with conn:
+    with TURNS.background(conn):
         conn.execute(STATE_TABLE)
         conn.execute("INSERT OR REPLACE INTO source_state(source_id, key, value) VALUES(?,?,?)",
                      (source_id, key, str(value)))
 
 
 def save_server(conn, source_id, url, old_base, new_base):
-    with conn:
+    with TURNS.background(conn):
         conn.execute("UPDATE sources SET url=? WHERE id=?", (vault.protect(url), source_id))
         if new_base != old_base:
             for table in ("channels", "vod", "episodes"):
@@ -644,14 +753,14 @@ class Library:
         fields = dict(url=url, username=username, password=password, epg_url=epg_url, user_agent=user_agent)
         changed = any(old[k] != v for k, v in fields.items())
         p = vault.protect
-        with self.conn:
+        with TURNS.window(self.conn):
             self.conn.execute(
                 "UPDATE sources SET name=?, url=?, username=?, password=?, epg_url=?, user_agent=? WHERE id=?",
                 (name, p(url), p(username), p(password), p(epg_url), user_agent, source_id))
         return changed
 
     def remove_source(self, source_id):
-        with self.conn:
+        with TURNS.window(self.conn):
             for table in ("channels", "programmes", "epg_titles", "favorites", "vod", "episodes", "vod_favorites",
                           "resume", "continue_hidden", "group_prefs", "imdb", "folders", "folder_groups", "recent",
                           "reminders", "source_state"):
@@ -677,6 +786,11 @@ class Library:
             "SELECT COUNT(*) FROM channels c WHERE source_id=:sid" + self._visible("c.grp"),
             {"sid": source_id, "tab": LIVE},
         ).fetchone()[0]
+
+    def size(self):
+        """About how many rows a search has to look through: the highest ids, because counting takes a while."""
+        return sum(self.conn.execute(f"SELECT MAX(id) FROM {table}").fetchone()[0] or 0
+                   for table in ("channels", "vod", "epg_titles"))
 
     def channels(self, source_id, group=ALL, search=None, sort="number"):
         args = {"sid": source_id, "now": int(time.time()), "tab": LIVE}
@@ -717,18 +831,21 @@ class Library:
         return {r[0]: r[1] for r in self.conn.execute("SELECT name, at FROM recent WHERE source_id=?", (source_id,))}
 
     def add_recent(self, source_id, name):
-        with self.conn:
+        with TURNS.window(self.conn):
             self.conn.execute("INSERT OR REPLACE INTO recent(source_id, name, at) VALUES(?,?,?)",
                               (source_id, name, int(time.time())))
             self.conn.execute("DELETE FROM recent WHERE source_id=? AND name NOT IN (SELECT name FROM recent"
                               " WHERE source_id=? ORDER BY at DESC LIMIT ?)", (source_id, source_id, RECENT_MAX))
 
     def clear_recent(self, source_id):
-        with self.conn:
+        with TURNS.window(self.conn):
             self.conn.execute("DELETE FROM recent WHERE source_id=?", (source_id,))
 
     def recent_count(self, source_id):
-        return len(self.channels(source_id, RECENT))
+        return self.conn.execute(
+            "SELECT COUNT(DISTINCT c.name) FROM channels c WHERE c.source_id=:sid AND c.name IN"
+            " (SELECT name FROM recent WHERE source_id=:sid)" + self._unlocked_only("c.grp"),
+            {"sid": source_id, "tab": LIVE}).fetchone()[0]
 
     def reminder_keys(self, source_id):
         return {(r[0], r[1]) for r in self.conn.execute(
@@ -736,7 +853,7 @@ class Library:
 
     def toggle_reminder(self, source_id, channel_name, programme):
         key = (source_id, programme["epg_key"], programme["start"])
-        with self.conn:
+        with TURNS.window(self.conn):
             deleted = self.conn.execute("DELETE FROM reminders WHERE source_id=? AND epg_key=? AND start=?",
                                         key).rowcount
             if not deleted:
@@ -748,7 +865,9 @@ class Library:
     def due_reminders(self, now=None):
         """Reminders are taken off the list as they're returned."""
         now = int(time.time() if now is None else now)
-        with self.conn:
+        if not self.conn.execute("SELECT 1 FROM reminders WHERE start<=? LIMIT 1", (now + REMINDER_LEAD,)).fetchone():
+            return []
+        with TURNS.window(self.conn):
             rows = self.conn.execute("SELECT * FROM reminders WHERE start<=? AND start>? ORDER BY start",
                                      (now + REMINDER_LEAD, now - REMINDER_GRACE)).fetchall()
             self.conn.execute("DELETE FROM reminders WHERE start<=?", (now + REMINDER_LEAD,))
@@ -766,7 +885,7 @@ class Library:
                 (source_id, channel_name, programme["start"], kind)).fetchone()
         if exists:
             return None
-        with self.conn:
+        with TURNS.window(self.conn):
             cur = self.conn.execute(
                 "INSERT INTO recordings(source_id, kind, channel, epg_key, title, start, stop, status, created, xid)"
                 " VALUES(?,?,?,?,?,?,?,?,?,?)",
@@ -793,12 +912,12 @@ class Library:
     def update_recording(self, rec_id, **fields):
         allowed = {k: v for k, v in fields.items() if k in ("status", "path", "size", "error", "stop")}
         if allowed:
-            with self.conn:
+            with TURNS.window(self.conn):
                 self.conn.execute(f"UPDATE recordings SET {', '.join(f'{k}=?' for k in allowed)} WHERE id=?",
                                   (*allowed.values(), rec_id))
 
     def delete_recording(self, rec_id):
-        with self.conn:
+        with TURNS.window(self.conn):
             self.conn.execute("DELETE FROM recordings WHERE id=?", (rec_id,))
 
     def scheduled_recordings(self):
@@ -888,7 +1007,7 @@ class Library:
         return tuple(self.conn.execute("SELECT COUNT(*), MIN(start) FROM programmes").fetchone())
 
     def clear_guide(self):
-        with self.conn:
+        with TURNS.window(self.conn):
             self.conn.execute("DELETE FROM programmes")
             self.conn.execute("DELETE FROM epg_titles")
             self.conn.execute("UPDATE sources SET epg_updated_at=0, history_at=0, history_from=''")
@@ -898,7 +1017,7 @@ class Library:
         return {r[0] for r in rows}
 
     def toggle_favorite(self, source_id, name):
-        with self.conn:
+        with TURNS.window(self.conn):
             deleted = self.conn.execute(
                 "DELETE FROM favorites WHERE source_id=? AND name=?", (source_id, name)
             ).rowcount
@@ -970,7 +1089,7 @@ class Library:
         return {r[0] for r in rows}
 
     def set_groups_locked(self, source_id, tab, groups, locked):
-        with self.conn:
+        with TURNS.window(self.conn):
             self.conn.executemany(
                 "INSERT INTO group_prefs(source_id, tab, grp, locked) VALUES(?,?,?,?)"
                 " ON CONFLICT(source_id, tab, grp) DO UPDATE SET locked=excluded.locked",
@@ -980,7 +1099,7 @@ class Library:
         return self.conn.execute("SELECT 1 FROM group_prefs WHERE locked=1 LIMIT 1").fetchone() is not None
 
     def set_account(self, source_id, account_json):
-        with self.conn:
+        with TURNS.window(self.conn):
             self.conn.execute("UPDATE sources SET account=? WHERE id=?", (account_json, source_id))
 
     def hidden_groups(self, source_id, tab):
@@ -989,7 +1108,7 @@ class Library:
         return {r[0] for r in rows}
 
     def set_groups_hidden(self, source_id, tab, groups, hidden):
-        with self.conn:
+        with TURNS.window(self.conn):
             self.conn.executemany(
                 "INSERT INTO group_prefs(source_id, tab, grp, hidden) VALUES(?,?,?,?)"
                 " ON CONFLICT(source_id, tab, grp) DO UPDATE SET hidden=excluded.hidden",
@@ -1001,7 +1120,7 @@ class Library:
         return {r[0]: r[1] for r in rows}
 
     def save_group_order(self, source_id, tab, groups):
-        with self.conn:
+        with TURNS.window(self.conn):
             self.conn.execute("UPDATE group_prefs SET pos=NULL WHERE source_id=? AND tab=?", (source_id, tab))
             self.conn.executemany(
                 "INSERT INTO group_prefs(source_id, tab, grp, pos) VALUES(?,?,?,?)"
@@ -1018,37 +1137,37 @@ class Library:
         return {r[0]: r[1] for r in rows}
 
     def add_folder(self, source_id, tab, name):
-        with self.conn:
+        with TURNS.window(self.conn):
             pos = self.conn.execute("SELECT COALESCE(MAX(pos), -1) + 1 FROM folders WHERE source_id=? AND tab=?",
                                     (source_id, tab)).fetchone()[0]
             self.conn.execute("INSERT OR IGNORE INTO folders(source_id, tab, name, pos) VALUES(?,?,?,?)",
                               (source_id, tab, name, pos))
 
     def rename_folder(self, source_id, tab, old, new):
-        with self.conn:
+        with TURNS.window(self.conn):
             self.conn.execute("UPDATE folders SET name=? WHERE source_id=? AND tab=? AND name=?",
                               (new, source_id, tab, old))
             self.conn.execute("UPDATE folder_groups SET folder=? WHERE source_id=? AND tab=? AND folder=?",
                               (new, source_id, tab, old))
 
     def delete_folder(self, source_id, tab, name):
-        with self.conn:
+        with TURNS.window(self.conn):
             self.conn.execute("DELETE FROM folders WHERE source_id=? AND tab=? AND name=?", (source_id, tab, name))
             self.conn.execute("DELETE FROM folder_groups WHERE source_id=? AND tab=? AND folder=?",
                               (source_id, tab, name))
 
     def set_folder_open(self, source_id, tab, name, is_open):
-        with self.conn:
+        with TURNS.window(self.conn):
             self.conn.execute("UPDATE folders SET open=? WHERE source_id=? AND tab=? AND name=?",
                               (int(is_open), source_id, tab, name))
 
     def save_folder_order(self, source_id, tab, names):
-        with self.conn:
+        with TURNS.window(self.conn):
             self.conn.executemany("UPDATE folders SET pos=? WHERE source_id=? AND tab=? AND name=?",
                                   [(i, source_id, tab, n) for i, n in enumerate(names)])
 
     def move_to_folder(self, source_id, tab, group, folder):
-        with self.conn:
+        with TURNS.window(self.conn):
             if folder is None:
                 self.conn.execute("DELETE FROM folder_groups WHERE source_id=? AND tab=? AND grp=?",
                                   (source_id, tab, group))
@@ -1071,7 +1190,7 @@ class Library:
         return {r[0] for r in rows}
 
     def toggle_vod_favorite(self, source_id, kind, xid):
-        with self.conn:
+        with TURNS.window(self.conn):
             deleted = self.conn.execute(
                 "DELETE FROM vod_favorites WHERE source_id=? AND kind=? AND xid=?", (source_id, kind, xid)
             ).rowcount
@@ -1134,7 +1253,7 @@ class Library:
         return rows
 
     def hide_from_continue(self, source_id, kind, xid):
-        with self.conn:
+        with TURNS.window(self.conn):
             self.conn.execute("INSERT OR REPLACE INTO continue_hidden(source_id, kind, xid, at) VALUES(?,?,?,?)",
                               (source_id, kind, xid, int(time.time())))
 
@@ -1150,7 +1269,7 @@ class Library:
 
     def set_episodes_watched(self, source_id, episodes, watched):
         now = int(time.time())
-        with self.conn:
+        with TURNS.window(self.conn):
             for n, e in enumerate(episodes):
                 key = f"episode:{e['xid']}"
                 if not watched:
@@ -1163,7 +1282,7 @@ class Library:
                     (source_id, key, length, length, now - (len(episodes) - 1 - n)))
 
     def save_resume(self, source_id, key, position, duration):
-        with self.conn:
+        with TURNS.window(self.conn):
             self.conn.execute(
                 "INSERT OR REPLACE INTO resume(source_id, key, position, duration, updated)"
                 " VALUES(?,?,?,?,?)",

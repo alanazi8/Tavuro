@@ -253,6 +253,7 @@ class SearchPage(QScrollArea):
             model = RowModel(self, key={LIVE: "id", db.EPG: "pid", db.CATCHUP: "pid"}.get(kind, "xid"))
             view = ResultRow()
             view.setModel(model)
+            model.repaint.connect(view.viewport().update)
             if kind in CARD_KINDS:
                 delegate = (ChannelCardDelegate if kind == LIVE else ProgrammeCardDelegate)(view, model, logos)
                 logos.changed.connect(view.viewport().update)
@@ -295,13 +296,17 @@ class SearchPage(QScrollArea):
             view.doItemsLayout()
             view.viewport().update()
 
+    def in_order(self, results):
+        return {kind: sort_results(rows, kind, *self.sorts[kind]) for kind, rows in results.items()}
+
     def show_results(self, text, results, favorites):
+        """results: from in_order"""
         new = text != self._text
         self._text = text
         self.title.setText(tr("Results for “{text}”", text=text))
         total = 0
         for kind, section in self.sections.items():
-            self._results[kind] = list(results.get(kind) or [])
+            self._results[kind] = results.get(kind) or []
             total += len(self._results[kind])
             section[3].favorites = favorites.get(kind, set())
             self._fill(kind, start=new)
@@ -319,8 +324,7 @@ class SearchPage(QScrollArea):
         rows = self._results.get(kind) or []
         current = view.currentIndex().data(ROW_ROLE)
         keep = None if start or current is None else current[model.key]
-        key, descending = self.sorts[kind]
-        model.set_rows(sort_results(rows, kind, key, descending)[:RESULT_LIMIT])
+        model.set_rows(rows[:RESULT_LIMIT])
         more = "   " + tr("(showing the first {n:,})", n=RESULT_LIMIT) if len(rows) > RESULT_LIMIT else ""
         header.count.setText(f"{len(rows):,}{more}")
         header.setVisible(bool(rows))
@@ -351,6 +355,7 @@ class SearchPage(QScrollArea):
             self.settings.setValue(f"search_sort/{kind}", f"{key}:{'desc' if self.sorts[kind][1] else 'asc'}")
         self._update_sort_buttons(kind)
         if kind in self._results:
+            self._results[kind] = sort_results(self._results[kind], kind, *self.sorts[kind])
             self._fill(kind, start=True)
 
     def _saved_flag(self, name):
