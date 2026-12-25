@@ -11,7 +11,7 @@ if os.path.isdir(r"C:\Windows\Fonts"):
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from PySide6.QtCore import QObject, QSettings, QSize, Signal
-from PySide6.QtGui import QFont, QFontInfo, QFontMetrics, QStandardItemModel
+from PySide6.QtGui import QFont, QFontDatabase, QFontInfo, QFontMetrics, QStandardItemModel
 from PySide6.QtWidgets import QApplication, QWidget
 
 from tavuro import banner, db, icons
@@ -117,6 +117,14 @@ class Cards(unittest.TestCase):
             self.assertEqual(image.pixelColor(image.width() // 2, 6).name(), THEME.colors["input"])
             reminder.hide()
             window.close()
+
+
+class Fonts(unittest.TestCase):
+    def test_english_keeps_its_fonts(self):
+        from tavuro import fonts
+        for kind, names in fonts.FAMILIES.items():
+            installed = [f for f in names if QFontDatabase.hasFamily(f)]
+            self.assertEqual([f for f in fonts.families(kind) if f in installed], installed, kind)
 
 
 class PosterFacts(unittest.TestCase):

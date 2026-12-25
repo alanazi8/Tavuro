@@ -1,12 +1,33 @@
 """Qt lists Segoe UI's semibold as a family of its own; asked for semibold, it rounds up to Bold."""
 from functools import lru_cache
 
-from PySide6.QtGui import QFont, QFontDatabase
+from PySide6.QtGui import QFont, QFontDatabase, QRawFont
 
+from .i18n import tr
 from .system import DISPLAY_FONTS, NUMBER_FONTS, UI_FONTS
 
-FAMILIES = {"ui": UI_FONTS, "display": DISPLAY_FONTS, "num": NUMBER_FONTS}
+FAMILIES = {"ui": UI_FONTS, "display": DISPLAY_FONTS, "num": NUMBER_FONTS, "digits": NUMBER_FONTS}
 SEMIBOLD = 600
+
+
+@lru_cache(maxsize=64)
+def writes(family, letters):
+    font = QRawFont.fromFont(QFont(family))
+    return all(font.supportsCharacter(ord(c)) for c in letters if c.isalpha())
+
+
+def families(kind):
+    """The fonts of a kind that have the letters of the app's language.
+
+    Letters that a font doesn't have are drawn with another, often taller one. QFontMetrics doesn't know, so half of
+    the text was cut off: Bahnschrift and Segoe UI Variable have no Arabic. "digits" is only for numbers and Latin tags
+    (FHD, 4K) and always keeps the number font.
+    """
+    fonts = FAMILIES[kind]
+    if kind == "digits":
+        return tuple(fonts)
+    letters = tr("Movies") + tr("Series")
+    return tuple(f for f in fonts if QFontDatabase.hasFamily(f) and writes(f, letters)) or tuple(fonts)
 
 
 @lru_cache(maxsize=64)
@@ -25,16 +46,15 @@ def resolve(families, weight):
     return tuple(families), weight
 
 
-def make(kind_or_families, weight=QFont.Normal):
-    families = FAMILIES.get(kind_or_families) if isinstance(kind_or_families, str) else kind_or_families
-    families, weight = resolve(tuple(families), int(weight))
+def make(kind, weight=QFont.Normal):
+    names, weight = resolve(families(kind), int(weight))
     f = QFont()
-    f.setFamilies(list(families))
+    f.setFamilies(list(names))
     f.setWeight(QFont.Weight(weight))
     return f
 
 
 def css(kind, weight=400):
-    families, weight = resolve(tuple(FAMILIES[kind]), int(weight))
-    names = ", ".join(f"'{name}'" for name in families) + ", sans-serif"
+    names, weight = resolve(families(kind), int(weight))
+    names = ", ".join(f"'{name}'" for name in names) + ", sans-serif"
     return f"font-family: {names}; font-weight: {weight};"
