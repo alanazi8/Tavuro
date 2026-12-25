@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 
 from .i18n import tr
 
@@ -68,6 +69,21 @@ def find(key):
 
 def installed():
     return {key: path for key in PLAYERS if (path := find(key))}
+
+
+_known = None
+
+
+def look():
+    """Looking through the registry and the disk can take half a second, so it's done before Settings needs it."""
+    def run():
+        global _known
+        _known = installed()
+    threading.Thread(target=run, daemon=True, name="players").start()
+
+
+def known():
+    return installed() if _known is None else dict(_known)
 
 
 def _cleanup():
